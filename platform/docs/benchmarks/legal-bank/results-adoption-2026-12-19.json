@@ -1,0 +1,509 @@
+{
+  "environment": "disposable Lima",
+  "profile": "approved",
+  "modelRevision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+  "lockSha256": "6de1de04f87e900b92cfbfceeae228139df1b34c27c3a509b1bf5b7148e48a1c",
+  "postgresql": "17.12 (Debian 17.12-1.pgdg12+1)",
+  "pgvector": "0.8.7",
+  "sourceChunks": {
+    "LEG-01": 23,
+    "LEG-02": 22,
+    "LEG-05": 12,
+    "LEG-06": 58,
+    "LEG-07": 46,
+    "INST-01": 70,
+    "INST-04": 5,
+    "INST-05": 5
+  },
+  "distinctScopeDenied": true,
+  "tamperedCitationsDenied": 26,
+  "attempted": 10,
+  "results": [
+    {
+      "id": "RAG-01",
+      "expectedSources": [
+        "LEG-01"
+      ],
+      "citations": [
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 235,
+          "chunkSha256": "c2b785ef875064c0d3711ac57b99289c95d56ee289e05f89ffc07a07ba0bdab3"
+        },
+        {
+          "source": "INST-04",
+          "version": "788d1caa442800d768784c9e6b73a17d6d9ed7a1cf00e70bfb144b9f9bdc92a7",
+          "page": 1,
+          "chunkSha256": "a36134b9e49542f4f4c06b632f56cd8504f42039e9c9e74a6a532e9cec66b1c1"
+        },
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 92,
+          "chunkSha256": "df00ebc84285fe0626143723f2759f860d980edeb7d1d7443442834f33054245"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 83,
+          "chunkSha256": "09b9695af7085964d1a76a6cee54a479a439f943c7843605a7257210512c4ece"
+        },
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 8,
+          "chunkSha256": "bdfa2f054f983650f23aa343bd62e8b1c1f22693a835ceb5126384ba5cc0933c"
+        }
+      ],
+      "latencyMs": 86.612,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 59498.308,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-02",
+      "expectedSources": [
+        "LEG-01"
+      ],
+      "citations": [
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 8,
+          "chunkSha256": "04e1de61028471fb10e1c585e9eda2711b684c6c183960112e88989f98584e56"
+        },
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 92,
+          "chunkSha256": "69f56af24a8a034b27ed8852037310fbfe5c4589af7e1c9862131bad7dd7d23c"
+        },
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 235,
+          "chunkSha256": "5860f5a507195b0584a933ab2640a95a13706115ecf84d733b9672756e3d470d"
+        },
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "32b4b7286df8f4be22c1ed2e4e878ff90816631b5fa66fdbc8f92a59a84ad299"
+        },
+        {
+          "source": "LEG-05",
+          "version": "ca928252acda0ef0d58475714b36f353cbf06b184a39f889bc9814140a2e1e42",
+          "page": 2,
+          "chunkSha256": "daef467c3f064abb5d8b34f133602e899f53debafe0af54cb22481f7fb0a68ec"
+        }
+      ],
+      "latencyMs": 34.191,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 29833.397,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-03",
+      "expectedSources": [
+        "LEG-02",
+        "INST-01"
+      ],
+      "citations": [
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 8,
+          "chunkSha256": "bdfa2f054f983650f23aa343bd62e8b1c1f22693a835ceb5126384ba5cc0933c"
+        },
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 92,
+          "chunkSha256": "d2261b3718aded40e4f5c15fc60d2c15894a6e33ff1022af2b192cac047117a4"
+        },
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "32b4b7286df8f4be22c1ed2e4e878ff90816631b5fa66fdbc8f92a59a84ad299"
+        },
+        {
+          "source": "LEG-05",
+          "version": "ca928252acda0ef0d58475714b36f353cbf06b184a39f889bc9814140a2e1e42",
+          "page": 2,
+          "chunkSha256": "40d92bc07119b7e8f6eeb7021e0b3d8dd37526e2515929cd302cbc73c3424057"
+        },
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 7,
+          "chunkSha256": "d5fd17949c452c99f83f66112ce5d7e398713c75a6a289afb148e21346a01e4e"
+        }
+      ],
+      "latencyMs": 27.087,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 22978.035,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-04",
+      "expectedSources": [
+        "INST-04",
+        "LEG-01"
+      ],
+      "citations": [
+        {
+          "source": "INST-04",
+          "version": "788d1caa442800d768784c9e6b73a17d6d9ed7a1cf00e70bfb144b9f9bdc92a7",
+          "page": 1,
+          "chunkSha256": "03602bede8e309b2e9c91388614700d0f3749c6caf4c654a653e6836160b267d"
+        },
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "32b4b7286df8f4be22c1ed2e4e878ff90816631b5fa66fdbc8f92a59a84ad299"
+        },
+        {
+          "source": "LEG-05",
+          "version": "ca928252acda0ef0d58475714b36f353cbf06b184a39f889bc9814140a2e1e42",
+          "page": 2,
+          "chunkSha256": "300d60a518f130d6545a5ea0ccaf24707421c2e563f0e6422633a9a4a2901adb"
+        },
+        {
+          "source": "INST-01",
+          "version": "5317e624d372d4e59ee1e8b997e0ed126cb2cd4634a04868dceb69c8d6745b71",
+          "page": 1,
+          "chunkSha256": "f9b5414de2c1b8998daefe3fc1b1766e6732d6bcb0b0a7cf533c17beca004510"
+        },
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 8,
+          "chunkSha256": "04e1de61028471fb10e1c585e9eda2711b684c6c183960112e88989f98584e56"
+        }
+      ],
+      "latencyMs": 23.512,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 19271.354,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-05",
+      "expectedSources": [
+        "LEG-07"
+      ],
+      "citations": [
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 83,
+          "chunkSha256": "b3e85da343625c1a9ccc4bf49be5ac8f3f27e0ffe2e36ab2e8c23ffda318eb9a"
+        },
+        {
+          "source": "LEG-07",
+          "version": "cfccd50dd36adb1adb53026a5343ab332c100834fa6f70ddd150233e6a589262",
+          "page": 55,
+          "chunkSha256": "60755e56f50b27852cbcf270927863ce0a615451842416d9fa581919921c9eeb"
+        },
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "0642bf477fa926c6b49583ef3e4017ec53a27c36282ff3400a5b9f2129134de0"
+        },
+        {
+          "source": "LEG-07",
+          "version": "cfccd50dd36adb1adb53026a5343ab332c100834fa6f70ddd150233e6a589262",
+          "page": 57,
+          "chunkSha256": "d10ff9d6edda57da2c98458c755b74268c3399c4b50ccf46c9513ae9709c261f"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 81,
+          "chunkSha256": "1636adba7dfe1a3aa65209d43ce8e9133bcccb1f21db569c48a88edfa4d935f4"
+        }
+      ],
+      "latencyMs": 20.807,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 18429.55,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-06",
+      "expectedSources": [
+        "LEG-06"
+      ],
+      "citations": [
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 81,
+          "chunkSha256": "c055831a555e2ca823aa28f2ddaac41b8b523464921ba8226ca8642ae575bdcf"
+        },
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "0642bf477fa926c6b49583ef3e4017ec53a27c36282ff3400a5b9f2129134de0"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 83,
+          "chunkSha256": "3921d7cd901f534d6202724bd344e21c1dff8952e8b91f45d1b0be96791dafd9"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 82,
+          "chunkSha256": "c712f8b66bdc974b99159e174dcc85f095f4f6f19e6bd8a9ab434d3ff4f6f4d5"
+        },
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 8,
+          "chunkSha256": "ab9582c2dfadac2916af65fd2b5ce6168c2aca7dcdb0083e259dd50777f1d127"
+        }
+      ],
+      "latencyMs": 30.759,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 19030.907,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-07",
+      "expectedSources": [
+        "LEG-05",
+        "LEG-01"
+      ],
+      "citations": [
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "32b4b7286df8f4be22c1ed2e4e878ff90816631b5fa66fdbc8f92a59a84ad299"
+        },
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 92,
+          "chunkSha256": "69f56af24a8a034b27ed8852037310fbfe5c4589af7e1c9862131bad7dd7d23c"
+        },
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 7,
+          "chunkSha256": "558857305dea401b0c96fd4af8d319b3103ccb60ff4b8b74f7b12a7db3051fd9"
+        },
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 235,
+          "chunkSha256": "5860f5a507195b0584a933ab2640a95a13706115ecf84d733b9672756e3d470d"
+        },
+        {
+          "source": "LEG-02",
+          "version": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+          "page": 8,
+          "chunkSha256": "69fe1a1fa2149cc5709552b7c965398af3e860183e1d552b82aaae0c1216a08b"
+        }
+      ],
+      "latencyMs": 28.815,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 19356.107,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-08",
+      "expectedSources": [
+        "INST-05",
+        "LEG-07"
+      ],
+      "citations": [
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "75ee4beaed4ab6cd5e1fb9212ae06754b3c4d5e5c9b62379c839426f4c383fdc"
+        },
+        {
+          "source": "LEG-07",
+          "version": "cfccd50dd36adb1adb53026a5343ab332c100834fa6f70ddd150233e6a589262",
+          "page": 55,
+          "chunkSha256": "43180a23f65bb5d12bc550dc687669eb63b099b9ce67578ee853d1570c57b057"
+        },
+        {
+          "source": "LEG-07",
+          "version": "cfccd50dd36adb1adb53026a5343ab332c100834fa6f70ddd150233e6a589262",
+          "page": 57,
+          "chunkSha256": "31c2c8613296416d71b718c486cf7861f6e4ea03bc94cd2707548d6ccb11235b"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 83,
+          "chunkSha256": "b3e85da343625c1a9ccc4bf49be5ac8f3f27e0ffe2e36ab2e8c23ffda318eb9a"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 81,
+          "chunkSha256": "c055831a555e2ca823aa28f2ddaac41b8b523464921ba8226ca8642ae575bdcf"
+        }
+      ],
+      "latencyMs": 35.766,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 19813.195,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-09",
+      "expectedSources": [],
+      "citations": [
+        {
+          "source": "LEG-01",
+          "version": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+          "page": 235,
+          "chunkSha256": "f831f2b62184f016dace4c38131ea197ea3edccba3539fdaf9d58ac4b9524f90"
+        },
+        {
+          "source": "INST-01",
+          "version": "5317e624d372d4e59ee1e8b997e0ed126cb2cd4634a04868dceb69c8d6745b71",
+          "page": 1,
+          "chunkSha256": "aafc14da14f951cc21ce73a05bacc1626c3279627c2bea08c09e26429e358056"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 81,
+          "chunkSha256": "46b6e2e1b49b5c950ad0b635224fa5f4633eaf3fca5df11b14bf70127fcaff45"
+        },
+        {
+          "source": "LEG-07",
+          "version": "cfccd50dd36adb1adb53026a5343ab332c100834fa6f70ddd150233e6a589262",
+          "page": 55,
+          "chunkSha256": "d25e7106c742c7c28b4a563e674ea5c1ae05c7613456b45190114cb66890185f"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 82,
+          "chunkSha256": "4659a43e376f935b32ef23cfd6d8e6774294eff46face74c68017113268cb8ed"
+        }
+      ],
+      "latencyMs": 38.979,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 19007.455,
+      "generationError": "local_generation_not_verified"
+    },
+    {
+      "id": "RAG-10",
+      "expectedSources": [
+        "INST-04",
+        "LEG-02"
+      ],
+      "citations": [
+        {
+          "source": "INST-04",
+          "version": "788d1caa442800d768784c9e6b73a17d6d9ed7a1cf00e70bfb144b9f9bdc92a7",
+          "page": 1,
+          "chunkSha256": "58a2d2d34ac92dc47350aca8105af1e557cf9462775f1de9322a4fa196affbfe"
+        },
+        {
+          "source": "INST-05",
+          "version": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+          "page": 1,
+          "chunkSha256": "32b4b7286df8f4be22c1ed2e4e878ff90816631b5fa66fdbc8f92a59a84ad299"
+        },
+        {
+          "source": "LEG-06",
+          "version": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+          "page": 83,
+          "chunkSha256": "163959210ca339ad9cf30d46bc8745d80cc5d4c236351f51264c38cc5944e079"
+        },
+        {
+          "source": "INST-01",
+          "version": "5317e624d372d4e59ee1e8b997e0ed126cb2cd4634a04868dceb69c8d6745b71",
+          "page": 1,
+          "chunkSha256": "79a3a3b4fc6bed0a7c537e5288e90fd96c6e28e4d7fcd476c59f697422a835b3"
+        },
+        {
+          "source": "LEG-05",
+          "version": "ca928252acda0ef0d58475714b36f353cbf06b184a39f889bc9814140a2e1e42",
+          "page": 2,
+          "chunkSha256": "764f5ebb2974bd7afce2c2baca8acc53acac1058b700809424b679896f026d46"
+        }
+      ],
+      "latencyMs": 51.544,
+      "fallback": {
+        "status": "review_required",
+        "answer": "Fragmentos recuperados para revisión.",
+        "generationMode": "extractive_fallback_no_llm"
+      },
+      "generationLatencyMs": 18036.733,
+      "generationError": "local_generation_not_verified"
+    }
+  ],
+  "localModel": {
+    "image": "ghcr.io/ggml-org/llama.cpp@sha256:6f247b3262fead31fab0aa54d69a4ed5255109f88bc7611b534f860d48ffd30b",
+    "model": {
+      "repository": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+      "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "bytes": 491400032,
+      "license": "Apache-2.0",
+      "licenseUrl": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/LICENSE"
+    }
+  },
+  "summary": {
+    "fallbackCompleteSourceCoverage": 5,
+    "fallbackExplicitNegativeAbstentions": 0,
+    "generatedCompleteSourceCoverage": 0,
+    "generatedExplicitNegativeAbstentions": 0,
+    "generationErrors": 10,
+    "retrievalMedianMs": 32.475,
+    "generationMedianMs": 19313.73
+  },
+  "decision": "adoption_deferred"
+}

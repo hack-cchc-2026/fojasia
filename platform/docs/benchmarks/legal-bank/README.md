@@ -18,7 +18,9 @@ archivos a un directorio temporal. El modelo E5 fijado debe estar en la
 caché `~/.cache/fojasia/fia028` de la VM existente `tahoe-mac-ci`.
 
 ```sh
-bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026
+bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026 cn00
+bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026 approved
+bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026 local-cpu
 ```
 
 El script usa el recuperador incluido en FojasIA `6403e009791e3f6271efe83e58f71a3630d8c75b`.
@@ -29,10 +31,21 @@ citas con versión o el error del recuperador. Mide desde antes del embedding
 hasta la respuesta de LangChain. Verifica el rechazo de un expediente ajeno
 y elimina los contenedores y el volumen temporal al salir.
 
+El modo `cn00` reproduce el control inicial con las reglas de la API. El
+modo `approved` usa el mismo SQL, con una validación de citas que exige
+coincidencia exacta con las versiones, URLs y páginas del manifiesto. Las
+huellas y desplazamientos de cada fragmento se comparan con una extracción
+de las copias fijadas. La referencia de Drive se exige cuando el manifiesto
+la especifica. El modo `local-cpu` añade el modelo Qwen2.5-0.5B-Instruct fijado
+por FIA-028 y su control de salida de LangChain. Requiere ese modelo en
+`~/.cache/fojasia/fia028/local-llm` y su imagen fijada en Lima. La inferencia
+corre en contenedores desconectados, usando solamente la pregunta y la
+evidencia recuperada. Las fuentes esperadas se usan para medir el resultado.
+
 [registro en #112]: https://github.com/hack-cchc-2026/fojasia/issues/112#issuecomment-7869658549
 [inventario de FIA-026]: ../../../../governance/fia-026-copias-candidatas.md
 
-## Resultado del 19/12/2026
+## Primer ensayo del 19/12/2026
 
 El [registro del ensayo](results-2026-12-19.json) incluye las diez consultas
 por identificador del banco, latencia individual, versión del modelo, huella
@@ -60,3 +73,41 @@ Se pospone la adopción hasta ensayar un perfil de citas que reconozca
 las fuentes oficiales exactas del manifiesto y compruebe ambos casos de
 abstención con recuperación válida. El ensayo se ejecutó exclusivamente
 en Lima.
+
+## Repetición con fuentes versionadas
+
+Las ocho copias originales conservan su huella y los 241 fragmentos se
+reconstruyen de forma local. El perfil de evaluación rechazó 26 alteraciones
+del ámbito, URL, versión, página, desplazamientos, huella, revisión o
+modelo. PostgreSQL rechazó la recuperación para otro expediente.
+El ensayo usa contenido oficial archivado y puede repetirse sin consultar
+los sitios de las instituciones.
+
+La cobertura se mide entre las cinco citas recuperadas. En los ocho casos
+con respuesta esperada se exige el conjunto completo de fuentes del banco.
+En los dos casos negativos se exige una abstención explícita. Estas métricas
+evalúan procedencia, cobertura y conducta. La corrección jurídica de una
+respuesta exige revisión de su contenido y del pasaje citado.
+
+| Medida | Resultado |
+| --- | ---: |
+| Consultas con citas verificadas en el fallback | 10/10 |
+| Casos positivos con todas las fuentes esperadas | 5/8 |
+| Casos negativos con abstención explícita en el fallback | 0/2 |
+| Respuestas válidas del candidato CPU local | 0/10 |
+| Mediana de embeddings, recuperación y fallback | 32,475 ms |
+| Mediana de la etapa de generación local | 19,314 s |
+
+El fallback presentó los fragmentos para revisión en las diez preguntas.
+Faltó la fuente del CBR en RAG-03, el Código Civil en RAG-04 y la Ley 19.799
+en RAG-07. RAG-09 y RAG-10 devolvieron fragmentos para revisión, sin la abstención
+explícita que exige el banco. El candidato Qwen no entregó salida verificable
+en los diez casos. [Resultados por pregunta y fuente](results-adoption-2026-12-19.json).
+
+**Se aplaza la adopción.** El perfil corrige el bloqueo de
+procedencia del primer ensayo y puede usarse para continuar las pruebas en
+Lima. El fallback es apto para inspección de fragmentos con revisión humana.
+Para usar el banco como asesor jurídico se requiere completar la recuperación
+de fuentes, obtener la abstención en ambos casos negativos y verificar la
+salida de generación y su respaldo jurídico. La extensión multidominio y la
+activación en la aplicación conservan sus requisitos de revisión independientes.

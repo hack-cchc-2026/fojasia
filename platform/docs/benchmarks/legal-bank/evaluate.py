@@ -1,4 +1,5 @@
 """Run the original #112 questions against the installed retriever in a disposable DB."""
+import argparse
 import csv
 import hashlib
 from html.parser import HTMLParser
@@ -16,6 +17,7 @@ from fojasia_rag.assets import MODEL, checked
 from fojasia_rag.core import Query, RetrievalError
 from fojasia_rag.embedding import E5Onnx
 from fojasia_rag.langchain_adapter import run_chain
+from legal_profile import citation, retrieve_approved
 from runtime.rag_retrieval import retrieve_document
 
 SCOPE = ("legal-bank-test", "original-ten")
@@ -61,7 +63,7 @@ def source_chunks(source):
     return fragments
 
 
-def index(admin, lock, provider, bank, review):
+def index(admin, copies, lock, provider, bank, review):
     approvals = {row["id_fuente"]: row for row in csv.DictReader(review.decode("utf-8-sig").splitlines())}
     required = {source for case in bank for source in case["sourceIds"]}
     assert required == {source["id"] for source in lock["sources"]}
@@ -74,7 +76,7 @@ def index(admin, lock, provider, bank, review):
     for source in lock["sources"]:
         known_hash = approvals[source["id"]]["sha256"]
         assert not known_hash or known_hash == source["sha256"]
-        fragments = source_chunks(source)
+        fragments = copies[source["id"]]
         admin.execute(
             """INSERT INTO pre_rag.sources(tenant,case_id,source,version,drive_url,official_url,
                 legal_review,valid_from,valid_until,parser_version,model_revision)
@@ -103,16 +105,44 @@ def index(admin, lock, provider, bank, review):
     return {"postgresql": pg, "pgvector": pgvector, "sourceChunks": source_counts}
 
 
-def evaluate(reader, bank, provider, lock):
-    versions = {source["id"]: source["sha256"] for source in lock["sources"]}
+def verify_citation_controls(sources, copies, fragments):
+    linked = next(source for source in sources.values() if source.get("driveUrl"))
+    archived = next(source for source in sources.values() if not source.get("driveUrl"))
+    query = Query(*SCOPE, "Verificar cita", purpose="legal_assertion")
+    for source in (linked, archived):
+        page, page_hash, part = copies[source["id"]][0]
+        row = (*SCOPE, source["id"], source["sha256"], source.get("driveUrl", ""), source["officialUrl"],
+               page, page_hash, part["start"], part["end"], part["text"], part["sha256"],
+               "validated", REVISION, 1, 1, 0.01)
+        result = citation(query, row, sources, fragments, REVISION)
+        assert result["officialUrl"] == source["officialUrl"]
+        assert result.get("driveUrl") == source.get("driveUrl")
+        tampered = {
+            0: "other-tenant", 1: "other-case", 2: "unapproved-source", 3: "0" * 64,
+            4: "https://drive.google.com/file/d/other/view", 5: "https://www.bcn.cl/other",
+            6: 10000, 7: "0" * 64, 8: part["start"] + 1,
+            10: "texto sustituido", 11: "0" * 64, 12: "pending", 13: "0" * 40,
+        }
+        for index, value in tampered.items():
+            mutated = list(row)
+            mutated[index] = value
+            try:
+                citation(query, mutated, sources, fragments, REVISION)
+            except RetrievalError:
+                continue
+            raise AssertionError(f"Tampered citation was accepted at field {index}")
+    return len(tampered) * 2
+
+
+def evaluate(reader, bank, provider, fetch, *, include_evidence=False):
     reports = []
     for entry in bank:
         query = Query(*SCOPE, entry["query"], purpose="legal_assertion", top_k=5)
         started = perf_counter()
-        vector, = provider.encode([query.text], query=True)
+        embedding, = provider.encode([query.text], query=True)
         record = {"id": entry["id"], "expectedSources": entry["sourceIds"]}
         try:
-            result = run_chain(query.text, lambda _: retrieve_document(reader, query, vector, model_revision=REVISION))
+            result = run_chain(query.text, lambda _: fetch(reader, query, embedding))
         except RetrievalError as exc:
             assert re.fullmatch("[a-z_]+", str(exc))
             record.update({"status": "error", "code": str(exc), "citations": []})
@@ -122,13 +152,17 @@ def evaluate(reader, bank, provider, lock):
                            "generationMode": result["generationMode"], "citations": [
                                {key: cite[key] for key in ("source", "version", "page", "chunkSha256")}
                                for cite in result["citations"]]})
-            assert all(cite["version"] == versions[cite["source"]] for cite in result["citations"])
+            if include_evidence:
+                record["inferenceInput"] = {
+                    "question": query.text,
+                    "evidence": [{key: cite[key] for key in ("citationId", "quote")} for cite in result["citations"]],
+                }
         record["latencyMs"] = round((perf_counter() - started) * 1000, 3)
         reports.append(record)
     try:
         query = Query(SCOPE[0], "other-case", bank[0]["query"], purpose="legal_assertion")
-        vector, = provider.encode([query.text], query=True)
-        retrieve_document(reader, query, vector, model_revision=REVISION)
+        embedding, = provider.encode([query.text], query=True)
+        fetch(reader, query, embedding)
     except RetrievalError as exc:
         assert str(exc) == "unprivileged_scoped_reader_required"
     else:
@@ -137,6 +171,10 @@ def evaluate(reader, bank, provider, lock):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", choices=("cn00", "approved"), default="approved")
+    parser.add_argument("--include-evidence", action="store_true")
+    options = parser.parse_args()
     manifest = MANIFEST.read_bytes()
     lock = json.loads(manifest)
     bank_bytes = (ROOT / "drive-legal-bank.json").read_bytes()
@@ -148,13 +186,27 @@ def main():
     config = Path(os.environ["FOJASIA_CONFIG"])
     dsn = {"host": "db", "dbname": "fojasia", "connect_timeout": 3}
     provider = E5Onnx(CACHE)
+    sources = {source["id"]: source for source in lock["sources"]}
+    copies = {key: source_chunks(source) for key, source in sources.items()}
+    fragments = {
+        key: {(page, page_hash, part["start"], part["end"], part["sha256"]) for page, page_hash, part in parts}
+        for key, parts in copies.items()
+    }
+    controls = 0
+    if options.profile == "approved":
+        controls = verify_citation_controls(sources, copies, fragments)
+        def fetch(connection, query, embedding):
+            return retrieve_approved(connection, query, embedding, model=REVISION, sources=sources, fragments=fragments)
+    else:
+        def fetch(connection, query, embedding):
+            return retrieve_document(connection, query, embedding, model_revision=REVISION)
     with psycopg.connect(**dsn, user="postgres", password=Path("/run/fojasia-postgres").read_text().strip()) as admin:
-        metrics = index(admin, lock, provider, bank, review)
+        metrics = index(admin, copies, lock, provider, bank, review)
     with psycopg.connect(**dsn, user="cn00_reader", password=(config / "cn00_reader").read_text().strip()) as reader:
-        reports = evaluate(reader, bank, provider, lock)
-    print(json.dumps({"environment": "disposable Lima", "modelRevision": REVISION,
+        reports = evaluate(reader, bank, provider, fetch, include_evidence=options.include_evidence)
+    print(json.dumps({"environment": "disposable Lima", "profile": options.profile, "modelRevision": REVISION,
                       "lockSha256": hashlib.sha256(manifest).hexdigest(), **metrics,
-                      "distinctScopeDenied": True, "attempted": len(reports),
+                      "distinctScopeDenied": True, "tamperedCitationsDenied": controls, "attempted": len(reports),
                       "results": reports}, ensure_ascii=False))
 
 
