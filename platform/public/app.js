@@ -425,7 +425,7 @@
         <li class="delivery-item"><strong><a href="https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php" rel="noreferrer">CBR de Buin</a></strong>
           <span class="badge orange">Intervención humana</span><p>El índice requiere un control interactivo. La coincidencia registral sigue pendiente.</p></li>
         <li class="delivery-item"><strong><a href="https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/" rel="noreferrer">TGR</a></strong>
-          <span class="badge neutral">Lectura asistida</span><p>Se comprobó la disponibilidad del certificado. La revisión de deuda sigue pendiente.</p></li>
+          <span class="badge orange">Revisión asistida</span><p>Confirmación pendiente del certificado.</p></li>
       </ul>${dossier.browserLookup ? button("Consultar fuente de prueba con el agente", "preview-source") : ""}
       ${renderSourcePreview()}`);
   }
