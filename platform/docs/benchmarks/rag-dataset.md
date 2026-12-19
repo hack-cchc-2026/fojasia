@@ -131,3 +131,33 @@ Se conservan las cuatro guías públicas y el modelo actual. El tamaño del
 catálogo permite seguir con búsqueda exacta. Para volver a la consulta
 anterior, revertir el PR de catálogo y publicar con el CD. El despliegue
 y la reversión del catálogo sólo cambian código de lectura.
+
+## Publicación y verificación en Hetzner
+
+El 19/12/2026, el [PR #198](https://github.com/hack-cchc-2026/fojasia/pull/198)
+se fusionó en `main` como `0b9fa4af45b636b6628b40125b08aa3e498c62f3`.
+El [CI de main](https://github.com/hack-cchc-2026/fojasia/actions/runs/50534275186)
+y el [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50534464713)
+pasaron. La portada mostró el PR #198 y el mismo commit en API y agente.
+La API confirmó PostgreSQL y LangGraph activos.
+
+- En Hetzner se verificaron las cuatro citas de la pregunta de compra, con
+  versión, sección y URL oficial, y la abstención fuera del alcance. La API
+  rechazó seleccionar fichas candidatas desde la solicitud. El expediente
+  sintético devolvió HTTP 401 sin sesión y una cita con el rol autorizado.
+  Las tablas `pre_rag.sources` y `pre_rag.chunks` tenían RLS activo y forzado.
+- El benchmark de catálogo pasó en una transacción de lectura en Hetzner
+  con PostgreSQL 17.12 y pgvector 0.8.7. Recall@3 pasó de 3/6 a 6/6, MRR@3
+  de 0,306 a 1,000 y abstenciones de 1/7 a 7/7. Los resultados inelegibles
+  bajaron de 33 a 0. El p50/p95 de SQL pasó de 0,477/0,596 a 0,236/0,344 ms.
+  La CPU de cliente pasó de 17,677 a 15,643 ms. Una muestra posterior registró
+  79,83 MiB para API y 31,83 MiB para PostgreSQL, sobre 640 MiB por servicio.
+- La regresión en Lima con 10 PDF y 221 fragmentos mantuvo Recall@3 de 8/8
+  en la consulta dirigida, tres reformulaciones, citas, abstención y
+  aislamiento. Pasaron cuatro integraciones de agente y lector sintético,
+  el seguimiento FIA-052 con aviso único y el smoke CN-00. Pasaron 33 pruebas
+  de Chromium y 10 de agente en [CI del PR](https://github.com/hack-cchc-2026/fojasia/actions/runs/50534031434).
+- Se probó la restauración automática de frontend y API ante una
+  comprobación HTTPS fallida mediante `test_release_stack.py`.
+  Los controles SQL del recuperador privado están registrados en el
+  [CI de la revisión fijada de FIA-028](https://github.com/Grupo-CChdC/cchdc-agent/actions/runs/49593780279).
