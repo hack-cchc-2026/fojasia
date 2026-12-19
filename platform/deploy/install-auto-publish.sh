@@ -18,7 +18,7 @@ image=$(docker inspect -f '{{.Config.Image}}' fojasia-cn00-api-1)
 [[ $image =~ ^fojasia-cn00:([0-9a-f]{40})$ ]]
 runtime=/opt/fojasia/cn00/releases/${BASH_REMATCH[1]}
 [[ -d $runtime/components/platform && -d $runtime/components/rag ]]
-install -d -m 0700 "$work"
+install -d -m 0700 "$work" "$work/docker"
 ln -sfnT "$runtime" "$work/baseline"
 install -d -m 0755 "$libexec"
 install -m 0644 "$source_dir/auto_publish.py" "$source_dir/release_stack.py" "$libexec/"
