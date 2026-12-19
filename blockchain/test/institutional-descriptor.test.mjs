@@ -8,6 +8,8 @@ const root = 'deployments/fuji-c-chain/fojasia-institutional';
 const deployment = jsonFile(`${root}/deployment.json`);
 const gateway = jsonFile(`${root}/document-registry.json`);
 const verification = jsonFile(`${root}/verification.json`);
+const smoke = jsonFile(`${root}/smoke-register.json`);
+const smokeVerification = jsonFile(`${root}/smoke-verification.json`);
 
 test('published institutional descriptors keep confirmed Fuji addresses and inactive profile', () => {
   const config = jsonFile('config/fuji-institutional.json');
@@ -44,10 +46,23 @@ test('published institutional descriptors keep confirmed Fuji addresses and inac
     assert.equal(abi.contractName, name);
     assert.deepEqual(abi.abi, deployment.abi[name]);
   }
+  assert.equal(smoke.txHash, '0xf937f7dcdca9849d29f3f6618fc461b0f635ad12a0b7bbd1592ce1b3aaeb77ab');
+  assert.equal(smoke.destination.contractAddress, '0x1235806bd3977D92Df0130518B16ED1478C19e80');
+  assert.equal(smoke.evidence.reference, 'ev-66955dd66a355cb8e9023104f267e7ea');
+  assert.equal(smoke.evidence.sha256, 'cb1eb478324659e5d071506abc64f97824f5a4f6db50600470e92d262e2c24bc');
+  assert.equal(smoke.receipt.blockNumber, 62925735);
+  assert.equal(smokeVerification.status, 'match');
+  assert.equal(smokeVerification.checks.receiptSuccessful, true);
+  assert.equal(smokeVerification.checks.eventMatches, true);
+  assert.equal(smokeVerification.checks.readMatches, true);
+  assert.equal(smokeVerification.registrationCount.institutional, 1);
+  assert.equal(smokeVerification.registrationCount.historical, 4);
   const published = [
     readFileSync(`${root}/deployment.json`, 'utf8'),
     readFileSync(`${root}/document-registry.json`, 'utf8'),
     readFileSync(`${root}/verification.json`, 'utf8'),
+    readFileSync(`${root}/smoke-register.json`, 'utf8'),
+    readFileSync(`${root}/smoke-verification.json`, 'utf8'),
   ].join('\n');
   assert.equal(/rawTransaction|privateKey|mnemonic|password|keystore/i.test(published), false);
 });

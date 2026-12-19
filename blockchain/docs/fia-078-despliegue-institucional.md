@@ -67,13 +67,16 @@ confirmadas. El `deploy.json` sanitizado y el `resume.json` posterior coinciden
 en `txHash` y `blockHash`. La lectura posterior confirma que los 15 recibos
 son canónicos.
 
+## Smoke test sintético
+
+El registro `ev-66955dd66a355cb8e9023104f267e7ea` quedó confirmado. Ver
+[fia-078-smoke-document-registry.md](fia-078-smoke-document-registry.md).
+
 ## Pendiente
 
-- Smoke test de lectura institucional y criterios abiertos de #78
 - Activación del perfil `fuji-fojasia-institutional`
-- Autorización separada para registros documentales nuevos y ensayos E2E
-- Integración de Platform contra estos descriptores, sin cambiar todavía el
-  contrato histórico publicado
+- Adopción de Platform en #80, en modo lectura y sin cambiar el perfil activo
+- Ensayos E2E de #31, con autorización separada
 
 Relacionado: [#77](https://github.com/hack-cchc-2026/fojasia/issues/77),
 [#21](https://github.com/hack-cchc-2026/fojasia/issues/21),
