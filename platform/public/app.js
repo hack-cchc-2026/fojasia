@@ -311,8 +311,8 @@
     }
   }
 
-  function addPublicMessage(kind, text, link = false) {
-    publicMessages = [...publicMessages, {kind, text, citations: [], link}].slice(-24);
+  function addPublicMessage(kind, text, link = false, steps = []) {
+    publicMessages = [...publicMessages, {kind, text, citations: [], link, steps}].slice(-24);
   }
 
   function startPublicAssessment(parcel) {
@@ -321,7 +321,7 @@
     assessment = null;
     awaitingParcel = false;
     showPublicBrowser = true;
-    assessmentNavigation = {phase: "starting", frames: {}, stages: []};
+    assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
     browserSelection = null;
     void perform(async () => {
       try {
@@ -329,11 +329,29 @@
       } catch (error) {
         addPublicMessage("agent", explain(error));
         throw error;
+      } finally {
+        assessmentNavigation.running = false;
       }
       if (assessment.status === "ok") {
         addPublicMessage("agent", `El SII informó ${currency.format(assessment.amountClp)} CLP para el rol ${parcel.role} de ${parcel.commune}.`, true);
       } else {
         addPublicMessage("agent", "La consulta terminó. Revisa el estado y el próximo paso en el panel central.", true);
+      }
+    });
+  }
+
+  function askPublicGuidance(text, role, commune) {
+    const sameCommune = !commune || commune.toLocaleLowerCase("es-CL") === assessmentQuery?.commune.toLocaleLowerCase("es-CL");
+    const parcel = assessmentQuery && (!role || role === assessmentQuery.role) && sameCommune ? assessmentQuery : undefined;
+    void perform(async () => {
+      try {
+        const response = await api(route + "/orientacion-publica", {
+          method: "POST", body: {question: text, parcel}, authenticated: false,
+        });
+        const result = await response.json();
+        addPublicMessage("agent", result.answer, false, result.citations);
+      } catch (error) {
+        addPublicMessage("agent", explain(error));
       }
     });
   }
@@ -347,6 +365,11 @@
     const commune = phrase.match(/\b(?:comuna\s+(?:de\s+)?|en\s+)([\p{L} .'-]{3,80})$/iu)?.[1].trim();
     const asksLookup = role || /\b(?:aval[uú]o|cons[uú]lta[\p{L}]*|busc[\p{L}]*)\b/iu.test(phrase);
     const asksSource = /\b(?:fuente|enlace|portal|de d[oó]nde)\b/iu.test(phrase);
+    const asksStrategy = /\b(?:compr(?:ar|a|aventa)|vender|reserv(?:ar|a)|ofert(?:ar|a)|dominio|(?:t[ií]tulos?|hipotecas?|grav[aá]menes|prohibiciones|contribuciones|deuda)|valor comercial|tasaci[oó]n)\b/iu.test(phrase);
+    if (asksStrategy) {
+      askPublicGuidance(text, role, commune);
+      return;
+    }
     if (asksSource && !role && !commune) {
       addPublicMessage("agent", "La fuente de la consulta pública es el Servicio de Impuestos Internos.", true);
     } else if (assessment?.status === "ok" && !role && !commune &&
@@ -368,7 +391,8 @@
       awaitingParcel = true;
       addPublicMessage("agent", validRole ? "¿En qué comuna está el predio?" : "Indica el rol predial con guion y la comuna.");
     } else {
-      addPublicMessage("agent", "Aquí puedo consultar el avalúo público del SII y responder sobre su resultado o su fuente.");
+      askPublicGuidance(text, role, commune);
+      return;
     }
     render();
   }
@@ -832,7 +856,7 @@
     return `<div class="conversation-grid">
         <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Conversación</h3>
           <div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite">${hasCase ? "" :
-            renderConversationMessages(publicMessages, "Pide un avalúo indicando el rol predial y la comuna.")}</div>
+            renderConversationMessages(publicMessages, "Pide un avalúo por rol y comuna o pregunta qué revisar antes de comprar.")}</div>
           <form id="conversation-form" data-workspace="${hasCase}"><label class="field"><span>Mensaje al agente</span>
             <textarea name="text" maxlength="256" required${hasCase ? "" : ' placeholder="Consulta el avalúo del rol 123-45 en Buin"'}>${escape(hasCase ? conversationDraft : publicDraft)}</textarea></label>
             <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form>
@@ -864,9 +888,9 @@
         run: assessmentQuery, frames: assessmentNavigation?.frames ?? {},
         portal: assessmentNavigation ? officialPortals.sii : null,
         title: assessmentNavigation ? "SII · Consultar avalúo fiscal" : "",
-        phase: assessment?.status ?? (assessmentNavigation ? busy ? assessmentNavigation.phase : "source_unavailable" : null),
+        phase: assessment?.status ?? (assessmentNavigation ? assessmentNavigation.running ? assessmentNavigation.phase : "source_unavailable" : null),
         stages: assessmentNavigation?.stages ?? [], finished: Boolean(assessment),
-        running: Boolean(assessmentNavigation && !assessment && busy),
+        running: Boolean(assessmentNavigation?.running && !assessment),
         result: renderAssessmentResult(),
       };
     }
@@ -1080,6 +1104,10 @@
     return messages.length ? `<ol class="conversation-messages">${messages.map(item =>
       `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
        ${item.link ? `<a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Abrir portal del SII</a>` : ""}
+       ${item.steps?.length ? `<ol class="conversation-strategy">${item.steps.map(step => {
+         const official = /^https:\/\/www\.(?:sii\.cl|chileatiende\.gob\.cl)\//.test(step.officialUrl);
+         return `<li><p>${escape(step.action)}</p>${official ? `<a href="${escape(step.officialUrl)}" target="_blank" rel="noopener noreferrer">${escape(step.source)}</a>` : ""}</li>`;
+       }).join("")}</ol>` : ""}
        ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
       : `<p>${escape(guidance)}</p>`;
   }
@@ -1398,6 +1426,7 @@
   }
 
   function explain(error) {
+    if (error.code === "public_guidance_unavailable") return "Las fuentes de orientación están temporalmente indisponibles. Vuelve a intentar la pregunta.";
   if (error.code === "assessment_role_format") return "Ingresa la manzana y el predio, ambos mayores que cero, separados por un guion.";
   if (error.code === "assessment_not_public") return "La versión publicada todavía limita la consulta a los predios habilitados. Puedes consultar el avalúo en el portal oficial del SII.";
     if (error.code === "assessment_unavailable") return "La consulta del SII está temporalmente indisponible.";

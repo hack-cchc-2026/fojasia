@@ -44,6 +44,7 @@ from .participant_ops import (
     reject_signature, recover_submission, report_submission, revalidate as revalidate_intent,
     simulate_operation, authorize_registrar, execute_registrar,
 )
+from .public_rag import build_public_rag
 from .rag_retrieval import retrieve_document
 from .reception import reception_state
 from .tgr_evidence import with_tgr_evidence
@@ -176,6 +177,13 @@ class ConversationMessage(BaseModel):
 
     requestId: UUID
     text: str = Field(min_length=1, max_length=256)
+
+
+class PublicQuestion(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+
+    question: str = Field(min_length=1, max_length=256, pattern=r"^[^\x00]+$")
+    parcel: AssessmentQuery | None = None
 
 
 class ConversationStep(BaseModel):
@@ -375,6 +383,7 @@ def create_demo_app():
     public_assessment = PublicAssessmentCache(
         lambda parcel, progress=None: run_agent("assessment", case={}, parcel=parcel, progress=progress)
     )
+    public_rag = build_public_rag(lambda: db("cn00_api", psycopg.rows.tuple_row), lexical_features)
 
     def agent_scope(case):
         return {"organizationId": str(case["organization_id"]), "id": str(case["id"]),
@@ -589,6 +598,15 @@ def create_demo_app():
             return StreamingResponse(public_assessment_events(public_assessment, parcel),
                                      media_type="text/event-stream", headers={"Cache-Control": "no-store"})
         return public_assessment.lookup(parcel)
+
+    @app.post("/v1/cn-00/orientacion-publica")
+    def ask_public_guidance(body: PublicQuestion, response: Response):
+        parcel = public_parcel(body.parcel) if body.parcel else None
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return public_rag(body.question, parcel)
+        except (psycopg.Error, ValueError, RuntimeError):
+            raise ApiError(503, "public_guidance_unavailable") from None
 
     @app.post("/v1/cn-00/propuesta")
     def request_approval(idempotency_key: UUID = Header(), actor: Principal = Depends(principal)):

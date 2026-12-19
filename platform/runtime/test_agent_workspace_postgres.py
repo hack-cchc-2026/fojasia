@@ -14,6 +14,34 @@ from . import server
 
 @skipUnless(environ.get("FOJASIA_AGENT_WORKSPACE_TEST") == "isolated", "Requires disposable CN-00 and fixture reader")
 class WorkspacePostgresTest(TestCase):
+    def test_public_rag_retrieves_guides_and_abstains_outside_its_scope(self):
+        route = "/v1/cn-00/orientacion-publica"
+        with TestClient(server.create_demo_app()) as client:
+            def ask(text, **context):
+                response = client.post(route, json={"question": text, **context})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                return response.json()
+
+            for text in ("¿Puedo comprar esta propiedad?", "¿Conviene hacer una oferta por este inmueble?"):
+                result = ask(text, parcel={"role": "123-45", "commune": "Comuna de prueba"})
+                self.assertEqual(result["status"], "review_required")
+                self.assertEqual(result["framework"], "langchain-core")
+                self.assertFalse(result["legalValidityVerified"])
+                self.assertFalse(result["externalExecutionAllowed"])
+                self.assertIn("123-45 de COMUNA DE PRUEBA", result["answer"])
+                self.assertEqual([item["citationId"] for item in result["citations"]],
+                                 ["dominio-vigente", "gravamenes-prohibiciones", "contribuciones-tgr", "alcance-avaluo"])
+                self.assertTrue(all(item["officialUrl"].startswith("https://") and item["action"]
+                                    for item in result["citations"]))
+
+            focused = ask("¿Cómo se verifican las hipotecas y prohibiciones?")
+            self.assertEqual([item["citationId"] for item in focused["citations"]], ["gravamenes-prohibiciones"])
+            missing = ask("¿Cómo se prepara una torta de chocolate?")
+            self.assertEqual((missing["status"], missing["citations"]), ("abstained", []))
+            self.assertEqual(client.post(route, json={"question": "dominio", "caseId": str(server.CASE)}).status_code, 422)
+            self.assertEqual(client.get("/v1/cn-00/conversacion").status_code, 401)
+
     def test_public_assessment_stream_preserves_cache_and_uses_only_the_requested_parcel(self):
         route = "/v1/cn-00/avaluo-publico"
         query = {"commune": "Comuna de prueba", "role": "123-45"}
