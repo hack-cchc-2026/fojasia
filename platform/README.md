@@ -441,17 +441,17 @@ con la evolución del asesor de CN-01. Las comprobaciones por portal quedan en
 
 ### Antecedentes iniciales del predio
 
-En **Agente → Plan y actividad**, selecciona **Consultar SII, TGR y CBR**.
-El expediente autorizado reutiliza las tres lecturas en ese orden. En la
-conversación, el Agente resume el avalúo que informó el SII, el estado del
-certificado de contribuciones y el resultado del índice del CBR de Buin.
-Si una fuente pide revisión, falla o carece de antecedentes autorizados,
-el plan muestra el motivo y continúa con las demás lecturas.
+En **Agente → Consultar status**, ingresa rol y comuna y selecciona
+**Consultar con el agente**. Un expediente vinculado inicia las lecturas de
+SII, TGR y del índice de propiedad del CBR Buin–Paine. El panel central
+muestra el avance y el resumen. La consulta pública muestra el avalúo del
+SII y mantiene las otras fuentes pendientes del vínculo autorizado.
 
-Puedes preguntar **¿Cuál es el estado de esta propiedad?** para recuperar
-el resumen guardado. El índice del CBR consulta foja, número y año. Una
-coincidencia es un antecedente registral, y la vigencia del dominio se
-verifica con el certificado del Conservador.
+El resultado indica qué revisar para compra, venta y contribuciones. Cuando
+el SII informa que el rol no coincide, el panel señala una alerta de
+identificación predial. La deuda se verifica en el certificado de TGR. El
+índice registral usa foja, número y año. El estudio de títulos requiere
+comprobar dominio vigente y gravámenes con los documentos correspondientes.
 [Índice de Propiedad](https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php).
 
 ### Revisión asistida de portales · #201

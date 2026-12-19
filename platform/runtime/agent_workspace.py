@@ -76,7 +76,7 @@ def add_message(state, kind, text, *, citations=(), assessment=None):
     state["messages"] = (state["messages"] + [message])[-30:]
 
 
-def add_property_status(state):
+def property_checks(state):
     per_tool = {step["tool"]: step for step in state["steps"] if step["status"] != "not_applicable"}
     statuses = {
         "planned": "Consulta pendiente.",
@@ -107,9 +107,13 @@ def add_property_status(state):
             detail = "Faltan foja, número y año de una inscripción vinculada al expediente y a la cuenta."
         else:
             detail = statuses.get(status, "Antecedente por consultar.")
-        checks.append({"tool": tool, "detail": detail, "mode": step.get("mode"), "observedAt": result.get("observedAt")})
+        checks.append({"tool": tool, "status": status or "planned", "detail": detail,
+                       "mode": step.get("mode"), "observedAt": result.get("observedAt")})
+    return checks
 
-    add_message(state, "agent", "Estado de los antecedentes iniciales del predio.", assessment=checks)
+
+def add_property_status(state):
+    add_message(state, "agent", "Estado de los antecedentes iniciales del predio.", assessment=property_checks(state))
 
 
 def stale_step(state):
@@ -182,11 +186,13 @@ class Workspace:
             if review := assisted_review(step, instant):
                 step["review"] = review
         preview = frames.get(active["phase"]) if active else None
+        parcel = state.get("diagnosisParcel")
         return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {
             "preview": preview, "browserFrames": frames,
+            "diagnosis": {"parcel": parcel, "checks": property_checks(state)} if parcel else None,
         }
 
-    def submit(self, scope, request_id, text, informational, *, execute_mode=None):
+    def submit(self, scope, request_id, text, informational, *, execute_mode=None, diagnosis_parcel=None):
         selected = tools_for(text)
 
         def update(state):
@@ -194,6 +200,8 @@ class Workspace:
                 return
             if execute_mode and selected and any(step["status"] == "running" for step in state["steps"]):
                 raise ApiError(409, "workspace_step_running")
+            if diagnosis_parcel is not None:
+                state.update(diagnosisParcel=diagnosis_parcel, steps=[])
             add_message(state, "user", text)
             changed = False
             if selected:

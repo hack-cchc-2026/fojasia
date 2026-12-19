@@ -33,7 +33,8 @@ from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_
                              authorized_cbr_record, authorized_parcel, authorized_tgr_parcel, cbr_with_progress,
                              fixture_assessment_progress, fixture_cbr_progress, fixture_lookup,
                              fixture_tgr_progress, live_assessment,
-                             live_tgr_certificate, public_parcel, tgr_with_progress)
+                             live_tgr_certificate, matches_assessment_parcel, matches_fixture_assessment,
+                             public_parcel, tgr_with_progress)
 from .case_agent import build_agent
 from .case_source_evidence import Observation, register as record_source_observation, with_case_sources
 from .deployments import load_catalog, verify_proof
@@ -179,6 +180,10 @@ class ConversationMessage(BaseModel):
     requestId: UUID
     text: str = Field(min_length=1, max_length=256)
     execute: bool = False
+
+
+class PropertyDiagnosisQuery(AssessmentQuery):
+    requestId: UUID = Field(strict=False)
 
 
 class PublicQuestion(BaseModel):
@@ -507,7 +512,19 @@ def create_demo_app():
             case = service.access(conn, actor, CASE)
         return case, (case["organization_id"], case["id"], actor.actor_id)
 
-    def read_conversation_step(actor, tool, attempt, scope):
+    def diagnosis_grant(case, actor, tool, requested):
+        grant = source_grants[tool](case, actor)
+        if requested is None:
+            return grant
+        if tool != "cbr":
+            return grant if matches_assessment_parcel(grant, requested) else None
+        assets = [asset for read in (assessment_parcel_for, tgr_parcel_for) if (asset := read(case, actor))]
+        if (requested["commune"] in {"BUIN", "PAINE"} and assets
+                and all(matches_assessment_parcel(asset, requested) for asset in assets)):
+            return grant
+        return None
+
+    def read_conversation_step(actor, tool, attempt, scope, requested=None):
         result = {"status": "source_unavailable"}
 
         def progress(stage, preview):
@@ -516,20 +533,19 @@ def create_demo_app():
         try:
             case, _ = authorized_conversation(actor)
             if tool in ("tgr", "cbr"):
-                grant_for = source_grants[tool]
-                parcel = {} if browser_enabled else grant_for(case, actor)
+                parcel = {} if browser_enabled else diagnosis_grant(case, actor, tool, requested)
                 if parcel is None:
                     result = {"status": "permission_required"}
                 else:
                     result = run_agent(tool, case=agent_scope(case), parcel=parcel, progress=progress)
                     document = result.pop("certificate", None)
                     current, current_scope = authorized_conversation(actor)
-                    if current_scope != scope or (not browser_enabled and grant_for(current, actor) != parcel):
+                    if current_scope != scope or (not browser_enabled and diagnosis_grant(current, actor, tool, requested) != parcel):
                         return {"status": "permission_required"}
                     if tool == "tgr" and document:
                         conversation.store_certificate(scope, attempt, parcel, document)
             else:
-                result = assessment_for_case(case, actor, progress=progress)
+                result = assessment_for_case(case, actor, progress=progress, requested=requested)
         except ApiError as error:
             if error.status in {401, 403, 404}:
                 result = {"status": "permission_required"}
@@ -538,9 +554,11 @@ def create_demo_app():
         return result
 
     def run_conversation_steps(actor, scope, scheduled, remaining=()):
+        diagnosis = conversation.snapshot(scope)["diagnosis"]
+        requested = diagnosis["parcel"] if diagnosis else None
         while scheduled:
             tool, attempt = scheduled
-            result = read_conversation_step(actor, tool, attempt, scope)
+            result = read_conversation_step(actor, tool, attempt, scope, requested)
             following = conversation.finish(scope, attempt, result, remaining=remaining)
             if not following:
                 break
@@ -568,13 +586,34 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return conversation.snapshot(scope)
 
+    @app.post("/v1/cn-00/conversacion/diagnostico")
+    def diagnose_property(body: PropertyDiagnosisQuery, background: BackgroundTasks, response: Response,
+                          actor: Principal = Depends(principal)):
+        case, scope = authorized_conversation(actor)
+        parcel = public_parcel(body)
+        if parcel is None:
+            raise ApiError(422, "invalid_assessment_role")
+        allowed = matches_fixture_assessment(parcel) if browser_enabled else any(
+            diagnosis_grant(case, actor, tool, parcel) for tool in ("sii", "tgr")
+        )
+        if not allowed:
+            raise ApiError(403, "workspace_diagnosis_forbidden")
+        execution = conversation.submit(scope, str(body.requestId), "Consulta los antecedentes iniciales", None,
+                                        execute_mode="fixture" if browser_enabled else "live", diagnosis_parcel=parcel)
+        if execution:
+            background.add_task(run_conversation_steps, actor, scope, *execution)
+        response.headers["Cache-Control"] = "no-store"
+        return conversation.snapshot(scope)
+
     @app.post("/v1/cn-00/conversacion/pasos/{step_id}")
     def update_conversation_step(step_id: UUID, body: ConversationStep, background: BackgroundTasks,
                                  response: Response, actor: Principal = Depends(principal)):
         case, scope = authorized_conversation(actor)
+        diagnosis = conversation.snapshot(scope)["diagnosis"]
+        requested = diagnosis["parcel"] if diagnosis else None
         scheduled = conversation.step_action(scope, str(step_id), body.action, "fixture" if browser_enabled else "live",
                                              str(body.requestId), review_attempt=str(body.attemptId) if body.attemptId else None,
-                                             can_review=lambda tool: browser_enabled or source_grants[tool](case, actor) is not None)
+                                             can_review=lambda tool: browser_enabled or diagnosis_grant(case, actor, tool, requested) is not None)
         if scheduled:
             background.add_task(run_conversation_steps, actor, scope, scheduled)
         response.headers["Cache-Control"] = "no-store"
@@ -601,10 +640,10 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("tgr", case=agent_scope(case), parcel=parcel)
 
-    def assessment_for_case(case, actor, progress=None):
+    def assessment_for_case(case, actor, progress=None, requested=None):
         if progress is not None and browser_enabled:
             return run_agent("assessment", case=agent_scope(case), parcel={}, progress=progress)
-        parcel = assessment_parcel_for(case, actor)
+        parcel = diagnosis_grant(case, actor, "sii", requested)
         if parcel is None:
             raise ApiError(403, "assessment_forbidden")
         result = run_agent("assessment", case=agent_scope(case), parcel=parcel, progress=progress)
