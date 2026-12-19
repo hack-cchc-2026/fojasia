@@ -121,10 +121,42 @@ def _connect():
     return HTTPConnection("lookup", port=8080, timeout=15)
 
 
-def _read_assessment(token: str, mode: str, fields: dict, connect):
+def assessment_base(mode):
     base = {"source": "Portal ficticio SII" if mode == "fixture" else "Servicio de Impuestos Internos", "mode": mode}
+    return base | {"sourceUrl": SII_URL} if mode == "live" else base
+
+
+def parse_assessment(result, mode):
+    base = assessment_base(mode)
+    if not isinstance(result, dict) or (
+        result.get("mode"), result.get("institution"), result.get("operation")
+    ) != (mode, "sii", "assessment"):
+        return base | {"status": "source_unavailable"}
+    status = result.get("status")
+    observed = result.get("observed_at")
     if mode == "live":
-        base["sourceUrl"] = SII_URL
+        flow = result.get("flow_version")
+        if (result.get("source_url") != SII_URL or type(flow) is not str or not FLOW_VERSION.fullmatch(flow)
+                or type(observed) is not str):
+            return base | {"status": "source_unavailable"}
+        instant = datetime.fromisoformat(observed)
+        if instant.tzinfo is None:
+            return base | {"status": "source_unavailable"}
+        base = base | {"flowVersion": flow, "observedAt": instant.isoformat()}
+    if status in ("not_found", "manual_required", "layout_changed", "source_unavailable"):
+        return base | {"status": status}
+    amount, period = result.get("amount_clp"), result.get("period")
+    if (status == "ok" and type(amount) is int and 0 <= amount < 2**63 and type(observed) is str
+            and (period is None or (type(period) is str and PERIOD.fullmatch(period)))):
+        instant = datetime.fromisoformat(observed)
+        if instant.tzinfo is not None:
+            output = base | {"status": "ok", "amountClp": amount, "observedAt": instant.isoformat()}
+            return output | {"period": period} if mode == "live" else output
+    return base | {"status": "source_unavailable"}
+
+
+def _read_assessment(token: str, mode: str, fields: dict, connect):
+    base = assessment_base(mode)
     connection = connect()
     try:
         request = json.dumps({"mode": mode, "fields": fields})
@@ -137,30 +169,7 @@ def _read_assessment(token: str, mode: str, fields: dict, connect):
             return base | {"status": "source_unavailable"}
         payload = response.read(4097)
         result = json.loads(payload) if len(payload) <= 4096 else None
-        if not isinstance(result, dict) or (
-            result.get("mode"), result.get("institution"), result.get("operation")
-        ) != (mode, "sii", "assessment"):
-            return base | {"status": "source_unavailable"}
-        status = result.get("status")
-        observed = result.get("observed_at")
-        if mode == "live":
-            flow = result.get("flow_version")
-            if (result.get("source_url") != SII_URL or type(flow) is not str or not FLOW_VERSION.fullmatch(flow)
-                    or type(observed) is not str):
-                return base | {"status": "source_unavailable"}
-            instant = datetime.fromisoformat(observed)
-            if instant.tzinfo is None:
-                return base | {"status": "source_unavailable"}
-            base = base | {"flowVersion": flow, "observedAt": instant.isoformat()}
-        if status in ("not_found", "manual_required", "layout_changed", "source_unavailable"):
-            return base | {"status": status}
-        amount, period = result.get("amount_clp"), result.get("period")
-        if (status == "ok" and type(amount) is int and 0 <= amount < 2**63 and type(observed) is str
-                and (period is None or (type(period) is str and PERIOD.fullmatch(period)))):
-            instant = datetime.fromisoformat(observed)
-            if instant.tzinfo is not None:
-                output = base | {"status": "ok", "amountClp": amount, "observedAt": instant.isoformat()}
-                return output | {"period": period} if mode == "live" else output
+        return parse_assessment(result, mode)
     except (HTTPException, OSError, ValueError, OverflowError):
         pass
     finally:
@@ -226,16 +235,17 @@ def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):
         return unavailable
 
 
-def tgr_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
-    unavailable = {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": "source_unavailable", "certificateAvailable": None}
+def _lookup_with_progress(operation, token, parcel, progress, *, mode, connect, parse_result, unavailable):
     try:
         with closing(connect()) as connection:
             request = json.dumps({"mode": mode, "fields": parcel}).encode()
-            connection.request("POST", f"/v1/lookups/tgr/{OPERATION}/progress", request, {
+            connection.request("POST", f"/v1/lookups/{operation}/progress", request, {
                 "Authorization": "Bearer " + token,
                 "Content-Type": "application/json",
             })
             response = connection.getresponse()
+            if response.status == 404:
+                return None
             if response.status != 200 or "application/x-ndjson" not in (response.getheader("Content-Type") or ""):
                 return unavailable
             stages = ("portal", "form", "waiting")
@@ -248,7 +258,7 @@ def tgr_with_progress(token, parcel, progress, *, mode="live", connect=_connect_
                 if not isinstance(event, dict):
                     break
                 if set(event) == {"result"} and isinstance(event["result"], dict):
-                    return parse_tgr_certificate(event["result"], mode)
+                    return parse_result(event["result"], mode)
                 if set(event) != {"stage", "preview"} or event["stage"] not in stages:
                     break
                 position = stages.index(event["stage"])
@@ -265,6 +275,24 @@ def tgr_with_progress(token, parcel, progress, *, mode="live", connect=_connect_
     return unavailable
 
 
+def tgr_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
+    unavailable = {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": "source_unavailable", "certificateAvailable": None}
+    return _lookup_with_progress(f"tgr/{OPERATION}", token, parcel, progress, mode=mode, connect=connect,
+                                 parse_result=parse_tgr_certificate, unavailable=unavailable) or unavailable
+
+
+def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
+    result = _lookup_with_progress("sii/assessment", token, parcel, progress, mode=mode, connect=connect,
+                                   parse_result=parse_assessment,
+                                   unavailable=assessment_base(mode) | {"status": "source_unavailable"})
+    # A reader from the previous release rejects the new route before launching Playwright.
+    return _read_assessment(token, mode, parcel, connect) if result is None else result
+
+
 def fixture_tgr_progress(token, progress, *, connect=_connect):
     parcel = _FIXTURE | {"region": 13}
     return tgr_with_progress(token, parcel, progress, mode="fixture", connect=connect)
+
+
+def fixture_assessment_progress(token, progress, *, connect=_connect):
+    return assessment_with_progress(token, _FIXTURE, progress, mode="fixture", connect=connect)

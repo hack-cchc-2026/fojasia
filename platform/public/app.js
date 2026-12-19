@@ -751,7 +751,11 @@
        ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
       : "<p>Pregunta sobre el expediente o pide una consulta de TGR o SII.</p>";
     const active = tasks.find(item => item.status === "running");
-    app.querySelector("#conversation-interaction").innerHTML = agentInteraction(active || tasks.findLast(item => item.result));
+    const lastRun = tasks.reduce((latest, item) => {
+      if (!item.result) return latest;
+      return (Date.parse(item.startedAt) || 0) >= (Date.parse(latest?.startedAt) || 0) ? item : latest;
+    }, null);
+    app.querySelector("#conversation-interaction").innerHTML = agentInteraction(active || lastRun);
     const applicable = tasks.filter(item => item.status !== "not_applicable");
     app.querySelector("#conversation-plan").innerHTML = tasks.length ? `
       <p>Plan ${escape(planVersion)} · ${applicable.filter(item => item.status === "ok").length} de ${applicable.length} completados</p>

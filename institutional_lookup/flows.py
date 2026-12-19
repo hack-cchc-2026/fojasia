@@ -39,6 +39,21 @@ TIMEOUT_MS = 9_000
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
+@dataclass(frozen=True)
+class Preview:
+    institution: str
+    heading: str
+    controls: tuple[tuple[str, str], ...]
+    frame: str | None = None
+
+
+SII_PREVIEW = Preview("Servicio de Impuestos Internos", "Consulta de avalúo fiscal",
+                      (("Comuna", "#comunaR"), ("Manzana", "#rolR"), ("Predio", "#nroR")))
+TGR_PREVIEW = Preview("Tesorería General de la República", "Certificado de deuda de contribuciones",
+                      (("Región", "#region"), ("Comuna", "#comuna"), ("Rol", "#rol"), ("Subrol", "#subRol")),
+                      frame=PDF_FRAME)
+
+
 class Form(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -101,11 +116,13 @@ async def wait_for_outcome(checks: Callable[[], Awaitable[dict | None]]) -> dict
     raise LookupStopped("layout_changed")
 
 
-async def read_sii(page: Page, form: SiiForm) -> dict:
+async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) -> dict:
     close = page.get_by_text("CERRAR", exact=True)
     await page.locator("#comunaR").wait_for(state="visible")
     if await visible(close):
         await close.first.click()
+    if progress:
+        await progress("form", await portal_preview(page, "form", SII_PREVIEW))
 
     commune = page.locator("#comunaR")
     await commune.fill("")
@@ -124,6 +141,8 @@ async def read_sii(page: Page, form: SiiForm) -> dict:
         raise LookupStopped("layout_changed")
 
     await page.locator("button#Rol").filter(visible=True).click()
+    if progress:
+        await progress("waiting", None)
 
     async def result() -> dict | None:
         if await visible(page.locator(CHALLENGE)):
@@ -187,22 +206,21 @@ async def read_cbr(page: Page, form: CbrForm) -> dict:
     return await wait_for_outcome(result)
 
 
-async def tgr_preview(page: Page, stage: str) -> str | None:
+async def portal_preview(page: Page, stage: str, preview: Preview) -> str | None:
     """Render verified public elements in an isolated page, without portal HTML or field values."""
     try:
         async with asyncio.timeout(2):
-            heading = "Certificado de deuda de contribuciones"
+            heading = preview.heading
             if stage == "portal":
                 if not await visible(page.get_by_role("heading", name=heading, exact=True)):
                     return None
                 controls = ""
             else:
-                frame = page.frame_locator(PDF_FRAME)
-                selectors = {"Región": "#region", "Comuna": "#comuna", "Rol": "#rol", "Subrol": "#subRol"}
-                for selector in selectors.values():
-                    if not await visible(frame.locator(selector)):
+                form = page.frame_locator(preview.frame) if preview.frame else page
+                for _, selector in preview.controls:
+                    if not await visible(form.locator(selector)):
                         return None
-                controls = "<dl>" + "".join(f"<dt>{label}</dt><dd>••••</dd>" for label in selectors) + "</dl>"
+                controls = "<dl>" + "".join(f"<dt>{escape(label)}</dt><dd>••••</dd>" for label, _ in preview.controls) + "</dl>"
             browser = page.context.browser
             if browser is None:
                 return None
@@ -215,7 +233,7 @@ async def tgr_preview(page: Page, stage: str) -> str | None:
                 main{{padding:14px 18px}}h1{{font-size:20px;margin:0 0 12px}}
                 dl{{display:grid;grid-template-columns:7rem 1fr;gap:6px 12px;margin:0}}
                 dd{{margin:0;padding:3px 8px;background:#eff3f7;border-radius:4px}}</style>
-                <header>Tesorería General de la República</header>
+                <header>{escape(preview.institution)}</header>
                 <main><h1>{escape(heading)}</h1>{controls}</main></html>''')
                 png = await view.screenshot(type="png", timeout=850)
                 return b64encode(png).decode() if len(png) <= 48 * 1024 else None
@@ -229,7 +247,7 @@ async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None) 
     frame = page.frame_locator(PDF_FRAME)
     if progress:
         await frame.locator("#region").wait_for(state="visible")
-        await progress("form", await tgr_preview(page, "form"))
+        await progress("form", await portal_preview(page, "form", TGR_PREVIEW))
     await frame.locator("#region").select_option(value=str(form.region))
     commune_format = re.compile(rf"^\s*{re.escape(form.commune)}\s*\([0-9]+\)\s*$", re.I)
     options = frame.locator("#comuna option").filter(has_text=commune_format)
@@ -270,12 +288,13 @@ class Flow:
     fixture: str
     navigation_hosts: frozenset[str]
     version: str = "1"
+    preview: Preview | None = None
 
 
 CATALOG = {
     ("sii", "assessment"): Flow(
         SiiForm, read_sii, f"https://{SII_HOST}/vicana/Menu/ConsultarAntecedentesSC",
-        "sii.html", frozenset({SII_HOST}), version="2",
+        "sii.html", frozenset({SII_HOST}), version="2", preview=SII_PREVIEW,
     ),
     ("cbr-buin", "property-index"): Flow(
         CbrForm, read_cbr, f"https://{CBR_HOST}/solicitudes/indices/indices_propiedad.php",
@@ -283,7 +302,7 @@ CATALOG = {
     ),
     ("tgr", "contribution-debt"): Flow(
         TgrForm, read_tgr, f"https://{TGR_HOST}/tramites-tgr/certificado-de-deuda-de-contribuciones/",
-        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}), version="2",
+        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}), version="2", preview=TGR_PREVIEW,
     ),
 }
 
@@ -341,10 +360,14 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                         if any(TGR_ACCESS_CHECK.search(message) for message in messages):
                             raise LookupStopped("manual_required")
                     try:
-                        if progress and flow.read is read_tgr:
-                            preview = await tgr_preview(page, "portal") if final_url.hostname == TGR_HOST else None
+                        if progress and flow.preview:
+                            expected_url = urlsplit(flow.url)
+                            expected_page = (final_url.hostname, final_url.path.rstrip("/")) == (
+                                expected_url.hostname, expected_url.path.rstrip("/"),
+                            )
+                            preview = await portal_preview(page, "portal", flow.preview) if expected_page else None
                             await progress("portal", preview)
-                            data = await read_tgr(page, form, progress)
+                            data = await flow.read(page, form, progress)
                         else:
                             data = await flow.read(page, form)
                     except BrowserTimeout as exc:

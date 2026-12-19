@@ -28,8 +28,9 @@ from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
 from .agent_workspace import Workspace, tools_for
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_case_assessment, authorized_parcel,
-                             authorized_tgr_parcel, fixture_lookup, fixture_tgr_progress, live_assessment,
+from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment,
+                             authorized_parcel, authorized_tgr_parcel, fixture_assessment_progress, fixture_lookup,
+                             fixture_tgr_progress, live_assessment,
                              live_tgr_certificate, public_parcel, tgr_with_progress)
 from .case_agent import build_agent
 from .case_source_evidence import Observation, register as record_source_observation, with_case_sources
@@ -306,11 +307,15 @@ def create_demo_app():
                                 retrieve_evidence=retrieve_document)
 
     read_source = fixture_lookup(Path("/run/lookup-fixture-token").read_text().strip()) if browser_enabled else browser_disabled
-    def read_live_assessment(parcel):
+    def read_live_assessment(parcel, progress=None):
+        if progress is not None and browser_enabled:
+            return fixture_assessment_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
         try:
             token = load_secret("sii-assessment-token")
         except OSError:
             raise ApiError(503, "assessment_unavailable") from None
+        if progress is not None:
+            return assessment_with_progress(token, parcel, progress)
         return live_assessment(token, parcel)
 
     def read_live_tgr(parcel, progress=None):
@@ -444,6 +449,10 @@ def create_demo_app():
 
     def run_conversation_step(actor, tool, attempt, scope):
         result = {"status": "source_unavailable"}
+
+        def progress(stage, preview):
+            conversation.progress(scope, attempt, stage, preview)
+
         try:
             case, _ = authorized_conversation(actor)
             if tool == "tgr":
@@ -451,10 +460,9 @@ def create_demo_app():
                 if parcel is None:
                     result = {"status": "permission_required"}
                 else:
-                    result = run_agent("tgr", case=agent_scope(case), parcel=parcel,
-                                       progress=lambda stage, preview: conversation.progress(scope, attempt, stage, preview))
+                    result = run_agent("tgr", case=agent_scope(case), parcel=parcel, progress=progress)
             else:
-                result = assessment_for_case(case, actor)
+                result = assessment_for_case(case, actor, progress=progress)
         except ApiError as error:
             if error.status in {401, 403, 404}:
                 result = {"status": "permission_required"}
@@ -502,11 +510,13 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("tgr", case=agent_scope(case), parcel=parcel)
 
-    def assessment_for_case(case, actor):
+    def assessment_for_case(case, actor, progress=None):
+        if progress is not None and browser_enabled:
+            return run_agent("assessment", case=agent_scope(case), parcel={}, progress=progress)
         parcel = assessment_parcel_for(case, actor)
         if parcel is None:
             raise ApiError(403, "assessment_forbidden")
-        result = run_agent("assessment", case=agent_scope(case), parcel=parcel)
+        result = run_agent("assessment", case=agent_scope(case), parcel=parcel, progress=progress)
         try:
             observed = Observation.from_assessment(result)
             with service.connect() as conn:

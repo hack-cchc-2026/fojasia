@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from playwright.async_api import async_playwright
 
 from .api import create_app
-from .flows import CATALOG, Result, intercept, lookup, tgr_preview
+from .flows import CATALOG, SII_PREVIEW, TGR_PREVIEW, Result, intercept, lookup, portal_preview
 
 PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
 TOKEN = "test-token"
@@ -95,11 +95,14 @@ class ContractTests(TestCase):
 
 
     def test_progress_endpoint_preserves_private_auth_and_mode_policy(self):
-        url = "/v1/lookups/tgr/contribution-debt/progress"
-        request = {"fields": {**PARCEL, "region": 13}}
         with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
-            self.assertEqual(self.client.post(url, headers={"Authorization": ""}, json=request).status_code, 401)
-            self.assertEqual(self.client.post(url, json=request | {"mode": "live"}).status_code, 403)
+            for operation, fields in (("sii/assessment", PARCEL), ("tgr/contribution-debt", PARCEL | {"region": 13})):
+                url = f"/v1/lookups/{operation}/progress"
+                request = {"fields": fields}
+                self.assertEqual(self.client.post(url, headers={"Authorization": ""}, json=request).status_code, 401)
+                self.assertEqual(self.client.post(url, json=request | {"mode": "live"}).status_code, 403)
+            self.assertEqual(self.client.post("/v1/lookups/cbr-buin/property-index/progress",
+                                              json={"fields": {"foja": 1, "number": 2, "year": 2026}}).status_code, 404)
             run.assert_not_awaited()
 
 
@@ -144,21 +147,24 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertEqual(missing.status, "not_found")
         self.assertNotIn("JVBERi0", json.dumps(found.model_dump(mode="json")))
 
-    async def test_tgr_emits_the_portal_and_form_before_returning_the_result(self):
-        key = ("tgr", "contribution-debt")
-        milestones = []
+    async def test_each_portal_emits_its_own_page_and_form_before_returning_the_result(self):
+        portal_images = []
+        for key, fields in ((('sii', 'assessment'), PARCEL), (('tgr', 'contribution-debt'), PARCEL | {'region': 13})):
+            with self.subTest(key=key):
+                milestones = []
 
-        async def observe(stage, image):
-            milestones.append((stage, image))
+                async def observe(stage, image):
+                    milestones.append((stage, image))
 
-        result = await lookup(key, CATALOG[key].model.model_validate({**PARCEL, "region": 13}),
-                              "fixture", progress=observe)
-        self.assertEqual(result.status, "ok")
-        self.assertEqual([step for step, _ in milestones], ["portal", "form", "waiting"])
-        self.assertTrue(milestones[0][1].startswith("iVBOR"))
-        self.assertTrue(milestones[1][1].startswith("iVBOR"))
-        self.assertNotEqual(milestones[0][1], milestones[1][1])
-        self.assertIsNone(milestones[2][1])
+                result = await lookup(key, CATALOG[key].model.model_validate(fields), "fixture", progress=observe)
+                self.assertEqual((result.institution, result.status), (key[0], "ok"))
+                self.assertEqual([step for step, _ in milestones], ["portal", "form", "waiting"])
+                self.assertTrue(milestones[0][1].startswith("iVBOR"))
+                self.assertTrue(milestones[1][1].startswith("iVBOR"))
+                self.assertNotEqual(milestones[0][1], milestones[1][1])
+                self.assertIsNone(milestones[2][1])
+                portal_images.append(milestones[0][1])
+        self.assertEqual(len(set(portal_images)), 2)
 
     async def test_preview_omits_form_values_urls_messages_and_overlays(self):
         async with async_playwright() as driver:
@@ -167,13 +173,19 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
                 page = await browser.new_page()
                 html = '<h1>Certificado de deuda de contribuciones</h1><input value="ROL-PRIVADO">'
                 await page.set_content(html)
-                expected = await tgr_preview(page, "portal")
+                expected = await portal_preview(page, "portal", TGR_PREVIEW)
                 self.assertTrue(expected.startswith("iVBOR"))
                 await page.set_content(html + '<a href="https://tgr.gob.cl/?rol=DESCONOCIDO">DATOS OCULTOS</a>'
                                        '<p style="position:fixed;inset:0;pointer-events:none">MONTO-PRIVADO</p>')
-                self.assertEqual(await tgr_preview(page, "portal"), expected)
+                self.assertEqual(await portal_preview(page, "portal", TGR_PREVIEW), expected)
                 await page.set_content('<h1>Respuesta con datos del contribuyente</h1>')
-                self.assertIsNone(await tgr_preview(page, "portal"))
+                self.assertIsNone(await portal_preview(page, "portal", TGR_PREVIEW))
+                await page.set_content('<h1>Consulta de avalúo fiscal</h1><input id="comunaR" value="COMUNA-PRIVADA">'
+                                       '<input id="rolR" value="MANZANA-PRIVADA"><input id="nroR" value="PREDIO-PRIVADO">')
+                masked = await portal_preview(page, "form", SII_PREVIEW)
+                self.assertTrue(masked.startswith("iVBOR"))
+                await page.locator("#rolR").fill("OTRO-ROL")
+                self.assertEqual(await portal_preview(page, "form", SII_PREVIEW), masked)
             finally:
                 await browser.close()
 

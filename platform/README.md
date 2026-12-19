@@ -172,17 +172,19 @@ por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/
 Con una sesión autorizada de CN-00, abre **Agente → Abrir conversación**.
 Escribe «Consulta el certificado de TGR» y ejecuta la lectura desde el plan.
 **Interacción del agente** muestra el portal, el formulario y la espera de
-respuesta conforme el lector alcanza cada etapa. En el lado derecho quedan
-la versión del plan y sus avances. Puedes agregar «Consulta el avalúo fiscal»
-y conservar el resultado anterior. Las preguntas informativas consultan la
-evidencia autorizada del expediente y dejan el plan tal como está.
+respuesta conforme el lector alcanza cada etapa. Al ejecutar «Consulta el
+avalúo fiscal», el mismo panel pasa al portal del SII. El lado derecho conserva
+el plan y los resultados de ambas consultas. Las preguntas informativas
+consultan la evidencia autorizada del expediente y dejan el plan tal como está.
 
 La vista de Playwright reconstruye el encabezado o los controles permitidos
 que se reconocen en cada página. Enmascara los campos antes de generar la
 imagen en un contexto aislado. Las imágenes son temporales y el historial
 solo conserva los estados. Cuando cambia la página, falta una región segura
 o se requiere intervención, se muestra el paso en texto. La consulta real
-requiere el vínculo de TGR configurado para el expediente y la cuenta.
+requiere el vínculo de la fuente consultada configurado para el expediente y
+la cuenta. El lector habilita la vista previa a través del catálogo de
+operaciones y cada portal aporta sus regiones permitidas.
 
 Para el ensayo aislado usa `platform/runtime/compose.browser.yml` y el
 proyecto `institutional_lookup/compose.fixture.yml` descrito arriba. En ese
@@ -195,7 +197,7 @@ docker compose -p "$TEST_PROJECT" -f "$TEST_COMPOSE_FILE" \
 ```
 
 El lector rotula los portales ficticios como simulación. La validación de la
-secuencia oficial en TGR se registra en [#157](https://github.com/hack-cchc-2026/fojasia/issues/157)
+secuencia oficial por portal se registra en [#157](https://github.com/hack-cchc-2026/fojasia/issues/157)
 y requiere los permisos de [FIA-054 #93](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
 El 19/12/2026 se instaló la revisión `1e78cf18282111aaf89410cf257fd8ff57962e19`

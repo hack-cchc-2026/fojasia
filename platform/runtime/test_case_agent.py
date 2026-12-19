@@ -10,7 +10,7 @@ from uuid import UUID
 import uvicorn
 
 from institutional_lookup.api import create_app
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_case_assessment, authorized_parcel,
+from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment, authorized_parcel,
                              authorized_tgr_parcel, fixture_lookup, live_assessment,
                              live_tgr_certificate, public_parcel)
 from .case_agent import build_agent
@@ -113,6 +113,29 @@ class CaseAgentTests(unittest.TestCase):
                       (organization, case, UUID(int=4))):
             self.assertIsNone(authorized_case_assessment(config, *scope))
         self.assertIsNone(authorized_case_assessment(json.dumps([grant, grant]), organization, case, actor))
+
+    def test_assessment_progress_uses_previous_reader_only_if_stream_route_is_missing(self):
+        first, second = Mock(), Mock()
+        first.getresponse.return_value = Mock(status=404)
+        second.getresponse.return_value = Mock(status=200, read=Mock(return_value=json.dumps({
+            "institution": "sii", "operation": "assessment", "mode": "live", "observed_at": NOW.isoformat(),
+            "flow_version": "2", "source_url": "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC",
+            "status": "ok", "amount_clp": 123,
+        }).encode()))
+        progress = Mock()
+        connect = Mock(side_effect=[first, second])
+        result = assessment_with_progress("service-token", {"commune": "El Bosque", "block": 90, "lot": 42},
+                                          progress, connect=connect)
+        self.assertEqual((result["status"], result["amountClp"]), ("ok", 123))
+        self.assertEqual(first.request.call_args.args[1], "/v1/lookups/sii/assessment/progress")
+        self.assertEqual(second.request.call_args.args[1], "/v1/lookups/sii/assessment")
+        progress.assert_not_called()
+
+        first.getresponse.return_value = Mock(status=503)
+        unavailable = Mock(return_value=first)
+        self.assertEqual(assessment_with_progress("service-token", {}, progress, connect=unavailable)["status"],
+                         "source_unavailable")
+        unavailable.assert_called_once_with()
 
     def test_tgr_loads_one_grant_for_the_authenticated_case_and_actor(self):
         organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)
