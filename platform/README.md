@@ -459,6 +459,16 @@ cuentas, la pérdida del vínculo, la repetición, la expiración y el descarte.
 Las lecturas oficiales pendientes se siguen en [#93](https://github.com/hack-cchc-2026/fojasia/issues/93)
 y [#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
 
+El 19/12/2026, el [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50540511694)
+publicó el [PR #208](https://github.com/hack-cchc-2026/fojasia/pull/208) con la
+revisión `c500e06b7e8c647809c75e31b01be50f9f8b8ca9` en frontend, API y agente.
+HTTPS sirvió el JavaScript de la revisión y la API confirmó PostgreSQL y
+LangGraph. Dentro de la VM se comprobó el acceso autorizado, HTTP 401 sin
+sesión y el vencimiento de un intento ficticio para las tres fuentes.
+Pasaron 35 pruebas de Chromium y cinco integraciones con Playwright y
+PostgreSQL en Lima, además del smoke de CN-00.
+[Evidencia de #201](https://github.com/hack-cchc-2026/fojasia/issues/201#issuecomment-7874857174).
+
 ### Evidencia oficial de TGR para el RAG
 
 Cuando la cuenta y el expediente tienen un predio habilitado, **Agente** y
