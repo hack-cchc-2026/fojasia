@@ -471,6 +471,13 @@ Pasaron 33 pruebas de Chromium y seis integraciones con PostgreSQL y Playwright
 en Lima. La evidencia de publicación y del ensayo por HTTPS se registra en
 [#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
 
+El [PR #231](https://github.com/hack-cchc-2026/fojasia/pull/231) incorporó los
+selectores de región y comuna en `cb5184dc9ad00ad7aa6cee771587313287c7a91f`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50553020820)
+comprobó el catálogo completo, el filtrado, la persistencia de la selección y
+el envío de la comuna con tildes. La evidencia de publicación en escritorio y
+móvil se registra en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
+
 ### Revisión asistida de portales · #201
 
 Cuando una lectura del expediente devuelve **Revisión asistida**, el plan
