@@ -17,7 +17,7 @@ bash "$bundle/platform/runtime/provision.sh" "$FOJASIA_STATE"
 "${compose[@]}" build api
 "${compose[@]}" up -d --wait db
 "${compose[@]}" run --rm -T --no-deps \
-  -v "$FOJASIA_STATE/postgres:/run/fojasia/postgres:ro" api python -m runtime.bootstrap
+  -v "$FOJASIA_STATE/postgres:/run/fojasia-postgres:ro" api python -m runtime.bootstrap
 "${compose[@]}" up -d api
 "${compose[@]}" exec -T api python - <<'PY'
 import json
