@@ -28,6 +28,26 @@ La evidencia demuestra integridad documental para el piloto sintético.
 Implementación en el [PR #64], publicada en la revisión
 `5e149800b2a6fd960c7450544a9563aca24a54b8` por el [CD de Hetzner].
 
+## Cierre del piloto de aprobación
+
+El 19/12/2026 Alejandro confirmó que Lorenzo revisó la bandeja, el historial
+y la evidencia en la interfaz integrada y aceptó el cierre del piloto.
+El [PR #74] documenta la lectura de dos clientes y el ensayo de caída de RPC.
+El [PR #87] incorporó la decisión guardada, la versión documental y el destino
+simulado al historial. Quedó instalado inicialmente en
+`95a7ab5affe23d5f2e16bceda3ccf773e7a7a68b`, con la [validación del despliegue].
+
+Al cerrar, el [sitio de Hetzner] mostraba el frontend
+`061bc147580d0e2a03da50582765508a5a87c3cf` y la API y el agente
+`cf4395cf3044021702f36c6c2214410405a730ab`. El endpoint de estado confirmó
+esa revisión de la API. El RPC público confirmó el [recibo confirmado]
+en el bloque canónico `62917446` de Fuji. Pasaron 13 pruebas de Chromium y
+ocho de workflow y recepción, incluyendo el historial de rechazo y los
+estados **Coincide**, **No coincide** y **No verificable**.
+
+La adopción del despliegue institucional y las postas extendidas continúan
+en [#80].
+
 ## FIA-020 · Verificación del manifiesto en su red de origen
 
 El 19/12/2026 se verificó el manifiesto v1 de FJ-0001 en Hetzner, con la
@@ -58,7 +78,11 @@ Wallet continúa en [FIA-045] y la adopción del descriptor institucional en
 
 [Issue FIA-041]: https://github.com/hack-cchc-2026/fojasia/issues/32
 [PR #64]: https://github.com/hack-cchc-2026/fojasia/pull/64
+[PR #74]: https://github.com/hack-cchc-2026/fojasia/pull/74
+[PR #87]: https://github.com/hack-cchc-2026/fojasia/pull/87
 [CD de Hetzner]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50446343143
+[validación del despliegue]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50451116319
+[sitio de Hetzner]: https://fojasia.layontronic.com/
 [FIA-020]: https://github.com/hack-cchc-2026/fojasia/issues/23
 [recibo confirmado]: https://testnet.snowtrace.io/tx/0x390eb5584461bc3668453a8b6a849778670fbba3a756747058a43f147db9dd0a
 [cierre extendido en Anvil]: ../../blockchain/docs/flow-fj0001.md
