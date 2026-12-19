@@ -281,3 +281,38 @@ La prueba confirma la comparación fiscal y registral con sus pasajes
 aprobados. En el banco completo, 4/8 positivos reunieron todas las señales
 automáticas de contenido. Los demás casos todavía requieren revisión
 de sus afirmaciones. El perfil jurídico continúa en el entorno de ensayo.
+
+### Ensayo de las diez respuestas para revisión jurídica
+
+El servidor compone las consultas generales sobre tradición del dominio,
+ampliaciones, huella digital y Vialidad desde pasajes verificados. La guía
+de cada abstención indica qué validar. Cuando corresponde pedir antecedentes
+de un predio, el ensayo conserva referencias de contexto separadas de las
+citas que podrían respaldar una conclusión.
+
+La [pauta jurídica](legal-review.md) identifica el límite de la respuesta y
+los pasajes que deben revisarse por caso. El modo `candidate-review` deja los
+borradores y sus referencias en la VM para la revisión. `candidate` sigue
+produciendo el informe sin conservar borradores. Cada afirmación y su
+respaldo requieren revisión profesional antes de la adopción.
+
+El [informe del 19/12/2026](results-legal-review-hetzner-2026-12-19.json)
+registra la ejecución en `fojasia-mvp-app-01` con el candidato `39a7943`.
+El directorio de ensayo y el archivo de revisión se comprobaron con permisos
+`0700` y `0600`. El ajuste de extracción de `5ba5ae3` conserva el permiso del
+directorio y se validó con el mismo `tar` de la VM.
+
+| Verificación | Resultado |
+| --- | ---: |
+| Positivos con todas las fuentes y señales automáticas | 8/8 |
+| Abstenciones del banco original | 2/2 |
+| Reformulaciones con el resultado y las fuentes esperados | 11/11 |
+| Reformulaciones positivas con todas las señales | 7/7 |
+| Abstenciones al retirar una fuente fiscal o registral | 2/2 |
+| Rechazos de alteraciones de citas | 26/26 |
+
+Tres consultas originales llegaron al modelo y pasaron el validador de
+LangChain. Se verificaron también el rechazo de otro expediente, el retiro
+del entorno temporal de ejecución y la salud de CN-00 en la misma revisión
+pública antes y después del ensayo. La adopción queda pendiente de la
+decisión profesional por caso y de la autorización correspondiente.
