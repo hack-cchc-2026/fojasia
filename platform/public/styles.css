@@ -15,6 +15,10 @@
   --shadow-4:0 10px 15px -3px rgb(0 0 0/.1),0 4px 6px -4px rgb(0 0 0/.1);
   --r-sm:.375rem; --r-md:.5rem; --r-lg:.75rem; --r-xl:1rem; --r-full:9999px;
 }
+
+.delivery-checklist { padding: .65rem 1rem; margin-bottom: 1rem; background: var(--surface-2); border-radius: var(--r-lg); }
+.delivery-item { padding-bottom: .65rem; }
+.delivery-item p, .delivery-checklist > p { margin: .25rem 0; color: var(--muted); font-size: .875rem; }
 @media (prefers-color-scheme:dark){
   :root{
     --bg:#0f172a; --surface:#1e293b; --surface-2:#1e293b; --hover:#334155;

@@ -9,7 +9,7 @@ frontend=/var/lib/fojasia/frontend
 release="$frontend/releases/$revision"
 site=fojasia.layontronic.com
 compose=(docker compose -p fojasia-pre-edge -f "$edge_dir/compose.json")
-files=(index.html app.js styles.css copia-sintetica.pdf)
+files=(index.html app.js delivery.js styles.css copia-sintetica.pdf)
 
 exec 9>/run/lock/fojasia-frontend-publish.lock
 flock -n 9
@@ -25,7 +25,13 @@ if ! cmp -s "$edge_dir/Caddyfile" "$source_dir/Caddyfile" ||
 79522544e3aafc969f5025a1d553d999830d5b57972d5082a80362acc74afaf1  Caddyfile
 5fe7aa696dd3753898e672fc2f7e1f69b60160ef6b62b3c398958e2bde602eb8  compose.json
 BASELINE
-  ) || { printf 'La configuración de edge cambió desde la base revisada.\n' >&2; exit 1; }
+  ) || (
+    cd "$edge_dir"
+    sha256sum --check --status <<'STANDALONE'
+b1ff37ba48753921412c51da44cf5d7edd9fce109c8e3d5fd224c1aabfd803f0  Caddyfile
+94d43714f92fc176b7cdb773614c08dffa1e1542b9570a2bbd39125021fcd481  compose.json
+STANDALONE
+  ) || { printf 'La configuración de edge cambió desde las bases revisadas.\n' >&2; exit 1; }
 fi
 
 [[ $("${compose[@]}" ps --services --status running edge) = edge ]]
@@ -90,8 +96,9 @@ install -m 0644 "$source_dir/Caddyfile" "$edge_dir/Caddyfile"
 install -m 0644 "$source_dir/compose.json" "$edge_dir/compose.json"
 "${compose[@]}" up -d --pull never --no-build --no-deps edge
 
-https=(curl --silent --show-error --max-time 8 --resolve "$site:443:127.0.0.1")
-"${https[@]}" --fail --retry 4 --retry-all-errors --retry-delay 1 "https://$site/" | cmp - "$release/index.html"
+https=(curl --silent --show-error --max-time 8 --noproxy '*' --resolve "$site:443:127.0.0.1")
+"${https[@]}" --fail --retry 4 --retry-all-errors --retry-delay 1 "https://$site/" -o "$backup/index.html"
+cmp "$backup/index.html" "$release/index.html"
 for name in "${files[@]:1}"; do
   "${https[@]}" --fail "https://$site/$name" | cmp - "$release/$name"
 done

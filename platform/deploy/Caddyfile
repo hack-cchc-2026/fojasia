@@ -20,7 +20,7 @@ fojasia.layontronic.com {
 	handle @api {
 		respond "FojasIA application integration pending HACK" 503
 	}
-	@frontend path / /index.html /app.js /styles.css /copia-sintetica.pdf
+	@frontend path / /index.html /app.js /delivery.js /styles.css /copia-sintetica.pdf
 	handle @frontend {
 		root * /srv/fojasia/current
 		header {

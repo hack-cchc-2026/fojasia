@@ -63,8 +63,14 @@ if [ "$mode" = demo ]; then
         printf 'Usa un puerto de demo entre 1024 y 65535.\n' >&2
         exit 2
     fi
-    cn00_html=${CN00_HTML:-"$repo/../FojasIA-Frontend-HACK-Prototipo.html"}
-    cp "$cn00_html" "$bundle/web/cn-00.html"
+    if [ -n "${CN00_HTML:-}" ]; then
+        cp "$CN00_HTML" "$bundle/web/cn-00.html"
+    else
+        mkdir "$bundle/web/cn-00"
+        cp "$repo"/platform/public/index.html "$repo"/platform/public/app.js \
+            "$repo"/platform/public/delivery.js "$repo"/platform/public/styles.css \
+            "$repo"/platform/public/copia-sintetica.pdf "$bundle/web/cn-00/"
+    fi
     mkdir "$bundle/web/property-demo"
     cp "$repo"/web/property-demo/index.html "$repo"/web/property-demo/style.css \
         "$repo"/web/property-demo/properties.js "$bundle/web/property-demo/"
@@ -91,7 +97,12 @@ limactl shell tahoe-mac-ci -- bash -c '
         if [ "$mode" = demo ]; then
             # A local Ctrl+C closes the SSH session. Keep the demo alive until
             # the host cleanup sends SIGINT specifically to its process.
-            setsid .venv/bin/python -m property_tracking.demo --cn00-html web/cn-00.html "$@" \
+            if [ -f web/cn-00.html ]; then
+                set -- --cn00-html web/cn-00.html "$@"
+            else
+                set -- --cn00-platform web/cn-00 "$@"
+            fi
+            setsid .venv/bin/python -m property_tracking.demo "$@" \
                 > demo.log 2>&1 < /dev/null &
             pid=$!
             printf "%s\n" "$pid" > demo.pid
