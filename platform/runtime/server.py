@@ -27,6 +27,7 @@ from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
 from .deployments import load_catalog, verify_proof
+from .institutional_read import read_institutional
 from .reception import reception_state
 from .workflow_plan import check_execution_tool, prepare_plan
 
@@ -233,6 +234,7 @@ def create_demo_app():
             "role": next(iter(actor.roles)), "synthetic": True, "document": document,
             "approval": approval, "review": review, "timeline": timeline,
             "receptionStatus": reception_state(case, document, approval, review),
+            "institutional": read_institutional(),
             "checklist": [
                 {"label": "Inscripción CBR de prueba", "status": "Disponible" if document else "Pendiente", "owner": "Gestor documental"},
                 {"label": "Hipotecas y gravámenes", "status": "Pendiente de revisión", "owner": "Profesional revisor"},
