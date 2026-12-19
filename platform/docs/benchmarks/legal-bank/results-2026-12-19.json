@@ -1,0 +1,126 @@
+{
+  "environment": "disposable Lima",
+  "modelRevision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+  "lockSha256": "6de1de04f87e900b92cfbfceeae228139df1b34c27c3a509b1bf5b7148e48a1c",
+  "postgresql": "17.12 (Debian 17.12-1.pgdg12+1)",
+  "pgvector": "0.8.7",
+  "sourceChunks": {
+    "LEG-01": 23,
+    "LEG-02": 22,
+    "LEG-05": 12,
+    "LEG-06": 58,
+    "LEG-07": 46,
+    "INST-01": 70,
+    "INST-04": 5,
+    "INST-05": 5
+  },
+  "distinctScopeDenied": true,
+  "attempted": 10,
+  "results": [
+    {
+      "id": "RAG-01",
+      "expectedSources": [
+        "LEG-01"
+      ],
+      "status": "error",
+      "code": "invalid_citation_metadata",
+      "citations": [],
+      "latencyMs": 57.046
+    },
+    {
+      "id": "RAG-02",
+      "expectedSources": [
+        "LEG-01"
+      ],
+      "status": "error",
+      "code": "invalid_citation_metadata",
+      "citations": [],
+      "latencyMs": 20.918
+    },
+    {
+      "id": "RAG-03",
+      "expectedSources": [
+        "LEG-02",
+        "INST-01"
+      ],
+      "status": "error",
+      "code": "invalid_citation_metadata",
+      "citations": [],
+      "latencyMs": 23.608
+    },
+    {
+      "id": "RAG-04",
+      "expectedSources": [
+        "INST-04",
+        "LEG-01"
+      ],
+      "status": "error",
+      "code": "invalid_official_reference",
+      "citations": [],
+      "latencyMs": 21.354
+    },
+    {
+      "id": "RAG-05",
+      "expectedSources": [
+        "LEG-07"
+      ],
+      "status": "error",
+      "code": "invalid_official_reference",
+      "citations": [],
+      "latencyMs": 20.852
+    },
+    {
+      "id": "RAG-06",
+      "expectedSources": [
+        "LEG-06"
+      ],
+      "status": "error",
+      "code": "invalid_official_reference",
+      "citations": [],
+      "latencyMs": 23.094
+    },
+    {
+      "id": "RAG-07",
+      "expectedSources": [
+        "LEG-05",
+        "LEG-01"
+      ],
+      "status": "error",
+      "code": "invalid_official_reference",
+      "citations": [],
+      "latencyMs": 24.924
+    },
+    {
+      "id": "RAG-08",
+      "expectedSources": [
+        "INST-05",
+        "LEG-07"
+      ],
+      "status": "error",
+      "code": "invalid_official_reference",
+      "citations": [],
+      "latencyMs": 25.247
+    },
+    {
+      "id": "RAG-09",
+      "expectedSources": [],
+      "status": "error",
+      "code": "invalid_citation_metadata",
+      "citations": [],
+      "latencyMs": 25.794
+    },
+    {
+      "id": "RAG-10",
+      "expectedSources": [
+        "INST-04",
+        "LEG-02"
+      ],
+      "status": "error",
+      "code": "invalid_official_reference",
+      "citations": [],
+      "latencyMs": 31.1
+    }
+  ],
+  "testedRevision": "6403e009791e3f6271efe83e58f71a3630d8c75b",
+  "approvalEvidence": "https://github.com/hack-cchc-2026/fojasia/issues/112#issuecomment-7869658549"
+}
