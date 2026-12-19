@@ -5,11 +5,13 @@ import hashlib
 from os import environ
 import sys
 import time
+import unittest
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from .server import CASE, load_secret
+from .test_institutional import AdapterTests
 
 BASE = environ.get("FOJASIA_SMOKE_URL", "http://127.0.0.1:8080").rstrip("/")
 FLOW = "/v1/cn-00"
@@ -36,6 +38,9 @@ def request(path, role=None, body=None, *, method="GET", key=None, status=200, p
 
 
 def main():
+    adapter_checks = unittest.defaultTestLoader.loadTestsFromTestCase(AdapterTests)
+    if not unittest.TextTestRunner().run(adapter_checks).wasSuccessful():
+        raise AssertionError("El ensayo aislado del adaptador institucional falló")
     manager = "gestor"
     approver = "aprobador"
     reviewer = "profesional"
