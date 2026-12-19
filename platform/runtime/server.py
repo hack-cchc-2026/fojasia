@@ -28,7 +28,7 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
-from .workflow_plan import prepare_plan
+from .workflow_plan import check_execution_tool, prepare_plan
 
 CASE = UUID("10000000-0000-4000-8000-000000000001")
 ORG = UUID("10000000-0000-4000-8000-000000000002")
@@ -261,6 +261,11 @@ def create_demo_app():
         if approval and approval["versionId"] == plan["versionId"]:
             plan["decision"] = {key: approval[key] for key in ("approvalId", "eventId", "status", "workflowVersion")}
         return plan
+
+    @app.get("/v1/cn-00/propuesta/bloqueo")
+    def read_tool_block(actor: Principal = Depends(principal)):
+        case = service.get_case(actor, CASE)
+        return check_execution_tool(case)
 
     @app.post("/v1/cn-00/propuesta")
     def request_approval(idempotency_key: UUID = Header(), actor: Principal = Depends(principal)):

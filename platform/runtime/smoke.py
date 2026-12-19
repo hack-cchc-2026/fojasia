@@ -65,6 +65,11 @@ def main():
     plan = request(FLOW + "/propuesta", manager)
     assert plan["versionId"] == original["versionId"] and not plan["externalExecutionAllowed"]
     assert plan["citation"]["page"] == 1 and plan["action"] == "request_approval"
+    request(FLOW + "/propuesta/bloqueo", status=401)
+    blocked = request(FLOW + "/propuesta/bloqueo", manager)
+    assert blocked == {"status": "blocked", "reason": "tool_not_allowed",
+                       "nextStep": "request_human_approval", "externalExecutionAllowed": False}
+    assert request(FLOW, manager) == snapshot
     if not snapshot["approval"] or snapshot["approval"]["status"] != "approved":
         request(FLOW + "/recepcion", manager, method="POST", status=409)
         key = uuid4()

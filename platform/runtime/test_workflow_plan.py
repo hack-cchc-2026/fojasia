@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 import unittest
 from uuid import UUID
 
-from .workflow_plan import prepare_plan
+from .workflow_plan import check_execution_tool, prepare_plan
 
 
 CASE = {"id": str(UUID(int=1)), "organizationId": str(UUID(int=2)), "workflowVersion": 3}
@@ -26,6 +26,11 @@ class WorkflowPlanTests(unittest.TestCase):
         plan = prepare_plan(CASE, None)
         self.assertEqual(plan["status"], "paused")
         self.assertEqual(plan["action"], "register_inscription")
+
+    def test_guard_denies_agent_execution_and_leaves_approval_to_platform(self):
+        result = check_execution_tool(CASE)
+        self.assertEqual(result, {"status": "blocked", "reason": "tool_not_allowed",
+                                  "nextStep": "request_human_approval", "externalExecutionAllowed": False})
 
     def test_abstention_and_expired_capability_pause(self):
         absent = prepare_plan(CASE, DOCUMENT, {"status": "abstained", "citations": []}, now=NOW)

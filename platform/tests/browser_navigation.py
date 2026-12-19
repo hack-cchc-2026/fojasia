@@ -103,6 +103,23 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Propuesta en pausa", exact=True)).to_be_visible()
         expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
 
+    def test_agent_tool_block_shows_reason_and_next_step_without_a_write(self):
+        requests = []
+
+        def block(route):
+            requests.append(route.request.method)
+            route.fulfill(json={"status": "blocked", "reason": "tool_not_allowed", "nextStep": "request_human_approval",
+                                "externalExecutionAllowed": False})
+
+        self.page.route("**/v1/cn-00/propuesta/bloqueo", block)
+        self.page.goto(self.base + "#cn-00/solicitud")
+        self.open_case()
+        self.page.get_by_role("button", name="Comprobar bloqueo del agente").click()
+        expect(self.page.get_by_text("Herramienta bloqueada", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("la decisión de aprobación corresponde", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Revisa la propuesta y solicita aprobación", exact=False)).to_be_visible()
+        self.assertEqual(requests, ["GET"])
+
     def test_properties_load_the_persisted_notice_when_reopened(self):
         state = {"active": False, "notice": False, "reads": 0, "writes": 0}
         old = {"amount_clp": 70_000_000, "period": "2026-07-01"}

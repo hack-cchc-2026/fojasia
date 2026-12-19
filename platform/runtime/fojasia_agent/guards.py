@@ -57,6 +57,10 @@ def _constant(_value):
     raise InvalidInput('NON_FINITE_JSON_NUMBER')
 
 
+def review_tools(catalog):
+    return ProposalTools(catalog, allowed_tools=('propose', 'pause'))
+
+
 def review_output(raw, *, context: Context, catalog: Catalog, at: str, evidence=()):
     """No LLM, dynamic tool dispatch, retrieval, approval or external execution.
 
@@ -105,7 +109,7 @@ def review_output(raw, *, context: Context, catalog: Catalog, at: str, evidence=
                 verified.append(key)
         # Neither a quote nor a model confidence score grants tool permission.
         # Only these two fixed pure tools are reachable, with server-owned inputs.
-        tools = ProposalTools(catalog, allowed_tools=('propose', 'pause'))
+        tools = review_tools(catalog)
         proposal = tools.invoke('propose', context=context, at=at)
         if value['recommendation'] == 'review' or not verified:
             proposal = tools.invoke('pause', context=context, at=at, proposal=proposal)
