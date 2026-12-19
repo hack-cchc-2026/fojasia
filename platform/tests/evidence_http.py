@@ -1,9 +1,15 @@
-"""HTTP authorization surface for the existing CN-00 evidence routes."""
+"""Test helper for mocked evidence HTTP. Not part of the production runtime."""
 
 import json
 import re
+from pathlib import Path
+import sys
 
-from .deployments import verify_proof
+PLATFORM = Path(__file__).resolve().parents[1]
+if str(PLATFORM) not in sys.path:
+    sys.path.insert(0, str(PLATFORM))
+
+from runtime.deployments import verify_proof
 
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 READ_ROLES = frozenset({"gestor", "aprobador", "profesional"})

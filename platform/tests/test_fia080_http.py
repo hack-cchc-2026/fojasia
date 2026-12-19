@@ -1,4 +1,4 @@
-"""HTTP authorization and institutional verification for FIA-080-R1.1."""
+"""Mocked HTTP helper tests for FIA-080. Real FastAPI coverage lives in test_fia080_fastapi.py."""
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,11 +11,14 @@ import tempfile
 import unittest
 
 PLATFORM = Path(__file__).resolve().parents[1]
+TESTS = Path(__file__).resolve().parent
 if str(PLATFORM) not in sys.path:
     sys.path.insert(0, str(PLATFORM))
+if str(TESTS) not in sys.path:
+    sys.path.insert(0, str(TESTS))
 
 from runtime.deployments import GATEWAY, load_catalog  # noqa: E402
-from runtime.evidence_http import (  # noqa: E402
+from evidence_http import (  # noqa: E402
     HttpError, authenticate, parse_verify_body, read_evidence, verify_candidate,
 )
 
@@ -161,6 +164,8 @@ class EvidenceHttpTests(unittest.TestCase):
         self.assertIn('anchor_evidence("manifest", review["approval_id"], review["manifest_sha256"])', source)
         self.assertNotIn("body.reference", source)
         self.assertNotIn("body.contractAddress", source)
+        self.assertNotIn("evidence_http", source)
+        self.assertFalse((PLATFORM / "runtime" / "evidence_http.py").exists())
 
 
 @unittest.skipUnless((GATEWAY / "node_modules" / "ethers").exists(), "gateway dependencies unavailable")
