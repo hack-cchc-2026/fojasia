@@ -319,6 +319,30 @@ de TGR y CBR requiere los vínculos privados de #178.
 [Evidencia de las pruebas](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873737560) ·
 [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50532586248).
 
+#### Validación final del piloto HACK · #157
+
+El 19/12/2026, Chromium verificó en [Agente](https://fojasia.layontronic.com/#agente)
+los tres paneles en escritorio, el apilado en móvil, el chat editable y la
+respuesta de orientación con cuatro citas. Una sesión autorizada conservó
+el plan al recargar. Sin sesión, la conversación privada y la descarga del
+certificado devolvieron HTTP 401. La sesión de ensayo se revocó al salir.
+
+Hetzner sirvió la portada en `58d8dc297948cd03a919206a765cbde4dd03f98e`,
+la API y el agente en `0b9fa4af45b636b6628b40125b08aa3e498c62f3` y el lector
+en `517419b15d6168777c2d84043fd1b41950a51723`. El recorrido público del SII
+con video durante la consulta quedó acreditado en el
+[ensayo del PR #192](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873226410).
+Pasaron 33 pruebas de Chromium y cuatro integraciones de agente con
+PostgreSQL y portales ficticios en Lima. Las integraciones comprobaron
+cambio de plan, conservación de resultados, cuenta autorizada y PDF temporal.
+
+El equipo aceptó cerrar el piloto del [#157](https://github.com/hack-cchc-2026/fojasia/issues/157).
+La prueba oficial de TGR en la conversación autorizada y el diagnóstico
+proactivo SII–CBR–DOM continúan en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178#issuecomment-7874198323).
+La confirmación del certificado y del resultado registral corresponde a
+[#93](https://github.com/hack-cchc-2026/fojasia/issues/93). El traspaso
+interactivo al operador continúa en [#201](https://github.com/hack-cchc-2026/fojasia/issues/201).
+
 ### Avalúo del SII e índice de propiedad del CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
