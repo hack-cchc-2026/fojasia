@@ -203,6 +203,8 @@ class NavigationTest(unittest.TestCase):
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
         self.page.goto(self.base + "#agente")
+        expect(self.page.get_by_role("heading", name="Propiedad de ejemplo")).to_have_count(0)
+        expect(self.page.get_by_role("link", name="Ver un gemelo digital")).to_be_visible()
         menu = self.page.get_by_role("navigation", name="Principal", exact=True)
         self.assertEqual(menu.get_by_role("link").all_text_contents(), ["Agente", "Propiedades", "Cero Reparo", "Llaves"])
         self.page.get_by_role("link", name="Antecedentes del predio", exact=False).click()
@@ -229,6 +231,8 @@ class NavigationTest(unittest.TestCase):
 
         self.page.on("request", observe)
         self.page.goto(self.base + "#agente")
+        expect(self.page.get_by_role("heading", name="Propiedad de ejemplo")).to_have_count(0)
+        expect(self.page.get_by_role("link", name="Ver un gemelo digital")).to_be_visible()
         menu = self.page.get_by_role("navigation", name="Principal", exact=True)
         for label, heading in (
             ("Propiedades", "Mis propiedades"),
