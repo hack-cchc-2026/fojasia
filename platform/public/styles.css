@@ -96,6 +96,18 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .timeline-list{padding-left:1.25rem}
 .timeline-list li + li{margin-top:.7rem}
 .timeline-list div{color:var(--muted);font-size:.875rem}
+.app-main .field textarea{width:100%;min-height:5rem;padding:.5rem .75rem;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);color:var(--fg);font:inherit;resize:vertical}
+.app-main .field textarea:focus{outline:2px solid var(--focus);outline-offset:2px}
+@media (max-width:640px){
+  #app > header{position:static}
+  .app-controls{width:100%}
+  .scenario-control{flex:1 1 100%}
+  .scenario-control select{width:100%}
+  #app .stepper{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #app .stepper a{height:100%;white-space:normal}
+  .app-main .proof-list,.app-main .property-alerts dl{grid-template-columns:minmax(0,1fr);gap:.2rem}
+  .app-main .proof-list dd,.app-main .property-alerts dd{margin-bottom:.55rem}
+}
 .page-title{font-size:1.5rem}
 .page-sub{font-size:.875rem;color:var(--muted);margin-top:.25rem}
 .fade{animation:fade .2s ease-out}
