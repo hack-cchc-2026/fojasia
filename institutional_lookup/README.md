@@ -65,6 +65,22 @@ extremo desde este servicio se debe comprobar en el entorno privado con el sandb
 | [CBR de Buin](https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php) | Formulario accesible. reCAPTCHA requiere intervención humana antes de verificar la coincidencia registral. |
 | [TGR](https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/) | El formulario respondió con un PDF de certificado. Se comprobó la disponibilidad del documento. |
 
+### FIA-049 · Evaluación aislada de los canales
+
+| Portal | Lectura observada | Alcance para el piloto |
+| --- | --- | --- |
+| SII | El buscador público mostró un avalúo vigente. | La evidencia corresponde a navegación asistida. Una consulta desde el servicio requiere autorizar el predio, el expediente y la operación. |
+| CBR de Buin | Se abrió el formulario de índices. El control interactivo impidió confirmar un resultado registral. | Canal manual asistido. La confirmación de coincidencia corresponde al operador en el portal oficial. |
+| TGR | El canal de certificado devolvió un PDF. | Solo quedó acreditada la disponibilidad del certificado. La determinación de deuda requiere revisión del documento por el operador. |
+
+El [PR #57] incorporó las tres pruebas de contrato contra portales ficticios.
+FIA-049 acredita la evaluación aislada y el canal asistido. La habilitación
+del servicio privado y una ejecución con datos y permisos verificados desde
+el backend del piloto corresponden a FIA-054.
+
+[Issue FIA-049]: https://github.com/hack-cchc-2026/fojasia/issues/36
+[PR #57]: https://github.com/hack-cchc-2026/fojasia/pull/57
+
 En la demo de **Mis propiedades**, usar el [adaptador simulado de FIA-052](../property_tracking/README.md)
 y la [escena de FIA-053](../web/property-demo/README.md). Su programación y deduplicación
 siguen operando sobre la misma fuente sintética.
