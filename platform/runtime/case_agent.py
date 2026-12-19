@@ -5,11 +5,12 @@ from datetime import datetime
 from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from langsmith import tracing_context
 
 from .workflow_plan import prepare_plan
 
 
-Task = Literal["proposal", "source", "assessment", "tgr"]
+Task = Literal["proposal", "source", "assessment", "tgr", "cbr"]
 
 
 class AgentState(TypedDict, total=False):
@@ -24,7 +25,7 @@ class AgentState(TypedDict, total=False):
 
 
 def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Callable | None = None, *,
-                read_tgr: Callable | None = None) -> Callable:
+                read_tgr: Callable | None = None, read_cbr: Callable | None = None) -> Callable:
     def retrieve_document(state: AgentState):
         return {"evidence": retrieve(state["case"])}
 
@@ -48,8 +49,13 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
             return {"result": read_tgr(state["parcel"], state["progress"])}
         return {"result": read_tgr(state["parcel"])}
 
+    def cbr(state: AgentState):
+        if read_cbr is None:
+            raise ValueError("Consulta registral no configurada")
+        return {"result": read_cbr(state["parcel"], state.get("progress"))}
+
     def entry(state: AgentState):
-        if state["task"] in ("source", "assessment", "tgr"):
+        if state["task"] in ("source", "assessment", "tgr", "cbr"):
             return state["task"]
         return "retrieve" if state["document"] else "proposal"
 
@@ -59,12 +65,14 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
     graph.add_node("source", source)
     graph.add_node("assessment", assessment)
     graph.add_node("tgr", tgr)
-    graph.add_conditional_edges(START, entry, {name: name for name in ("retrieve", "proposal", "source", "assessment", "tgr")})
+    graph.add_node("cbr", cbr)
+    graph.add_conditional_edges(START, entry, {name: name for name in ("retrieve", "proposal", "source", "assessment", "tgr", "cbr")})
     graph.add_edge("retrieve", "proposal")
     graph.add_edge("proposal", END)
     graph.add_edge("source", END)
     graph.add_edge("assessment", END)
     graph.add_edge("tgr", END)
+    graph.add_edge("cbr", END)
     compiled = graph.compile()
 
     def run(task: Task, *, case: dict, document: dict | None = None, at: datetime | None = None,
@@ -76,6 +84,7 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
             state["at"] = at
         if progress is not None:
             state["progress"] = progress
-        return compiled.invoke(state)["result"]
+        with tracing_context(enabled=False):
+            return compiled.invoke(state)["result"]
 
     return run

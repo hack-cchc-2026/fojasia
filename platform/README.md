@@ -214,11 +214,15 @@ Playwright guarda `fojasia-recorrido.webm` al detener la grabación.
 La descarga del panel queda en `fojasia-recorrido-descargado.webm`.
 
 Con una sesión autorizada de CN-00, abre **Agente** para continuar el expediente.
-Escribe «Consulta el certificado de TGR» y ejecuta la lectura desde el plan.
+Escribe «Consulta el certificado de TGR», «Consulta el índice de propiedad
+del CBR de Buin» u «Obtén los tres trámites». Una solicitud de lectura inicia
+los pasos en el orden del plan con los antecedentes autorizados del expediente.
+La vista pública ejecuta el avalúo del SII y muestra el acceso al expediente
+cuando el mensaje pide un certificado de TGR o el índice del CBR.
 **Interacción del agente** muestra el portal, el formulario y la espera de
 respuesta conforme el lector alcanza cada etapa. Al ejecutar «Consulta el
 avalúo fiscal», el mismo panel pasa al portal del SII. El lado derecho conserva
-el plan y los resultados de ambas consultas. Las preguntas informativas
+el plan y el resultado de cada consulta. Las preguntas informativas
 consultan la evidencia autorizada del expediente y dejan el plan tal como está.
 Los enlaces directos al SII, TGR y CBR de Buin están en **Portales oficiales**,
 debajo del avance en **Interacción del agente**. Se abren en otra pestaña.
@@ -304,7 +308,7 @@ abstención frente a una consulta ajena a las guías.
 [Ensayo de producción](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873407062) ·
 [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50530263237).
 
-### Avalúo del SII y comprobación asistida de CBR de Buin
+### Avalúo del SII e índice de propiedad del CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
 incorporar un avalúo al expediente, el operador valida el vínculo entre el
@@ -321,8 +325,12 @@ observación más reciente al preguntar «¿Cuál es el avalúo fiscal?». Una l
 fallida conserva el historial y produce abstención. El resultado corresponde
 al avalúo fiscal y a la fecha de consulta.
 
-Para CBR de Buin el operador completa la revisión por el canal asistido y
-vincula el resultado sanitizado con la versión documental que comprobó.
+Para el índice del CBR de Buin, el operador verifica la inscripción del
+inmueble y guarda la entrada privada correspondiente en `cbr-case-access.json`.
+Incluye `organization_id`, `case_id`, `actor_id`, `foja`, `number` y `year`.
+La lectura devuelve una coincidencia registral o la etapa que requiere
+revisión humana. El operador puede vincular un resultado asistido con la
+versión documental que comprobó.
 El recibo privado contiene `institution: cbr_buin`, `operation: property-index`,
 `mode: assisted`, `source_url` del [índice del CBR de Buin], `observed_at` con zona
 horaria y `status` (`ok`, `not_found`, `manual_required` o `source_unavailable`).
@@ -385,10 +393,15 @@ Antes de habilitarla, el operador valida esa relación y prepara el archivo
 privado con los permisos del usuario de servicio. El cliente invoca
 `POST /v1/cn-00/fuentes/tgr` sin enviar los campos del predio.
 
-El operador vincula al expediente autorizado el recibo sanitizado que entrega
-FIA-054. El registro guarda hora, versión del flujo y estado. Una respuesta
-confirmada permite citar la disponibilidad del certificado. El PDF, los datos
-del predio y la información de deuda quedan en el canal privado del operador.
+Cuando el formulario entrega el PDF, el paso de la conversación ofrece
+**Descargar certificado TGR** a la cuenta autorizada. La copia queda cinco
+minutos en memoria. La descarga comprueba de nuevo el vínculo y se sirve
+como adjunto privado. Si el portal exige verificación, el plan muestra
+**Revisión asistida** y enlaza la fuente oficial.
+
+El operador puede vincular al expediente el recibo sanitizado de FIA-054.
+El registro guarda hora, versión del flujo y estado. Una respuesta
+confirmada permite citar la disponibilidad del certificado.
 
 En la VM, después de instalar la revisión de CN-00 con el bootstrap habitual,
 usar las rutas y el entorno de los dos proyectos privados ya instalados.
