@@ -364,13 +364,15 @@
         <div class="rowflex wrap gap assessment-fields">
           <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(publicParcel.role)}"
             autocomplete="off" required pattern="[0-9]{1,6}-[0-9]{1,6}" maxlength="13" aria-describedby="case-role-help"></label>
-          <label class="field"><span>Región</span><select name="region" required>
-            <option value="">Selecciona la región</option>
-            ${territorialRegions.map(({code, name}) => `<option value="${code}"${code === publicParcel.region ? " selected" : ""}>${escape(name)}</option>`).join("")}
-          </select></label>
-          <label class="field"><span>Comuna</span><select name="commune" required ${publicParcel.region ? "" : "disabled"}>
-            ${renderAssessmentCommunes(publicParcel.region, publicParcel.commune)}
-          </select></label>
+          <div class="field"><label for="assessment-region"><span>Región</span></label>
+            <select id="assessment-region" name="region" required>
+              <option value="">Selecciona la región</option>
+              ${territorialRegions.map(({code, name}) => `<option value="${code}"${code === publicParcel.region ? " selected" : ""}>${escape(name)}</option>`).join("")}
+            </select></div>
+          <div class="field"><label for="assessment-commune"><span>Comuna</span></label>
+            <select id="assessment-commune" name="commune" required ${publicParcel.region ? "" : "disabled"}>
+              ${renderAssessmentCommunes(publicParcel.region, publicParcel.commune)}
+            </select></div>
         </div>
         <p id="case-role-help">Separa manzana y predio con un guion, por ejemplo, 123-45.</p>
         <button class="btn primary search-action" ${busy ? "disabled" : ""}>Consultar con el agente</button>
