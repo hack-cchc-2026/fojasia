@@ -1,6 +1,7 @@
 """Private HTTP entry point for institutional reads."""
 
 import asyncio
+import json
 import os
 from pathlib import Path
 import secrets
@@ -8,7 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, ValidationError
 
@@ -52,6 +53,12 @@ def create_app() -> FastAPI:
         dependencies=[Depends(authenticate)],
     )
     async def read(institution: str, operation: str, request: Request, response: Response) -> Result:
+        key, form = validate(institution, operation, request)
+        response.headers["Cache-Control"] = "no-store"
+        async with slot:
+            return await lookup(key, form, request.mode, sandbox_fixture=bool(enabled))
+
+    def validate(institution, operation, request):
         key = (institution, operation)
         flow = CATALOG.get(key)
         if flow is None:
@@ -64,8 +71,35 @@ def create_app() -> FastAPI:
             raise HTTPException(422, "invalid_fields") from None
         if slot.locked():
             raise HTTPException(503, "service_busy", headers={"Retry-After": "3"})
-        response.headers["Cache-Control"] = "no-store"
-        async with slot:
-            return await lookup(key, form, request.mode, sandbox_fixture=bool(enabled))
+        return key, form
+
+    @app.post("/v1/lookups/tgr/contribution-debt/progress", dependencies=[Depends(authenticate)])
+    async def read_tgr_progress(request: Request):
+        key, form = validate("tgr", "contribution-debt", request)
+        events = asyncio.Queue(maxsize=4)
+
+        async def emit(stage, preview):
+            await events.put({"stage": stage, "preview": preview})
+
+        async def run():
+            result = await lookup(key, form, request.mode, sandbox_fixture=bool(enabled), progress=emit)
+            await events.put({"result": result.model_dump(mode="json")})
+
+        async def stream():
+            if slot.locked():
+                return
+            async with slot:
+                task = asyncio.create_task(run())
+                try:
+                    while True:
+                        event = await asyncio.wait_for(events.get(), timeout=44)
+                        yield json.dumps(event, separators=(",", ":")) + "\n"
+                        if "result" in event:
+                            break
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+        return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
     return app

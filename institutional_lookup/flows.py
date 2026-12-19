@@ -1,8 +1,10 @@
 """FIA-054 read-only workflows, shared by every calling scenario."""
 
 import asyncio
+from base64 import b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from html import escape
 from pathlib import Path
 import re
 from typing import Annotated, Awaitable, Callable, Literal
@@ -19,6 +21,7 @@ from playwright.async_api import (
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Mode = Literal["fixture", "live"]
+Progress = Callable[[str, str | None], Awaitable[None]]
 Status = Literal["ok", "not_found", "manual_required", "source_unavailable", "layout_changed"]
 Positive = Annotated[int, Field(strict=True, gt=0, le=999_999)]
 Commune = Annotated[
@@ -184,8 +187,49 @@ async def read_cbr(page: Page, form: CbrForm) -> dict:
     return await wait_for_outcome(result)
 
 
-async def read_tgr(page: Page, form: TgrForm) -> dict:
+async def tgr_preview(page: Page, stage: str) -> str | None:
+    """Render verified public elements in an isolated page, without portal HTML or field values."""
+    try:
+        async with asyncio.timeout(2):
+            heading = "Certificado de deuda de contribuciones"
+            if stage == "portal":
+                if not await visible(page.get_by_role("heading", name=heading, exact=True)):
+                    return None
+                controls = ""
+            else:
+                frame = page.frame_locator(PDF_FRAME)
+                selectors = {"Región": "#region", "Comuna": "#comuna", "Rol": "#rol", "Subrol": "#subRol"}
+                for selector in selectors.values():
+                    if not await visible(frame.locator(selector)):
+                        return None
+                controls = "<dl>" + "".join(f"<dt>{label}</dt><dd>••••</dd>" for label in selectors) + "</dl>"
+            browser = page.context.browser
+            if browser is None:
+                return None
+            isolated = await browser.new_context(viewport={"width": 460, "height": 222}, java_script_enabled=False)
+            try:
+                view = await isolated.new_page()
+                await view.set_content(f'''<!doctype html><html lang="es"><meta charset="utf-8">
+                <style>body{{margin:0;background:#fff;color:#142640;font:15px Arial}}
+                header{{background:#12365a;color:#fff;padding:11px 18px;font-weight:bold}}
+                main{{padding:14px 18px}}h1{{font-size:20px;margin:0 0 12px}}
+                dl{{display:grid;grid-template-columns:7rem 1fr;gap:6px 12px;margin:0}}
+                dd{{margin:0;padding:3px 8px;background:#eff3f7;border-radius:4px}}</style>
+                <header>Tesorería General de la República</header>
+                <main><h1>{escape(heading)}</h1>{controls}</main></html>''')
+                png = await view.screenshot(type="png", timeout=850)
+                return b64encode(png).decode() if len(png) <= 48 * 1024 else None
+            finally:
+                await isolated.close()
+    except (BrowserError, TimeoutError):
+        return None
+
+
+async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None) -> dict:
     frame = page.frame_locator(PDF_FRAME)
+    if progress:
+        await frame.locator("#region").wait_for(state="visible")
+        await progress("form", await tgr_preview(page, "form"))
     await frame.locator("#region").select_option(value=str(form.region))
     commune_format = re.compile(rf"^\s*{re.escape(form.commune)}\s*\([0-9]+\)\s*$", re.I)
     options = frame.locator("#comuna option").filter(has_text=commune_format)
@@ -197,6 +241,8 @@ async def read_tgr(page: Page, form: TgrForm) -> dict:
     await frame.locator("#rol").fill(str(form.block))
     await frame.locator("#subRol").fill(str(form.lot))
     await frame.locator("#buscar").click()
+    if progress:
+        await progress("waiting", None)
 
     async def result() -> dict | None:
         if await visible(page.locator(CHALLENGE)) or await visible(frame.locator(CHALLENGE)):
@@ -265,7 +311,8 @@ async def intercept(route: Route, flow: Flow, mode: Mode) -> None:
         await route.continue_()
 
 
-async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixture: bool = False) -> Result:
+async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixture: bool = False,
+                 progress: Progress | None = None) -> Result:
     flow = CATALOG[key]
     status: Status = "source_unavailable"
     data = {}
@@ -294,7 +341,12 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                         if any(TGR_ACCESS_CHECK.search(message) for message in messages):
                             raise LookupStopped("manual_required")
                     try:
-                        data = await flow.read(page, form)
+                        if progress and flow.read is read_tgr:
+                            preview = await tgr_preview(page, "portal") if final_url.hostname == TGR_HOST else None
+                            await progress("portal", preview)
+                            data = await read_tgr(page, form, progress)
+                        else:
+                            data = await flow.read(page, form)
                     except BrowserTimeout as exc:
                         raise LookupStopped("layout_changed") from exc
                     status = "ok"

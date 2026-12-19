@@ -8,9 +8,10 @@ from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
+from playwright.async_api import async_playwright
 
 from .api import create_app
-from .flows import CATALOG, Result, intercept, lookup
+from .flows import CATALOG, Result, intercept, lookup, tgr_preview
 
 PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
 TOKEN = "test-token"
@@ -93,6 +94,15 @@ class ContractTests(TestCase):
                         self.assertEqual(response.status_code, status)
 
 
+    def test_progress_endpoint_preserves_private_auth_and_mode_policy(self):
+        url = "/v1/lookups/tgr/contribution-debt/progress"
+        request = {"fields": {**PARCEL, "region": 13}}
+        with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
+            self.assertEqual(self.client.post(url, headers={"Authorization": ""}, json=request).status_code, 401)
+            self.assertEqual(self.client.post(url, json=request | {"mode": "live"}).status_code, 403)
+            run.assert_not_awaited()
+
+
 class PortalNetworkScopeTests(IsolatedAsyncioTestCase):
     async def test_live_scope_applies_to_resources_as_well_as_page_navigation(self):
         flow = CATALOG["sii", "assessment"]
@@ -133,6 +143,39 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertEqual(found.status, "ok")
         self.assertEqual(missing.status, "not_found")
         self.assertNotIn("JVBERi0", json.dumps(found.model_dump(mode="json")))
+
+    async def test_tgr_emits_the_portal_and_form_before_returning_the_result(self):
+        key = ("tgr", "contribution-debt")
+        milestones = []
+
+        async def observe(stage, image):
+            milestones.append((stage, image))
+
+        result = await lookup(key, CATALOG[key].model.model_validate({**PARCEL, "region": 13}),
+                              "fixture", progress=observe)
+        self.assertEqual(result.status, "ok")
+        self.assertEqual([step for step, _ in milestones], ["portal", "form", "waiting"])
+        self.assertTrue(milestones[0][1].startswith("iVBOR"))
+        self.assertTrue(milestones[1][1].startswith("iVBOR"))
+        self.assertNotEqual(milestones[0][1], milestones[1][1])
+        self.assertIsNone(milestones[2][1])
+
+    async def test_preview_omits_form_values_urls_messages_and_overlays(self):
+        async with async_playwright() as driver:
+            browser = await driver.chromium.launch()
+            try:
+                page = await browser.new_page()
+                html = '<h1>Certificado de deuda de contribuciones</h1><input value="ROL-PRIVADO">'
+                await page.set_content(html)
+                expected = await tgr_preview(page, "portal")
+                self.assertTrue(expected.startswith("iVBOR"))
+                await page.set_content(html + '<a href="https://tgr.gob.cl/?rol=DESCONOCIDO">DATOS OCULTOS</a>'
+                                       '<p style="position:fixed;inset:0;pointer-events:none">MONTO-PRIVADO</p>')
+                self.assertEqual(await tgr_preview(page, "portal"), expected)
+                await page.set_content('<h1>Respuesta con datos del contribuyente</h1>')
+                self.assertIsNone(await tgr_preview(page, "portal"))
+            finally:
+                await browser.close()
 
     async def test_tgr_stops_before_the_form_when_the_portal_requires_verification(self):
         requests = []

@@ -362,6 +362,51 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Flujo 2", exact=False)).to_be_visible()
         expect(self.page.get_by_text(version[:12], exact=True)).to_be_visible()
 
+    def test_workspace_shows_portal_then_form_then_assisted_status(self):
+        self.case["conversationalWorkspace"] = True
+        image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQckkDAAFYAM11wf4aAAAAAElFTkSuQmCC"
+        state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None}
+        step = {"id": "00000000-0000-4000-8000-000000000055", "tool": "tgr", "title": "Consultar certificado de contribuciones",
+                "institution": "TGR", "status": "planned", "phase": None, "result": None, "events": []}
+
+        def conversation(route):
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            if route.request.method == "POST":
+                self.assertEqual(route.request.post_data_json["text"], "Consulta el certificado TGR")
+                state.update(revision=1, planVersion=1, steps=[step])
+            route.fulfill(json=state)
+
+        def execute(route):
+            self.assertEqual(route.request.post_data_json["action"], "execute")
+            step.update(status="running", phase="portal", mode="fixture")
+            state.update(revision=2, preview=image)
+            route.fulfill(json=state)
+
+        self.page.route("**/v1/cn-00/conversacion", conversation)
+        self.page.route("**/v1/cn-00/conversacion/pasos/*", execute)
+        self.page.goto(self.base + "#cn-00/evidencia")
+        self.open_case()
+        self.page.get_by_role("link", name="Agente", exact=True).first.click()
+        self.page.get_by_role("link", name="Abrir conversación").click()
+        self.page.get_by_label("Mensaje al agente").fill("Consulta el certificado TGR")
+        self.page.get_by_role("button", name="Enviar mensaje").click()
+        self.page.get_by_role("button", name="Ejecutar lectura").click()
+        center = self.page.get_by_role("region", name="Interacción del agente")
+        expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
+        expect(center.get_by_text("Simulación · Portal de prueba", exact=False)).to_be_visible()
+        step.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
+        state.update(revision=3)
+        expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
+        step.update(status="manual_required", phase=None, result={"status": "manual_required"})
+        state.update(revision=4, preview=None)
+        expect(center.get_by_text("Revisión asistida", exact=False)).to_be_visible()
+        expect(center.locator("canvas")).to_have_count(0)
+        expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()
+        self.page.reload()
+        expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
         self.case["document"] = {"document_type": "cn00_inscripcion", "version": 2, "sha256": "a" * 64}
         api_requests = []

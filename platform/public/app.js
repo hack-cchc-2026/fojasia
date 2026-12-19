@@ -77,6 +77,10 @@
   let sourcePreview = null;
   let tgrPreview = null;
   let siiEvidence = null;
+  let conversationState = null;
+  let conversationPoll = null;
+  let conversationDraft = "";
+  let conversationRequest = null;
   let toolBlock = null;
   let proposalKey = null;
   let query = "";
@@ -92,7 +96,7 @@
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
-    const publicPage = productMenu.some(([id]) => path === id) || ["inicio", "roadmap", "consulta", "area-de-trabajo"].includes(path);
+    const publicPage = productMenu.some(([id]) => path === id) || ["inicio", "roadmap", "consulta", "area-de-trabajo", "conversacion"].includes(path);
     scenario = Object.hasOwn(scenarios, path) || publicPage || (participantOps && path === "operaciones") ? path : "inicio";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
@@ -206,7 +210,7 @@
           <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
         </div>
         <div class="entry-access">${feedback}${renderAssessment()}</div>
-        ${dossier ? renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup() : ""}
+        ${dossier ? `${dossier.conversationalWorkspace ? section("Estudio con el agente", '<a class="btn primary" href="#conversacion">Abrir conversación</a>') : ""}${renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup()}` : ""}
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
@@ -423,6 +427,7 @@
   function institutionalSources() {
     return section("Fuentes institucionales", `
       <p>Comprobaciones del 19 de diciembre de 2026 en los portales oficiales.</p>
+      ${dossier.conversationalWorkspace ? '<p><a href="#conversacion">Ver la interacción del agente</a></p>' : ""}
       <ul class="delivery-checklist">
         <li class="delivery-item"><strong><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" rel="noreferrer">SII</a></strong>
           <span class="badge neutral">Lectura asistida</span><p>Se observó avalúo vigente. El listado dejó el período fiscal sin informar.</p></li>
@@ -683,6 +688,122 @@
         ${siiEvidence.observedAt ? ` · ${escape(eventDate.format(new Date(siiEvidence.observedAt)))}` : ""}</p></div>` : ""}`);
   }
 
+  const workspaceLabels = {
+    planned: "Por ejecutar", running: "En curso", starting: "Iniciando consulta",
+    portal: "Portal abierto", form: "Formulario abierto", waiting: "Esperando respuesta",
+    ok: "Lectura confirmada", not_found: "Sin resultado", source_unavailable: "Fuente indisponible",
+    manual_required: "Revisión asistida", layout_changed: "Respuesta sin confirmar",
+    permission_required: "Falta un vínculo autorizado", rejected: "Descartado", not_applicable: "Ya no aplica",
+  };
+  const workspaceNext = {
+    manual_required: "Continúa por el canal oficial con un operador autorizado. Puedes consultar de nuevo después de la revisión.",
+    layout_changed: "Revisa si el portal cambió antes de repetir la consulta.",
+    permission_required: "El operador debe confirmar el vínculo entre el predio, el expediente y tu cuenta.",
+    source_unavailable: "Vuelve a ejecutar la lectura cuando la fuente esté disponible.",
+    not_found: "Revisa los antecedentes autorizados del predio antes de repetir la lectura.",
+  };
+
+  function renderConversation() {
+    if (!dossier) return renderWorkspaceEntry();
+    return `<section class="case-banner"><h2 id="screen-title" tabindex="-1">Estudio con el agente</h2>
+      <p>${escape(dossier.reference)} · <a href="#cn-00/expediente">Ver expediente</a></p></section>
+      <div class="conversation-grid">
+        <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Conversación</h3>
+          <div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite"></div>
+          <form id="conversation-form"><label class="field"><span>Mensaje al agente</span>
+            <textarea name="text" maxlength="256" required>${escape(conversationDraft)}</textarea></label>
+            <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form></section>
+        <section class="card" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
+          <div id="conversation-interaction" aria-live="polite"></div></section>
+        <aside class="card" aria-labelledby="conversation-right"><h3 id="conversation-right">Plan y actividad</h3>
+          <div id="conversation-plan"></div></aside>
+      </div>`;
+  }
+
+  function agentInteraction(step) {
+    if (!step) return "<p>Las consultas del plan aparecerán aquí al ejecutarlas.</p>";
+    const result = step.result;
+    const phase = step.phase ? workspaceLabels[step.phase] : workspaceLabels[step.status];
+    const source = step.tool === "tgr" ? "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"
+      : "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC";
+    const mode = step.mode === "fixture" ? "Simulación · Portal de prueba" : "Lectura oficial";
+    return `<p><strong>${escape(step.institution)} · ${escape(step.title)}</strong></p>
+      <p>${escape(phase)}${step.mode ? ` · ${mode}` : ""}</p>
+      ${conversationState.preview && step.status === "running" ? `<canvas class="agent-preview" width="460" height="222"
+        aria-label="Vista sanitizada de ${escape(phase)}"></canvas>` : ""}
+      ${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
+      ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
+      ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
+      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}
+      ${step.mode === "fixture" ? "" : `<p><a href="${source}" rel="noreferrer">Fuente · ${escape(step.institution)}</a></p>`}`;
+  }
+
+  function updateConversationPanels() {
+    const left = app.querySelector("#conversation-messages");
+    if (!left) return;
+    if (!conversationState) {
+      left.textContent = "Cargando conversación…";
+      return;
+    }
+    const {messages, steps: tasks, planVersion, preview} = conversationState;
+    left.innerHTML = messages.length ? `<ol class="conversation-messages">${messages.map(item =>
+      `<li><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
+       ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
+      : "<p>Pregunta sobre el expediente o pide una consulta de TGR o SII.</p>";
+    const active = tasks.find(item => item.status === "running");
+    app.querySelector("#conversation-interaction").innerHTML = agentInteraction(active || tasks.findLast(item => item.result));
+    const applicable = tasks.filter(item => item.status !== "not_applicable");
+    app.querySelector("#conversation-plan").innerHTML = tasks.length ? `
+      <p>Plan ${escape(planVersion)} · ${applicable.filter(item => item.status === "ok").length} de ${applicable.length} completados</p>
+      <ol class="timeline-list">${tasks.map(item => `<li><strong>${escape(item.title)}</strong>
+         <p>${escape(workspaceLabels[item.status])}</p>
+         ${item.events.length ? `<ul>${item.events.map(event => `<li>${escape(workspaceLabels[event.stage])}</li>`).join("")}</ul>` : ""}
+         ${item.status === "planned" || workspaceNext[item.status] ? `<div class="rowflex wrap gap">
+           ${button(item.status === "planned" ? "Ejecutar lectura" : item.status === "manual_required" ? "Confirmar revisión y volver a consultar" : "Reintentar lectura", "conversation-execute", Boolean(active), item.id)}
+           ${button("Descartar paso", "conversation-reject", false, item.id)}</div>` : ""}</li>`).join("")}</ol>`
+      : "<p>Las preguntas informativas aparecen en la conversación.</p>";
+    const canvas = app.querySelector(".agent-preview");
+    if (canvas && preview) {
+      const bytes = Uint8Array.from(atob(preview), character => character.charCodeAt(0));
+      void createImageBitmap(new Blob([bytes], {type: "image/png"})).then(image => {
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        image.close();
+      }).catch(() => canvas.remove());
+    }
+  }
+
+  async function loadConversation() {
+    const session = credential;
+    const result = await (await api(route + "/conversacion")).json();
+    if (session === credential && scenario === "conversacion" &&
+        (!conversationState || result.revision >= conversationState.revision)) {
+      const changed = result.revision !== conversationState?.revision || result.preview !== conversationState?.preview;
+      conversationState = result;
+      return changed;
+    }
+    return false;
+  }
+
+  function scheduleConversationPoll() {
+    clearTimeout(conversationPoll);
+    if (scenario !== "conversacion" || !credential || !conversationState?.steps.some(step => step.status === "running")) return;
+    conversationPoll = setTimeout(async () => {
+      try {
+        if (await loadConversation()) updateConversationPanels();
+      } catch (error) {
+        if (error.status === 401) {
+          resetWorkspace();
+          message = explain(error);
+          render();
+        } else {
+          const interaction = app.querySelector("#conversation-interaction");
+          if (interaction) interaction.textContent = "Reconectando con la consulta…";
+        }
+      }
+      scheduleConversationPoll();
+    }, 450);
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = dossier.receptionStatus === "received";
@@ -894,11 +1015,14 @@
           <div class="workspace-content">${renderStage(delivery)}</div>
           <aside class="workspace-aside" aria-label="Contexto del expediente">${renderProgress()}${timeline()}</aside>
         </div>` : renderDossierEntry()}`
+          : scenario === "conversacion" ? `${feedback}${renderConversation()}`
           : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}`
           : scenario === "operaciones" ? `${feedback}<h2 class="page-title" id="screen-title" tabindex="-1">Operaciones institucionales</h2>${dossier ? renderOperations() : renderWorkspaceEntry()}`
           : scenario === "area-de-trabajo" ? `${feedback}${renderWorkspaceEntry()}`
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
+    if (scenario === "conversacion") updateConversationPanels();
+    scheduleConversationPoll();
   }
 
   function resetWorkspace() {
@@ -912,6 +1036,10 @@
     sourcePreview = null;
     tgrPreview = null;
     siiEvidence = null;
+    conversationDraft = "";
+    conversationRequest = null;
+    conversationState = null;
+    clearTimeout(conversationPoll);
     toolBlock = null;
     proposalKey = null;
     query = "";
@@ -972,6 +1100,15 @@
     if (!target || busy) return;
     const action = target.dataset.action;
     if (!action) return;
+    if (action === "conversation-execute" || action === "conversation-reject") {
+      const stepId = target.dataset.operation;
+      void perform(async () => {
+        conversationState = await (await api(`${route}/conversacion/pasos/${stepId}`, {
+          method: "POST", body: {action: action === "conversation-execute" ? "execute" : "reject", requestId: crypto.randomUUID()},
+        })).json();
+      });
+      return;
+    }
     if (action === "ops-connect") {
       void perform(connectWallet);
       return;
@@ -1136,6 +1273,19 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
+    if (form.id === "conversation-form") {
+      conversationDraft = String(fields.get("text")).trim();
+      if (!conversationDraft) return;
+      if (conversationRequest?.text !== conversationDraft) conversationRequest = {text: conversationDraft, id: crypto.randomUUID()};
+      void perform(async () => {
+        conversationState = await (await api(route + "/conversacion", {
+          method: "POST", body: {requestId: conversationRequest.id, text: conversationRequest.text},
+        })).json();
+        conversationDraft = "";
+        conversationRequest = null;
+      });
+      return;
+    }
     if (form.id === "assessment-form") {
       assessmentQuery = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
       assessment = null;
@@ -1180,10 +1330,15 @@
     if (event.target.id === "scenario") location.hash = event.target.value;
   });
 
+  app.addEventListener("input", event => {
+    if (event.target.matches("#conversation-form textarea")) conversationDraft = event.target.value;
+  });
+
   async function restoreWorkspace() {
     await refresh();
     if (scenario === "mis-propiedades") await loadProperties();
     if (scenario === "operaciones") await loadOperations();
+    if (scenario === "conversacion" && dossier.conversationalWorkspace) await loadConversation();
   }
 
   function openWorkspaceLink() {
@@ -1212,6 +1367,7 @@
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
     else if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
+    else if (scenario === "conversacion" && dossier?.conversationalWorkspace && !busy) void perform(loadConversation);
     else render();
     if (scenario === "cero-reparo" && !publicFuji) void loadPublicFuji();
     document.querySelector("#screen-title").focus({preventScroll: true});
