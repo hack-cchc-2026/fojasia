@@ -29,8 +29,8 @@
   const decisions = {approved: "Aprobada", rejected: "Rechazada", pending: "Pendiente"};
   const outcomes = {match: "Coincide", mismatch: "No coincide", not_verifiable: "No verificable"};
   const eventNames = {"expediente.created": "Expediente creado", "document.received": "Documento registrado",
-    "approval.requested": "Solicitud en revisión", "approval.approved": "Solicitud aprobada",
-    "approval.rejected": "Solicitud rechazada", "case.received": "Recepción registrada", "case.reviewed": "Manifiesto fijado"};
+    "approval.requested": "Solicitud en revisión", "approval.decided": "Decisión registrada",
+    "case.received": "Recepción registrada", "case.reviewed": "Manifiesto fijado"};
   const eventDate = new Intl.DateTimeFormat("es-CL", {dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago"});
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => (
     {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[char]
@@ -169,14 +169,23 @@
 
   function timeline() {
     const events = [...(dossier.timeline ?? [])];
-    if (dossier.review?.received_at) events.push({kind: "case.received", at: dossier.review.received_at, role: "gestor"});
-    if (dossier.review?.reviewed_at) events.push({kind: "case.reviewed", at: dossier.review.reviewed_at, role: "profesional"});
+    if (dossier.receptionStatus === "received") {
+      const source = {documentVersion: dossier.document.version, simulated: true};
+      events.push({...source, kind: "case.received", at: dossier.review.received_at, role: "gestor"});
+      if (dossier.review.reviewed_at) events.push({...source, kind: "case.reviewed", at: dossier.review.reviewed_at, role: "profesional"});
+    }
     events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-    return `<details class="card" ${[3, 7].includes(step) ? "open" : ""}><summary>Historial del expediente</summary>
-      ${events.length ? `<ol class="timeline-list">${events.map(event => `<li>
-        <strong>${escape(eventNames[event.kind] || event.kind)}</strong>
+    const items = events.map(event => {
+      const decision = event.kind === "approval.decided" ? decisions[event.state] : null;
+      const title = decision ? `Solicitud ${decision.toLowerCase()}` : eventNames[event.kind] || event.kind;
+      return `<li><strong>${escape(title)}</strong>
         <div>${escape(roles[event.role] || "Sistema")} · ${escape(eventDate.format(new Date(event.at)))}</div>
-      </li>`).join("")}</ol>` : "<p>Aún no hay eventos registrados.</p>"}</details>`;
+        ${event.documentVersion ? `<div>Versión del documento ${escape(event.documentVersion)}</div>` : ""}
+        ${event.simulated ? "<div>Simulación</div>" : ""}
+        ${event.destination ? `<div>Destino de prueba · <code>${escape(event.destination)}</code></div>` : ""}</li>`;
+    }).join("");
+    return `<details class="card" ${[3, 7].includes(step) ? "open" : ""}><summary>Historial del expediente</summary>
+      ${items ? `<ol class="timeline-list">${items}</ol>` : "<p>Aún no hay eventos registrados.</p>"}</details>`;
   }
 
   function renderApproval(approval, role) {

@@ -6,6 +6,13 @@ mismos siete eventos. La bandeja muestra versión, origen, destino de prueba,
 vigencia y alcance. El smoke de publicación verificó la pausa por aprobación
 y que el rechazo conserva bloqueada la recepción.
 
+En **Historial del expediente**, la decisión registrada por la API se muestra
+como **Solicitud aprobada** o **Solicitud rechazada** según su estado. La línea
+incluye rol, fecha, versión del documento, modo simulado y destino de prueba
+cuando existe. El smoke comprueba que el evento de rechazo está vinculado a
+la solicitud que lo originó y a su misma versión documental. La prueba de
+Chromium cubre decisiones de versiones distintas a 320 px.
+
 | Ensayo del manifiesto | Resultado observado |
 | --- | --- |
 | Original contra el recibo de origen | «Coincide». La vista muestra Fuji C-Chain 43113, DocumentRegistry, transacción y bloque. |

@@ -118,14 +118,23 @@ def latest_review(conn):
 
 def case_timeline(conn):
     rows = conn.execute(
-        """SELECT event_type, new_state, occurred_at, actor_ref
-           FROM fojas.workflow_event
-           WHERE organization_id=%s AND expediente_id=%s
-           ORDER BY occurred_at DESC,id DESC LIMIT 30""", (ORG, CASE),
+        """SELECT e.id, e.event_type, e.new_state, e.occurred_at, e.actor_ref, e.causation_id,
+                  e.payload_safe->'simulated' AS simulated, v.version AS document_version,
+                  a.destination
+           FROM fojas.workflow_event e
+           LEFT JOIN fojas.document_version v ON (v.organization_id, v.expediente_id, v.id) =
+                (e.organization_id, e.expediente_id, e.document_version_id)
+           LEFT JOIN fojas.approval_request a ON (a.organization_id, a.expediente_id, a.event_id) =
+                (e.organization_id, e.expediente_id,
+                 CASE WHEN e.event_type='approval.decided' THEN e.causation_id ELSE e.id END)
+           WHERE e.organization_id=%s AND e.expediente_id=%s
+           ORDER BY e.occurred_at DESC,e.id DESC LIMIT 30""", (ORG, CASE),
     ).fetchall()
     roles_by_actor = {actor: role for role, actor in ROLES.items()}
-    return [{"kind": row["event_type"], "state": row["new_state"], "at": row["occurred_at"],
-             "role": roles_by_actor.get(row["actor_ref"], "sistema")} for row in rows]
+    return [{"eventId": row["id"], "causeId": row["causation_id"], "kind": row["event_type"],
+             "state": row["new_state"], "at": row["occurred_at"], "simulated": row["simulated"] is True,
+             "role": roles_by_actor.get(row["actor_ref"], "sistema"), "documentVersion": row["document_version"],
+             "destination": row["destination"]} for row in rows]
 
 
 def manifest_bytes(approval, note):

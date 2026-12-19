@@ -186,6 +186,24 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("link", name="SII", exact=True)).to_be_visible()
         expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
 
+    def test_approval_history_names_rejection_and_keeps_its_document_version(self):
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.case["timeline"] = [
+            {"kind": "approval.decided", "state": "rejected", "at": "2026-12-19T01:19:00Z", "role": "aprobador",
+             "documentVersion": 2, "simulated": True, "destination": "synthetic:cn00-cbr"},
+            {"kind": "approval.decided", "state": "approved", "at": "2026-12-19T01:25:00Z", "role": "aprobador",
+             "documentVersion": 3, "simulated": True, "destination": "synthetic:cn00-cbr"},
+        ]
+        self.page.goto(self.base + "#cn-00/aprobacion")
+        self.open_case()
+        rejected = self.page.locator(".timeline-list li").filter(has_text="Solicitud rechazada")
+        expect(rejected.get_by_text("Versión del documento 2")).to_be_visible()
+        expect(rejected.get_by_text("Aprobador", exact=False)).to_be_visible()
+        expect(rejected.get_by_text("Simulación", exact=True)).to_be_visible()
+        expect(rejected.get_by_text("synthetic:cn00-cbr", exact=True)).to_be_visible()
+        expect(self.page.locator(".timeline-list li").first.get_by_text("Solicitud aprobada", exact=True)).to_be_visible()
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
     def test_approval_timeline_and_fuji_show_the_server_evidence(self):
         digest = "a" * 64
         transaction = "0x" + "b" * 64
