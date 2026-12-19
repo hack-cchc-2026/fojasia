@@ -120,6 +120,13 @@ los mismos bytes que la revisión probada. El pie de la página identificaba el
 frontend `5de45e7be59b02c7a6fa79364c3086ae2fe34e7f`, y el estado de la API y el
 agente confirmó `cf4395cf3044021702f36c6c2214410405a730ab`.
 
+El [PR #211](https://github.com/hack-cchc-2026/fojasia/pull/211) quitó la
+tarjeta «Propiedad de ejemplo» de Agente y conservó «Ver un gemelo digital».
+La revisión `8a1a8f187bb6fbf09aba0c475d6acccfa418035e` pasó 35 pruebas de Chromium,
+que incluyen la vista de Agente en escritorio y móvil.
+[CI de main](https://github.com/hack-cchc-2026/fojasia/actions/runs/50541685021) ·
+[Evidencia de publicación y prueba HTTPS](https://github.com/hack-cchc-2026/fojasia/issues/210).
+
 ## Ensayar el servicio integrado
 
 ```sh
