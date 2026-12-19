@@ -1,4 +1,4 @@
-name: Frontend CI
+name: FojasIA CI
 
 on:
   pull_request:
@@ -23,11 +23,11 @@ jobs:
           node --check platform/public/delivery.js
           node --test platform/tests/delivery.test.cjs
           python3 platform/deploy/auto_publish.py --check platform/public
-          python3 -B -m unittest discover -s platform/tests -p 'test_auto_publish.py' -v
+          python3 -B -m unittest discover -s platform/tests -v
           bash -n platform/deploy/install-auto-publish.sh
           bash -n platform/deploy/publish.sh
           bash -n platform/deploy/activate-cn00-edge.sh
           bash -n platform/deploy/install-cn00.sh
           bash -n platform/runtime/package.sh
           bash -n platform/runtime/provision.sh
-          python3 -m compileall -q platform/runtime
+          python3 -m compileall -q platform/runtime agent platform/deploy

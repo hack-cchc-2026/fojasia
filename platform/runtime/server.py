@@ -34,6 +34,7 @@ ROLES = {
 MODEL = hashlib.sha256(b"CN-00 synthetic lexical feature vector v1").hexdigest()[:40]
 ROOT = Path(__file__).resolve().parents[1]
 GATEWAY = ROOT.parent / "blockchain"
+REVISION_FILE = Path(__file__).with_name("revision")
 FUJI_CONTRACT = "0x80F5ec1E80f227438d490A22c522aC94c1Ed086c"
 QUOTE = "Certificado de prueba para CN-00. Revisar la inscripción y cotejar el rol de la propiedad antes de solicitar el antecedente."
 
@@ -166,7 +167,10 @@ def create_demo_app():
         with reader(str(ORG), str(CASE)) as conn:
             if conn.execute("SELECT pre_rag.session_case()").fetchone() != (str(CASE),):
                 raise ApiError(503, "evidence_unavailable")
-        return {"status": "ok", "database": "postgresql", "agent": "langchain-core", "synthetic": True}
+        result = {"status": "ok", "database": "postgresql", "agent": "langchain-core", "synthetic": True}
+        if REVISION_FILE.is_file():
+            result["revision"] = REVISION_FILE.read_text().strip()
+        return result
 
     @app.get("/v1/cn-00")
     def snapshot(actor: Principal = Depends(principal)):

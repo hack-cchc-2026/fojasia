@@ -58,7 +58,7 @@ done
 old_link=''
 if [[ -L $frontend/current ]]; then
   old_link=$(readlink "$frontend/current")
-  [[ $old_link =~ ^releases/[0-9a-f]{40}(-ci)?$ ]]
+  [[ $old_link =~ ^releases/[0-9a-f]{40}(-ci|-stack)?$ ]]
 else
   [[ ! -e $frontend/current ]]
 fi
