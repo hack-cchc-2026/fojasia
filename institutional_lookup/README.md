@@ -46,12 +46,75 @@ curl -sS --fail-with-body http://127.0.0.1:8080/v1/lookups/sii/assessment \
 El resultado esperado incluye `mode=fixture`, `status=ok` y `amount_clp=12345678`.
 Cambiar el predio a `43` devuelve `not_found` con la misma versión del flujo.
 
-Para el piloto privado, configurar `FOJASIA_LOOKUP_LIVE="sii/assessment cbr-buin/property-index tgr/contribution-debt"`
-con las operaciones habilitadas y enviar `mode=live` con los campos autorizados del expediente.
-El modo real exige el sandbox de Chromium. Para contenedores, construir con
-`docker build -f institutional_lookup/Dockerfile -t fojasia-institutional .` y usar un perfil
-[seccomp con espacios de nombres de usuario](https://playwright.dev/python/docs/docker)
-compatible con el sandbox. Mantener el puerto en la red interna.
+### Instalación privada para pruebas en Lima o Hetzner
+
+La configuración `compose.fixture.yml` ejecuta el servicio con los tres
+portales ficticios en una red interna y sin puertos publicados. La prueba
+se hace desde el contenedor. La configuración no está en el Caddy público
+ni comparte red o secretos con CN-00. Un montaje de solo lectura inyecta
+el token y Chromium se ejecuta con un usuario sin privilegios.
+
+Desde el checkout o paquete de la revisión autorizada, preparar un directorio
+exclusivo para el servicio. El ejemplo de Hetzner usa el usuario administrador
+de la VM y una revisión completa del repositorio.
+
+```sh
+export FOJASIA_LOOKUP_REVISION="$(git rev-parse HEAD)"
+export FOJASIA_LOOKUP_STATE=/var/lib/fojasia/institutional-lookup
+install -d -m 0700 "$FOJASIA_LOOKUP_STATE"
+if [ ! -e "$FOJASIA_LOOKUP_STATE/token" ]; then
+  (umask 077; set -o noclobber; openssl rand -hex 32 > "$FOJASIA_LOOKUP_STATE/token")
+  chown 10001:10001 "$FOJASIA_LOOKUP_STATE/token"
+fi
+
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml up -d --build --wait
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml exec -T lookup \
+  python -m institutional_lookup.smoke
+```
+
+El smoke comprueba respuestas simuladas de SII, CBR y TGR, coincidencia y
+ausencia, intervención manual en el fixture de CBR, rechazo sin token y
+denegación del modo real. Registra el resultado y el commit en la bitácora.
+Si usas un paquete sin Git, asigna a `FOJASIA_LOOKUP_REVISION` el commit
+completo que se usó al prepararlo.
+Para detener el servicio, usar `docker compose -p fojasia-institutional -f
+institutional_lookup/compose.fixture.yml down`, con las mismas variables de
+revisión y estado. El token permanece en el directorio privado.
+
+### Operaciones reales del piloto
+
+La configuración adicional `compose.live.yml` habilita solo SII y TGR,
+con salida HTTPS a sus portales y sin puertos publicados. CBR queda para el
+canal asistido. El modo real requiere el sandbox de Chromium. Preparar el
+[perfil oficial seccomp de Playwright 1.62.0]. El siguiente comando comprueba
+su SHA-256 y permite `chroot` para el sandbox de Chromium en su propio
+espacio de nombres. El kernel comprueba la capacidad del proceso y el
+contenedor conserva `cap_drop: [ALL]` y `no-new-privileges`.
+
+```sh
+export FOJASIA_LOOKUP_SECCOMP="$FOJASIA_LOOKUP_STATE/seccomp_profile.json"
+python3 -m institutional_lookup.prepare_seccomp "$PERFIL_OFICIAL_PLAYWRIGHT" > "$FOJASIA_LOOKUP_SECCOMP"
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
+  -f institutional_lookup/compose.live.yml up -d --build --wait
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
+  -f institutional_lookup/compose.live.yml exec -T lookup python -m institutional_lookup.smoke
+```
+
+Con el perfil real, el smoke repite los casos ficticios usando el sandbox.
+Las comprobaciones de la puerta de acceso real usan una solicitud inválida
+y una operación deshabilitada antes de abrir Chromium. Para una consulta
+real, un operador autorizado entrega los campos en un JSON privado por
+entrada estándar, fuera de Git y de los argumentos de consola:
+
+```sh
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
+  -f institutional_lookup/compose.live.yml exec -T lookup \
+  python -m institutional_lookup.read sii/assessment < "$ARCHIVO_PRIVADO_AUTORIZADO"
+```
+
+Para TGR se usa `tgr/contribution-debt` y su esquema de campos. La salida
+de este comando conserva modo, estado, versión, fecha y procedencia. El
+importe y los campos del caso siguen en el canal privado del piloto.
 
 ## Comprobación institucional del 19 de diciembre de 2026
 
@@ -80,6 +143,7 @@ el backend del piloto corresponden a FIA-054.
 
 [Issue FIA-049]: https://github.com/hack-cchc-2026/fojasia/issues/36
 [PR #57]: https://github.com/hack-cchc-2026/fojasia/pull/57
+[perfil oficial seccomp de Playwright 1.62.0]: https://github.com/microsoft/playwright/blob/v1.62.0/utils/docker/seccomp_profile.json
 
 En la demo de **Mis propiedades**, usar el [adaptador simulado de FIA-052](../property_tracking/README.md)
 y la [escena de FIA-053](../web/property-demo/README.md). Su programación y deduplicación

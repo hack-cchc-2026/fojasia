@@ -1,13 +1,16 @@
 import json
 import os
 from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from .api import create_app
-from .flows import CATALOG, Result, lookup
+from .flows import CATALOG, Result, intercept, lookup
 
 PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
 TOKEN = "test-token"
@@ -76,6 +79,30 @@ class ContractTests(TestCase):
                         "mode": "live", "fields": {**PARCEL, "region": 13},
                     }).status_code, 403)
                     self.assertEqual(run.await_args.args[2], "live")
+                    self.assertTrue(run.await_args.kwargs["sandbox_fixture"])
+
+    def test_token_file_takes_precedence_over_environment_token(self):
+        with TemporaryDirectory() as directory:
+            token_file = Path(directory) / "token"
+            token_file.write_bytes(b"private-fixture-token\n")
+            with patch.dict(os.environ, {"FOJASIA_LOOKUP_TOKEN_FILE": str(token_file)}):
+                with TestClient(create_app()) as client:
+                    for supplied, status in ((TOKEN, 401), ("private-fixture-token", 404)):
+                        response = client.post("/v1/lookups/sii/unknown",
+                                               json={"fields": PARCEL}, headers={"Authorization": f"Bearer {supplied}"})
+                        self.assertEqual(response.status_code, status)
+
+
+class PortalNetworkScopeTests(IsolatedAsyncioTestCase):
+    async def test_live_scope_applies_to_resources_as_well_as_page_navigation(self):
+        flow = CATALOG["sii", "assessment"]
+        for url, allowed in ((flow.url, True), ("https://example.invalid/library.js", False),
+                             ("https://www2.sii.cl:444/resource.js", False)):
+            with self.subTest(url=url):
+                route = SimpleNamespace(request=SimpleNamespace(url=url), abort=AsyncMock(), continue_=AsyncMock())
+                await intercept(route, flow, "live")
+                self.assertEqual(route.continue_.await_count, int(allowed))
+                self.assertEqual(route.abort.await_count, int(not allowed))
 
 
 @skipUnless(os.environ.get("FIA054_BROWSER_TESTS") == "1", "requires Chromium")

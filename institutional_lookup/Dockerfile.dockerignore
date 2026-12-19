@@ -1,0 +1,6 @@
+**
+!institutional_lookup/
+!institutional_lookup/*.py
+!institutional_lookup/requirements.txt
+!institutional_lookup/fixtures/
+!institutional_lookup/fixtures/*.html
