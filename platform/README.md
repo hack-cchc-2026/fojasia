@@ -218,6 +218,20 @@ docker compose -p "$TEST_PROJECT" -f "$TEST_COMPOSE_FILE" run --rm -T --no-deps 
 
 [índice del CBR de Buin]: https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php
 
+#### Validación en Hetzner · 19/12/2026
+
+La revisión `7fcf6e933f5fa192823bc2892f54e93b6dcc2f54` quedó instalada con
+RLS forzada y el CD verificó la publicación HTTPS. En la API instalada se
+comprobó el acceso al expediente, el rechazo de la cuenta sin vínculo para
+SII, la cita del corpus existente y la abstención
+ante una pregunta de deuda TGR. El ensayo previo con PostgreSQL desechable
+verificó con respuestas sintéticas la persistencia del SII, la comprobación
+asistida del CBR y el aislamiento por expediente. [Evidencia en #127](https://github.com/hack-cchc-2026/fojasia/issues/127#issuecomment-7871619079) · [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50518189694).
+
+La confirmación oficial por expediente requiere el vínculo privado autorizado.
+Las comprobaciones pendientes de TGR y CBR quedan registradas en
+[#93](https://github.com/hack-cchc-2026/fojasia/issues/93).
+
 ### Evidencia oficial de TGR para el RAG
 
 Cuando la cuenta y el expediente tienen un predio habilitado, **Agente** y
