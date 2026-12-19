@@ -1,5 +1,6 @@
 """Workspace round trip with disposable PostgreSQL and the fixture reader."""
 
+from dataclasses import replace
 import json
 from os import environ
 from pathlib import Path
@@ -9,7 +10,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from . import server
+from . import public_rag, server
 
 
 @skipUnless(environ.get("FOJASIA_AGENT_WORKSPACE_TEST") == "isolated", "Requires disposable CN-00 and fixture reader")
@@ -44,7 +45,15 @@ class WorkspacePostgresTest(TestCase):
 
     def test_public_rag_retrieves_guides_and_abstains_outside_its_scope(self):
         route = "/v1/cn-00/orientacion-publica"
-        with TestClient(server.create_demo_app()) as client:
+        template = public_rag.CATALOG[0]
+        trap = replace(template, guide=replace(template.guide, citationId="draft",
+                                                terms="chocolate torta dominio"))
+        drafts = (replace(trap, review="candidate"),
+                  replace(trap, version=2, scope="case"),
+                  replace(trap, version=3, current=False))
+        with patch.object(public_rag, "CATALOG", (*public_rag.CATALOG, *drafts)), TestClient(
+            server.create_demo_app()
+        ) as client:
             def ask(text, **context):
                 response = client.post(route, json={"question": text, **context})
                 self.assertEqual(response.status_code, 200, response.text)
@@ -62,12 +71,15 @@ class WorkspacePostgresTest(TestCase):
                                  ["dominio-vigente", "gravamenes-prohibiciones", "contribuciones-tgr", "alcance-avaluo"])
                 self.assertTrue(all(item["officialUrl"].startswith("https://") and item["action"]
                                     for item in result["citations"]))
+                self.assertTrue(all(item["sourceVersion"] == 1 and item["passage"] == "resumen"
+                                    for item in result["citations"]))
 
             focused = ask("¿Cómo se verifican las hipotecas y prohibiciones?")
             self.assertEqual([item["citationId"] for item in focused["citations"]], ["gravamenes-prohibiciones"])
             missing = ask("¿Cómo se prepara una torta de chocolate?")
             self.assertEqual((missing["status"], missing["citations"]), ("abstained", []))
-            self.assertEqual(client.post(route, json={"question": "dominio", "caseId": str(server.CASE)}).status_code, 422)
+            for forbidden in ({"caseId": str(server.CASE)}, {"domain": "CN-02"}, {"review": "candidate"}):
+                self.assertEqual(client.post(route, json={"question": "dominio", **forbidden}).status_code, 422)
             self.assertEqual(client.get("/v1/cn-00/conversacion").status_code, 401)
 
     def test_public_assessment_stream_preserves_cache_and_uses_only_the_requested_parcel(self):

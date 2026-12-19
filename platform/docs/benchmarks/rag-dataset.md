@@ -82,5 +82,52 @@ La publicación usa el smoke de CD y la restauración del release anterior
 si falla la promoción. Para retirar la búsqueda dirigida tras publicar,
 revertir el cambio del recuperador en un PR y dejar que el CD publique
 el nuevo `main`. La reversión solo cambia código de lectura.
-La ampliación de fuentes y la evaluación multidominio se mantienen como
-seguimiento del issue.
+
+## Catálogo común y prueba multidominio
+
+La ruta pública de orientación de CN-00 recupera del mismo catálogo general
+que admite CN-00–CN-04. El contexto lo fija el servidor. Antes de construir
+el índice de consulta se verifica ámbito general, aprobación, versión vigente,
+dominio, propósito, jurisdicción y, cuando aplica, tipo de inmueble, institución
+y condiciones. Una excepción conocida, o la falta del dato necesario para
+descartarla, impide citar esa ficha. Cada cita conserva URL, versión de ficha
+y sección. La versión identifica el pasaje curado.
+
+El catálogo conserva el historial por identificador, sección y versión.
+El replay de una ficha idéntica conserva una sola copia. Una ficha distinta
+con la misma clave se rechaza. Los fixtures modelan la referencia y el hash
+del original, las reglas de aplicabilidad y su revisión. La revisión y
+eventual adopción del checklist y del banco jurídico siguen en
+[#173](https://github.com/hack-cchc-2026/fojasia/issues/173).
+La evidencia privada sigue en el recuperador del expediente con sus permisos
+y RLS. El diálogo se almacena fuera del catálogo.
+
+Ejecutar en Lima con PostgreSQL desechable:
+
+```sh
+bash platform/docs/benchmarks/rag_dataset_lima.sh HEAD catalog
+```
+
+La comparación usa 12 fichas sintéticas, 13 preguntas etiquetadas y el
+mismo ranking en las dos variantes. FTS en español determina las coincidencias
+y el vector léxico normalizado de 384 dimensiones desempata por coseno exacto.
+La variante base representa la ampliación hipotética del catálogo sin filtro.
+El piloto anterior solo consultaba cuatro guías públicas. Se alternaron
+12 mediciones por consulta con el índice de cada ámbito precalculado.
+
+| Variante | Recall@3 | MRR@3 | Abstenciones correctas | Resultados inelegibles | p50 | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Catálogo ampliado sin filtro | 3/6 | 0,306 | 1/7 | 33 | 0,821 ms | 1,242 ms |
+| Filtro previo a la consulta | 6/6 | 1,000 | 7/7 | 0 | 0,519 ms | 0,862 ms |
+
+PostgreSQL 17.12 y pgvector 0.8.7. Se midió la ida y vuelta SQL con los
+embeddings e índices de consulta precalculados. La CPU del cliente durante
+las 156 mediciones por lado fue 42,174 y 37,566 ms, respectivamente. El
+plan de la regla vigente retornó una fila bajo `Limit` con cero visitas a
+buffers compartidos. Las latencias corresponden al ensayo aislado sin HTTP.
+El contenedor desechable usa los límites de 1 CPU y 640 MiB de Compose.
+
+Se conservan las cuatro guías públicas y el modelo actual. El tamaño del
+catálogo permite seguir con búsqueda exacta. Para volver a la consulta
+anterior, revertir el PR de catálogo y publicar con el CD. El despliegue
+y la reversión del catálogo sólo cambian código de lectura.

@@ -1,23 +1,18 @@
 """Retrieve public property guidance without consulting the expediente corpus."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
+from datetime import datetime
+from functools import lru_cache
 import json
 import re
 from unicodedata import normalize
+from zoneinfo import ZoneInfo
 
 from fojasia_rag.core import vector
 from fojasia_rag.langchain_adapter import run_chain
 from fojasia_rag.store import lexical_query
 
-
-@dataclass(frozen=True)
-class Guide:
-    citationId: str
-    source: str
-    officialUrl: str
-    quote: str
-    action: str
-    terms: str
+from .rag_catalog import Context, Guide, Passage, eligible, replay
 
 
 GUIDES = (
@@ -54,7 +49,18 @@ GUIDES = (
         "avalúo fiscal valor precio comercial tasación mercado impuesto valor fiscal",
     ),
 )
+CATALOG = replay((), (
+    Passage(guide, "resumen", 1, institution, document_type, ("CN-00", "CN-01"),
+            ("orientacion",), "CL", original_url=guide.officialUrl, review="approved", current=True)
+    for guide, (institution, document_type) in zip(GUIDES, (
+        ("CBR", "dominio-vigente"),
+        ("CBR", "hipotecas-gravamenes-prohibiciones"),
+        ("TGR", "deuda-contribuciones"),
+        ("SII", "avaluo-fiscal"),
+    ), strict=True)
+))
 PURCHASE = re.compile(r"\b(?:compr(?:ar|a|aventa)|vender|reserv(?:a|ar)|ofert(?:a|ar)|estudio de titulos)\b")
+CHILE = ZoneInfo("America/Santiago")
 
 # Rank only the allowlisted guides supplied as query parameters. No private
 # tables, external requests or schema changes are required.
@@ -62,41 +68,56 @@ SQL = """
 WITH question AS (
   SELECT websearch_to_tsquery('spanish', %s) AS words, %s::vector AS embedding
 ), eligible AS (
-  SELECT guide.id, guide.rank, guide.embedding::vector AS embedding,
+  SELECT guide.rank, guide.embedding::vector AS embedding,
          to_tsvector('spanish', guide.terms) AS words
   FROM jsonb_to_recordset(%s::jsonb)
-       AS guide(id text, rank int, terms text, embedding text)
+       AS guide(rank int, terms text, embedding text)
 )
-SELECT id FROM eligible CROSS JOIN question
+SELECT rank FROM eligible CROSS JOIN question
 WHERE eligible.words @@ question.words
 ORDER BY ts_rank_cd(eligible.words, question.words) DESC,
          eligible.embedding <=> question.embedding, rank
-LIMIT 4
+LIMIT %s
 """
 
 
-def build_public_rag(connect, embed):
-    by_id = {guide.citationId: guide for guide in GUIDES}
-    indexed = json.dumps([
-        {"id": guide.citationId, "rank": rank, "terms": guide.terms,
-         "embedding": json.dumps(vector(embed(guide.terms)))}
-        for rank, guide in enumerate(GUIDES)
+def index_passages(passages, embed):
+    return json.dumps([
+        {"rank": rank, "terms": passage.guide.terms,
+         "embedding": json.dumps(vector(embed(passage.guide.terms)))}
+        for rank, passage in enumerate(passages)
     ])
+
+
+def search_parameters(question, embed, indexed, limit=4):
+    return lexical_query(question), json.dumps(vector(embed(question))), indexed, limit
+
+
+def build_public_rag(connect, embed):
+    @lru_cache(maxsize=1)
+    def index_for_day(day):
+        # Scope comes from this server route. Request fields cannot select a
+        # different catalog, supply eligible facts, or surface source candidates.
+        passages = tuple(eligible(CATALOG, Context("CN-00", "orientacion", "CL", day)))
+        return passages, index_passages(passages, embed)
 
     def ask(question, parcel=None):
         normalized = normalize("NFKD", question.casefold()).encode("ascii", "ignore").decode()
         purchase = bool(PURCHASE.search(normalized))
         expanded = question + " dominio vigente gravámenes contribuciones avalúo fiscal" if purchase else question
-        lexical = lexical_query(expanded)
 
         def retrieve(_question):
+            passages, indexed = index_for_day(datetime.now(CHILE).date())
             with connect() as connection, connection.transaction():
                 connection.execute("SET TRANSACTION READ ONLY")
-                rows = connection.execute(SQL, (lexical, json.dumps(vector(embed(expanded))), indexed)).fetchall()
-            selected = {row[0] for row in rows}
-            ordered = [guide.citationId for guide in GUIDES if guide.citationId in selected] if purchase else [row[0] for row in rows]
+                rows = connection.execute(SQL, search_parameters(expanded, embed, indexed)).fetchall()
+            ranks = [row[0] for row in rows]
+            if purchase:
+                ranks.sort()
             return {"externalExecutionAllowed": False,
-                    "citations": [asdict(by_id[identifier]) for identifier in ordered]}
+                    "citations": [asdict(passages[rank].guide) | {
+                        "sourceVersion": passages[rank].version, "passage": passages[rank].section,
+                    } for rank in ranks]}
 
         result = run_chain(question, retrieve)
         if not result["citations"]:
