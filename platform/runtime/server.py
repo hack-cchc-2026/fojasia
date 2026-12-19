@@ -30,7 +30,7 @@ from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_
                              fixture_lookup, live_assessment, public_parcel)
 from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
-from .institutional_read import load_binding, read_institutional
+from .institutional_read import load_binding, read_institutional, read_public_deployment
 from .reception import reception_state
 from .workflow_plan import check_execution_tool
 from .workspace_access import TOKEN_PATTERN, WorkspaceAccess, WorkspaceIdentity
@@ -284,6 +284,11 @@ def create_demo_app():
                 {"label": "Formulario SERVIU", "status": "Pendiente de datos", "owner": "Gestor documental"},
             ],
         }
+
+    @app.get("/v1/cn-00/fuji-publico")
+    def public_fuji(response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        return read_public_deployment()
 
     @app.post("/v1/cn-00/inscripcion")
     def receive_inscription(actor: Principal = Depends(principal)):
