@@ -13,6 +13,7 @@ import {
   keccak256, sha256, toUtf8Bytes,
 } from 'ethers';
 import { compileFlow } from './build-flow.mjs';
+import { observeHandoff } from './observe-handoff.mjs';
 import { artifact, referenceId, writeJson } from '../src/common.mjs';
 import { check, verify, writeOperation } from '../src/gateway.mjs';
 import { Store } from '../src/store.mjs';
@@ -241,6 +242,12 @@ async function main() {
     }
 
     const casesRun = [];
+    const observationDescriptor = {
+      environment: 'anvil', chainId, rpcUrl: anvil.rpcUrl,
+      contracts: Object.fromEntries(['CaseRegistry', 'HandoffRegistry', 'ApprovalRegistry'].map(name => [
+        name, { address: addresses[name], abi: compiled[name].abi },
+      ])),
+    };
 
     const rejected = {
       ids: { organizationId: crypto.randomUUID(), expedienteId: crypto.randomUUID(), correlationId: crypto.randomUUID() },
@@ -252,7 +259,10 @@ async function main() {
     await reverts(manifests.connect(signers.reviewer), 'finalize', 'InvalidManifest',
       rejected.caseId, 1, rejected.handoffId, opaque('manifest:reject'));
     assert((await cases.getCase(rejected.caseId)).closedVersion === 0n, 'REJECTED_CASE_CLOSED');
-    casesRun.push({ name: 'rejection', caseId: rejected.caseId, handoffId: rejected.handoffId, closedVersion: 0, approved: false });
+    const rejection = await observeHandoff(observationDescriptor, { ...rejected, version: 1 });
+    assert(rejection.status === 'rejected', 'REJECTED_DECISION_NOT_OBSERVED');
+    casesRun.push({ name: 'rejection', caseId: rejected.caseId, handoffId: rejected.handoffId,
+      closedVersion: 0, approved: false, observation: rejection });
 
     async function closeApproved(label) {
       const run = {
@@ -278,9 +288,12 @@ async function main() {
       assert((await verify(catalog, documentEvidence, sha256(documentBytes).slice(2), {})).status === 'match', 'DOCUMENT_MATCH_FAILED');
       assert((await verify(catalog, documentEvidence, sha256(alteredBytes).slice(2), {})).status === 'mismatch', 'DOCUMENT_MISMATCH_FAILED');
       assert((await verify(catalog, manifestEvidence, sha256(preimage).slice(2), {})).status === 'match', 'MANIFEST_MATCH_FAILED');
+      const observation = await observeHandoff(observationDescriptor, { ...run, version: 1 });
+      assert(observation.status === 'approved' && observation.closedVersion === '1', 'APPROVED_CLOSURE_NOT_OBSERVED');
       casesRun.push({
         name: label, caseId: run.caseId, handoffId: run.handoffId, closedVersion: 1, approved: true,
         documentTxHash: documentEvidence.txHash, manifestTxHash: manifestEvidence.txHash, closeTxHash: closeReceipt.hash,
+        observation,
       });
     }
 
