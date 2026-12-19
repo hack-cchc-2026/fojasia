@@ -11,6 +11,7 @@ import {
   Contract, ContractFactory, JsonRpcProvider, Wallet, encryptKeystoreJson, hexlify, sha256, toUtf8Bytes,
 } from 'ethers';
 import { compileFlow } from '../scripts/build-flow.mjs';
+import { observeHandoff } from '../scripts/observe-handoff.mjs';
 import { artifact, jsonFile, referenceId } from '../src/common.mjs';
 import { verify, writeOperation } from '../src/gateway.mjs';
 import { Store } from '../src/store.mjs';
@@ -197,16 +198,33 @@ test('stage 1: scoped roles, immutable delivery and idempotent acknowledgement',
 
 test('stage 2: requester and receiver cannot approve, and rejected or expired decisions cannot close', async () => {
   const contracts = await setup();
-  const { approvals, cases, manifests, organizations } = contracts;
+  const { approvals, cases, handoffs, manifests, organizations, participants } = contracts;
+  const descriptor = {
+    environment: 'anvil', chainId: 43113, rpcUrl: catalog.profiles['local-anvil'].rpcUrl,
+    contracts: {
+      CaseRegistry: { address: await cases.getAddress(), abi: compiled.CaseRegistry.abi },
+      HandoffRegistry: { address: await handoffs.getAddress(), abi: compiled.HandoffRegistry.abi },
+      ApprovalRegistry: { address: await approvals.getAddress(), abi: compiled.ApprovalRegistry.abi },
+    },
+  };
   const run = newCase();
+  await assert.rejects(observeHandoff({ ...descriptor, environment: 'fuji-c-chain' }, run), { code: 'ANVIL_DESCRIPTOR_REQUIRED' });
+  await assert.rejects(observeHandoff({ ...descriptor, rpcUrl: 'https://example.com' }, run), { code: 'ANVIL_LOOPBACK_REQUIRED' });
+  await assert.rejects(observeHandoff(descriptor, run), { code: 'HANDOFF_SCOPE_MISMATCH' });
   await reverts(cases.connect(signers.source), 'open', 'Unauthorized',
     run.caseId, organizations.requester, organizations.source, organizations.recipient);
   await openAndDeliver(contracts, run);
+  assert.equal((await observeHandoff(descriptor, run)).status, 'pending');
+  await assert.rejects(observeHandoff(descriptor, { ...run, version: 2 }), { code: 'HANDOFF_SCOPE_MISMATCH' });
   const expiresAt = await deadline();
   for (const actor of [signers.requester, signers.receiver]) {
     await reverts(approvals.connect(actor), 'decide', 'Unauthorized', run.handoffId, true, expiresAt);
   }
   await mined(approvals.connect(signers.reviewer).decide(run.handoffId, false, expiresAt));
+  const rejection = await observeHandoff(descriptor, run);
+  assert.equal(rejection.status, 'rejected');
+  assert.equal(rejection.source, organizations.source);
+  assert.equal(rejection.recipient, organizations.recipient);
   await reverts(approvals.connect(signers.reviewer), 'decide', 'InvalidDecision', run.handoffId, true, expiresAt);
   await reverts(manifests.connect(signers.reviewer), 'finalize', 'InvalidManifest',
     run.caseId, 1, run.handoffId, opaque());
@@ -214,11 +232,21 @@ test('stage 2: requester and receiver cannot approve, and rejected or expired de
 
   const expiredRun = newCase();
   await openAndDeliver(contracts, expiredRun);
+  await assert.rejects(observeHandoff(descriptor, { ...run, caseId: expiredRun.caseId }), { code: 'HANDOFF_SCOPE_MISMATCH' });
+  const foreignCaseRegistry = await deploy('CaseRegistry', participants);
+  const wrongRegistry = { ...descriptor.contracts.CaseRegistry, address: await foreignCaseRegistry.getAddress() };
+  const mismatched = { ...descriptor, contracts: { ...descriptor.contracts, CaseRegistry: wrongRegistry } };
+  await assert.rejects(observeHandoff(mismatched, run), { code: 'REGISTRY_MISMATCH' });
   await reverts(approvals.connect(signers.reviewer), 'decide', 'InvalidDecision', expiredRun.handoffId, true, 1);
   await mined(approvals.connect(signers.reviewer).decide(expiredRun.handoffId, true, expiresAt));
+  assert.equal((await observeHandoff(descriptor, expiredRun)).status, 'approved');
+  await mined(participants.setRole(organizations.recipient, signers.reviewer.address, Role.reviewer, false));
+  assert.equal((await observeHandoff(descriptor, expiredRun)).status, 'inactive');
+  await mined(participants.setRole(organizations.recipient, signers.reviewer.address, Role.reviewer, true));
   await provider.send('evm_setNextBlockTimestamp', [Number(expiresAt)]);
   await provider.send('evm_mine', []);
   assert.equal(await approvals.isApproved(expiredRun.handoffId), false);
+  assert.equal((await observeHandoff(descriptor, expiredRun)).status, 'expired');
 });
 
 test('stage 3: two five-wallet runs close only with an approved, matching pair of document and manifest anchors', async () => {
