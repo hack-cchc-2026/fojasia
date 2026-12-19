@@ -521,6 +521,13 @@ ofrece **Volver a buscar certificado SII** y **Obtener el PDF en el SII**.
 La consulta pública muestra el avalúo del listado y abre el portal oficial
 para obtener el PDF. [Guía del SII](https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf#page=3).
 
+El [PR #224](https://github.com/hack-cchc-2026/fojasia/pull/224) incorporó
+la descarga autorizada en `bd9d74bd75e68e7f7d0c9eba5f6b58869e35a0e6`.
+El [PR #229](https://github.com/hack-cchc-2026/fojasia/pull/229) publicó
+ambos cambios en `0b8347db170817ed0bae6f38188edf99fd44bcd4`. El lector privado
+de Hetzner confirmó con datos sintéticos la entrega de PDF de SII y TGR y
+las vistas de 920 × 444 píxeles en los tres portales. [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50550926292).
+
 ### Evidencia oficial de TGR para el RAG
 
 Cuando la cuenta y el expediente tienen un predio habilitado, **Agente** y
