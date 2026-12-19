@@ -7,7 +7,7 @@ bundle=${2:?Indica un directorio vacío}
 platform_repo=${PLATFORM_CHECKOUT:-"$repo/../cchdc-platform"}
 rag_repo=${RAG_CHECKOUT:-"$repo/../.worktrees/agent-fia028-rag"}
 [[ $revision =~ ^[a-f0-9]{40}$ && -d $bundle && ! -L $bundle && -z $(ls -A "$bundle") ]]
-git -C "$repo" archive "$revision" platform agent/expediente_rag.py blockchain | tar -x -C "$bundle"
+git -C "$repo" archive "$revision" platform agent/expediente_rag.py blockchain property_tracking | tar -x -C "$bundle"
 mkdir -p "$bundle/components/platform" "$bundle/components/rag"
 git -C "$platform_repo" archive ceb425b4c5b7ff697b9f475ba752d8e00ec5da6f \
   fojasia_api database/migrations requirements-api.txt | tar -x -C "$bundle/components/platform"

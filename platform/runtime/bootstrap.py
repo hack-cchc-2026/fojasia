@@ -3,14 +3,17 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+from uuid import uuid5
 
 from psycopg import sql
 
 from .server import CASE, MODEL, ORG, QUOTE, ROLES, db, lexical_features, load_secret
 from fojasia_api.policy import Role
+from property_tracking.source import DEMO_PARCEL
 
 MIGRATIONS = Path("/opt/components/platform/database/migrations")
 RAG_SCHEMA = Path("/opt/components/rag/sql/pre_rag.sql")
+TRACKING_SCHEMA = Path(__file__).resolve().parents[2] / "property_tracking/schema.sql"
 
 
 def initialize():
@@ -20,6 +23,7 @@ def initialize():
             ("fojas.expediente_access", MIGRATIONS / "002_pre_api.up.sql"),
             ("fojas.approval_request", MIGRATIONS / "003_pre_approvals.up.sql"),
             ("pre_rag.principals", RAG_SCHEMA),
+            ("fojas.property_tracking", TRACKING_SCHEMA),
         ):
             if conn.execute("SELECT to_regclass(%s)", (relation,)).fetchone()[0] is None:
                 conn.execute(migration.read_text())
@@ -47,6 +51,10 @@ def initialize():
             GRANT UPDATE (workflow_version) ON fojas.expediente TO cn00_api;
             GRANT UPDATE (status) ON fojas.document TO cn00_api;
             GRANT UPDATE (observation, reviewed_at, manifest_sha256) ON fojas.cn00_review TO cn00_api;
+            GRANT SELECT ON fojas.property_tracking TO cn00_api;
+            GRANT UPDATE (active,next_review_at,latest,last_review_at,last_review_status)
+                ON fojas.property_tracking TO cn00_api;
+            GRANT SELECT,INSERT ON fojas.property_valuation_alert TO cn00_api;
             GRANT USAGE ON SCHEMA pre_rag TO cn00_reader;
             GRANT EXECUTE ON FUNCTION pre_rag.session_tenant(), pre_rag.session_case() TO cn00_reader;
             GRANT SELECT ON pre_rag.sources,pre_rag.chunks TO cn00_reader
@@ -58,6 +66,11 @@ def initialize():
                 """INSERT INTO fojas.expediente_access (organization_id,expediente_id,actor_ref,can_upload,can_approve)
                    VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
                 (ORG, CASE, actor, role == Role.GESTOR, role == Role.APROBADOR),
+            )
+            conn.execute(
+                """INSERT INTO fojas.property_tracking (id,organization_id,actor_id,commune,block,lot,authorized)
+                   VALUES (%s,%s,%s,%s,%s,%s,true) ON CONFLICT (organization_id,actor_id,commune,block,lot) DO NOTHING""",
+                (uuid5(CASE, str(actor)), ORG, actor, DEMO_PARCEL.commune, DEMO_PARCEL.block, DEMO_PARCEL.lot),
             )
         conn.execute("INSERT INTO pre_rag.principals VALUES ('cn00_reader',%s,%s) ON CONFLICT DO NOTHING",
                      (str(ORG), str(CASE)))

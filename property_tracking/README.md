@@ -37,3 +37,9 @@ referencia inicial y el aviso único, y prueba fallos, repetición, valores
 iguales, denegación y concurrencia. La base efímera sale al finalizar.
 
 [Issue FIA-052]: https://github.com/hack-cchc-2026/fojasia/issues/39
+
+La API integrada de CN-00 sirve estos recursos bajo
+`/v1/cn-00/mis-propiedades`. Cada cuenta tiene su propio predio sintético y
+el proceso API ejecuta el planificador aunque el navegador esté cerrado.
+La instalación administrativa aplica la migración al PostgreSQL existente
+y registra el contrato de despliegue para las siguientes revisiones.
