@@ -1,0 +1,22 @@
+[Unit]
+Description=Publicar el frontend de FojasIA validado por GitHub Actions
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/fojasia-frontend/auto_publish.py
+TimeoutStartSec=180
+UMask=0022
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/fojasia/frontend /run/lock
+InaccessiblePaths=-/run/docker.sock -/var/lib/docker -/etc/fojasia -/var/lib/fojasia/edge-data -/var/lib/fojasia/edge-config
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
