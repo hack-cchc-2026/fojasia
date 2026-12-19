@@ -15,6 +15,7 @@ flock -n 9
 docker network inspect "$FOJASIA_EDGE_NETWORK" >/dev/null
 bash "$bundle/platform/runtime/provision.sh" "$FOJASIA_STATE"
 printf '%s\n' "$revision" > "$bundle/platform/runtime/revision"
+chmod 0644 "$bundle/platform/runtime/revision"
 "${compose[@]}" build api
 "${compose[@]}" up -d --wait db
 "${compose[@]}" run --rm -T --no-deps \
