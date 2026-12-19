@@ -113,20 +113,26 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_label("Región", exact=True).select_option(region)
         self.page.get_by_label("Comuna", exact=True).select_option(label=commune)
 
-    def test_public_qr_stays_in_the_common_header(self):
+    def test_public_qr_and_whatsapp_stay_in_the_common_header(self):
         public_url = "https://fojasia.layontronic.com/"
         self.page.set_viewport_size({"width": 1440, "height": 900})
         header = self.page.get_by_role("banner")
         qr = header.get_by_role("link", name="Escanea para acceder a FojasIA")
+        whatsapp = header.get_by_role("link", name="Contactar por WhatsApp")
         canvas = qr.locator("canvas")
         for route in ("inicio", "agente", "mis-propiedades", "cero-reparo", "llaves", "cn-00/expediente"):
             self.page.goto(self.base + "#" + route)
             expect(qr).to_be_visible()
             expect(qr).to_have_attribute("href", public_url)
+            expect(whatsapp).to_have_attribute("href", "https://wa.me/56982529159")
+            expect(whatsapp).to_have_attribute("target", "_blank")
+            expect(whatsapp.locator("svg")).to_be_visible()
             expect(canvas).to_have_attribute("width", "111")
             box = qr.bounding_box()
             menu = header.get_by_role("navigation", name="Principal").bounding_box()
-            self.assertLess(menu["x"] + menu["width"], box["x"])
+            contact = whatsapp.bounding_box()
+            self.assertLess(menu["x"] + menu["width"], contact["x"])
+            self.assertLess(contact["x"] + contact["width"], box["x"])
 
         self.open_case()
         expect(qr).to_have_attribute("href", public_url)
@@ -134,8 +140,13 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
         box = qr.bounding_box()
         brand = header.get_by_role("link", name="Inicio de FojasIA").bounding_box()
-        self.assertLess(brand["x"] + brand["width"], box["x"])
+        contact = whatsapp.bounding_box()
+        self.assertLess(brand["x"] + brand["width"], contact["x"])
+        self.assertLess(contact["x"] + contact["width"], box["x"])
+        self.assertGreaterEqual(contact["width"], 44)
         expect(canvas).to_be_visible()
+        whatsapp.focus()
+        expect(whatsapp).to_be_focused()
         qr.focus()
         expect(qr).to_be_focused()
         self.page.route(public_url, lambda route: route.fulfill(body="Demo pública"))

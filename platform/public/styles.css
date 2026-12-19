@@ -70,7 +70,11 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .app-header .brand-link{grid-area:brand}
 .app-header .product-menu{grid-area:menu}
 .workspace-actions{grid-area:workspace;justify-content:flex-end;max-width:clamp(10rem,28vw,23rem);font-size:.875rem}
-.demo-qr{grid-area:qr;display:grid;justify-items:center;justify-self:end;align-self:start;width:7rem;color:var(--navy);font-size:.72rem;line-height:1.2;text-align:center;text-underline-offset:.15em}
+.header-contact{grid-area:qr;display:flex;align-items:center;justify-self:end;align-self:start;gap:.5rem}
+.whatsapp-link{display:grid;place-items:center;width:44px;height:44px;border-radius:var(--r-full);background:var(--success);color:#fff}
+.whatsapp-link:hover{filter:brightness(.9)}
+.whatsapp-link svg{width:23px;height:23px}
+.demo-qr{display:grid;justify-items:center;width:7rem;color:var(--navy);font-size:.72rem;line-height:1.2;text-align:center;text-underline-offset:.15em}
 .demo-qr canvas:not([hidden]){display:block;width:111px;height:111px;image-rendering:pixelated}
 .app-controls{align-items:end;padding-block:.5rem;border-top:1px solid var(--border)}
 .app-header .btn,.app-main a.btn,.app-controls .btn{text-decoration:none}
@@ -156,7 +160,7 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
   .twin-documents .product-nodes{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 }
 @media(max-width:760px){
-  .app-header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand qr" "workspace qr" "menu menu"}
+  .app-header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand qr" "workspace qr" "menu menu";column-gap:.75rem}
   .workspace-actions{justify-content:flex-start;max-width:none}
   .demo-qr{width:5.6rem}
   .demo-qr canvas:not([hidden]){width:74px;height:74px}
