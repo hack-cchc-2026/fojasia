@@ -66,8 +66,12 @@ ol.stepper{display:flex;gap:.5rem;margin:0 auto;padding:0;list-style:none;scroll
 
 /* main */
 main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-inset-bottom))}
-.app-header{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1.25rem;padding-block:.65rem}
-.workspace-actions{margin-left:auto;font-size:.875rem}
+.app-header{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,auto) auto;grid-template-areas:"brand menu workspace qr";align-items:center;gap:.5rem 1.25rem;padding-block:.5rem}
+.app-header .brand-link{grid-area:brand}
+.app-header .product-menu{grid-area:menu}
+.workspace-actions{grid-area:workspace;justify-content:flex-end;max-width:clamp(10rem,28vw,23rem);font-size:.875rem}
+.demo-qr{grid-area:qr;display:grid;justify-items:center;justify-self:end;align-self:start;width:7rem;color:var(--navy);font-size:.72rem;line-height:1.2;text-align:center;text-underline-offset:.15em}
+.demo-qr canvas:not([hidden]){display:block;width:111px;height:111px;image-rendering:pixelated}
 .app-controls{align-items:end;padding-block:.5rem;border-top:1px solid var(--border)}
 .app-header .btn,.app-main a.btn,.app-controls .btn{text-decoration:none}
 .app-controls [aria-current="page"]{background:var(--brand-light);border-color:var(--brand);color:var(--brand-hover)}
@@ -157,6 +161,10 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
   .twin-documents .product-nodes{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 }
 @media(max-width:760px){
+  .app-header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand qr" "workspace qr" "menu menu"}
+  .workspace-actions{justify-content:flex-start;max-width:none}
+  .demo-qr{width:5.6rem}
+  .demo-qr canvas:not([hidden]){width:74px;height:74px}
   .landing-hero{grid-template-columns:minmax(0,1fr)}
   .product-grid{grid-template-columns:minmax(0,1fr)}
   .entry-shortcuts{grid-template-columns:minmax(0,1fr);gap:.6rem}
@@ -183,9 +191,8 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .app-main .field textarea:focus{outline:2px solid var(--focus);outline-offset:2px}
 @media (max-width:640px){
   #app > header{position:static}
-  .product-menu{order:1;flex:1 0 100%;gap:.2rem}
+  .product-menu{gap:.2rem}
   .product-menu a{padding-inline:.5rem;font-size:.85rem}
-  .workspace-actions{justify-content:flex-end}
   .app-controls{width:100%}
   .scenario-control{flex:1 1 100%}
   .scenario-control select{width:100%}

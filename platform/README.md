@@ -30,6 +30,14 @@ documentos y **Llaves** enlaza la vista móvil de solo consulta. Estas vistas
 pueden recorrerse sin iniciar sesión. La ficha pública usa el ejemplo de Buin,
 rol `123-45`. La emisión de llaves privadas está pendiente.
 
+El [QR de la demo](https://github.com/hack-cchc-2026/fojasia/issues/176) está
+arriba a la derecha en el encabezado común, junto al acceso al área de
+trabajo. El patrón estático generado con Core Image codifica
+`https://fojasia.layontronic.com/` y lleva un margen blanco de cuatro módulos.
+El texto del QR enlaza al mismo destino. Para comprobar una captura de
+escritorio o móvil con el lector de macOS, ejecutar
+`swift platform/tests/decode_public_qr.swift captura.png`.
+
 **Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
 etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
