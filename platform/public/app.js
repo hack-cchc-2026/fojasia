@@ -264,12 +264,11 @@
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
-      <aside class="product-stack" aria-label="Ficha de ejemplo">
+      <aside class="product-stack" aria-label="Gemelo digital">
         <section class="card product-feature"><h3>Cada documento, un nodo verificable</h3>
           <p>Revisa de dónde viene un documento y qué acredita.</p>
           <a class="btn secondary" href="#cero-reparo">Ver un gemelo digital</a>
         </section>
-        ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole}</span></a>`)}
       </aside>
     </div>`;
   }
