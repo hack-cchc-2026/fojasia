@@ -7,7 +7,7 @@ PR #126 ni escrituras Fuji.
 | --- | --- |
 | Commit estable de main | `d3297250f9e96a5dbdc49b5562aed7e2e8c4697e` |
 | PR #123 | fusionado sobre `072eef66a51f746608e5aeecb5722b7d7b89dd63` |
-| PR #126 candidato | `hack/issue-80-platform-institutional-r2`, pendiente de CI con base `main` |
+| PR #126 candidato | rama `hack/issue-80-platform-institutional-r2`, base `main` |
 | `activeProfile` | `fuji-c-chain` |
 | ParticipantRegistry | `0x4EA3664EeE022d279b20F8EF100e192E6f881471` |
 | HandoffRegistry | `0x2d75dD7614c210b9F57086A36B682215d8fe8CF3` |
