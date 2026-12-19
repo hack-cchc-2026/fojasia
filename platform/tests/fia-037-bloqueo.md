@@ -11,5 +11,6 @@ El ensayo usa una sola operación de lectura autenticada. El backend no
 modifica documentos, aprobaciones ni historial. El smoke compara el expediente
 antes y después, y comprueba que no se autoriza ejecución externa.
 Chromium verifica el motivo, el próximo paso y que la vista solo hace un GET.
+La prueba comprueba que el mensaje completo cabe en una pantalla de 320 px.
 
 [Issue FIA-037]: https://github.com/hack-cchc-2026/fojasia/issues/29
