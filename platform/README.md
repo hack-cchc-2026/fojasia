@@ -71,6 +71,10 @@ La API respondió en `0b9fa4af45b636b6628b40125b08aa3e498c62f3`.
 Pasaron 34 pruebas de navegación, incluida la activación del enlace por
 teclado en el [CI del PR](https://github.com/hack-cchc-2026/fojasia/actions/runs/50537970408).
 
+El [PR #240](https://github.com/hack-cchc-2026/fojasia/pull/240) actualizó el
+contacto de WhatsApp en `477f65ae875608999f9aa74cd59834f8c510c05b`.
+La verificación del enlace publicado se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
+
 **Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
 etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
