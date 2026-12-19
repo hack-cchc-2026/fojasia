@@ -38,6 +38,17 @@ El texto del QR enlaza al mismo destino. Para comprobar una captura de
 escritorio o móvil con el lector de macOS, ejecutar
 `swift platform/tests/decode_public_qr.swift captura.png`.
 
+El 19/12/2026, el [PR #204](https://github.com/hack-cchc-2026/fojasia/pull/204)
+se fusionó y el [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50538267026)
+publicó el frontend `0b3e5f819d0d270a7d5cdb229d18440fac50c830`. Chromium
+comprobó el QR en las vistas públicas, su permanencia al desplazar la portada
+en escritorio y el encabezado a 390 px. Apple Vision decodificó al destino
+exacto las capturas de escritorio y móvil obtenidas por HTTPS. El enlace
+abrió la portada con HTTP 200 y el expediente sin sesión devolvió HTTP 401.
+La API respondió en `0b9fa4af45b636b6628b40125b08aa3e498c62f3`.
+Pasaron 34 pruebas de navegación, incluida la activación del enlace por
+teclado en el [CI del PR](https://github.com/hack-cchc-2026/fojasia/actions/runs/50537970408).
+
 **Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
 etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
