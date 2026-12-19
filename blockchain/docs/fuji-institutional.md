@@ -1,0 +1,77 @@
+# Despliegue institucional en Fuji — issue 77
+
+Preparación del perfil `fuji-fojasia-institutional` para seis contratos en Avalanche Fuji C-Chain 43113. El ensayo Anvil de `deploy-flow.mjs` se conserva. El perfil activo `fuji-c-chain` y el DocumentRegistry histórico no se modifican.
+
+Gate vigente: **PREPARE_ONLY**. Este incremento no firma ni envía transacciones a Fuji.
+
+## Separación de funciones
+
+| Rol | Dirección pública | Custodia |
+| --- | --- | --- |
+| Owner / deployer administrativo | `0xb629DC2F437108C7950fD811b11ad2269F902A2B` | `FOJASIA_OWNER_KEYSTORE`, JSON Web3 V3, contraseña interactiva por TTY |
+| Registrar técnico nuevo | `0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4` | `FOJASIA_KEYSTORE` y `FOJASIA_PASSWORD_FILE` |
+| Registrar histórico | `0x862b325d19d2747D4A5DFE1457BBa8F76F644541` | No se reutiliza ni se sobrescribe |
+
+El registrar queda fijo en el constructor de DocumentRegistry. El perfil institucional despliega una instancia nueva de DocumentRegistry 1.0.0. La instancia histórica `0x80F5ec1E80f227438d490A22c522aC94c1Ed086c` permanece como origen de las evidencias ya confirmadas.
+
+Las cinco wallets de participación son distintas entre sí y distintas de Owner y Registrar. Solo figuran direcciones públicas en `config/fuji-institutional.json`.
+
+| Rol | Dirección pública | Organización opaca |
+| --- | --- | --- |
+| Requester | `0x14099E209BA3De3bCf7D22E87F87314513ae0a86` | solicitante |
+| Source | `0xFa282107229Dcb94Acb913cC1d4e0442734F4c23` | fuente |
+| Receiver | `0x7bef022Aa82B252f863d3072266def58D54D29bF` | receptora |
+| Reviewer | `0xc8ee8beD45AfbdFCb17caDE60aa1FE717B25B73C` | receptora |
+| Verifier | `0xD84228dAC7635B57c9543955014eb61976EABcF5` | receptora |
+
+## Quince transacciones iniciales
+
+1. Desplegar ParticipantRegistry con Owner.
+2. Alta de la organización opaca solicitante.
+3. Alta de la organización opaca fuente.
+4. Alta de la organización opaca receptora.
+5. Rol Requester.
+6. Rol Source.
+7. Rol Receiver.
+8. Rol Reviewer.
+9. Rol Verifier.
+10. Desplegar HandoffRegistry.
+11. Desplegar DocumentRegistry 1.0.0 con el Registrar nuevo.
+12. Desplegar CaseRegistry.
+13. Desplegar ApprovalRegistry.
+14. Desplegar ManifestRegistry.
+15. Fijar ManifestRegistry como finalizador de CaseRegistry, una sola vez y después de validar dependencias.
+
+Cada operación persiste intención, nonce y hash antes del envío. `resume` concilia el mismo hash y no vuelve a firmar.
+
+## Comandos de preparación
+
+Desde `blockchain/`, con Node 24:
+
+```sh
+nvm use
+npm ci
+npm run build
+npm run build:flow
+npm test
+npm run test:flow
+npm run test:fuji
+node scripts/deploy-fuji.mjs preflight
+```
+
+El preflight exige RPC HTTPS, chain ID 43113, distingue Anvil de Fuji y no desbloquea keystores.
+
+## Comandos reservados a la autorización del CTO
+
+No ejecutar hasta autorización explícita del CTO, custodia local y fondeo de las cuentas que firman:
+
+```sh
+export FOJASIA_OWNER_KEYSTORE=/ruta/privada/owner.keystore.json
+export FOJASIA_KEYSTORE=/ruta/privada/registrar.keystore.json
+export FOJASIA_PASSWORD_FILE=/ruta/privada/registrar.password
+export FOJASIA_CTO_AUTHORIZATION=authorize-fuji-43113-issue-77
+node scripts/deploy-fuji.mjs deploy
+node scripts/deploy-fuji.mjs resume
+```
+
+La contraseña del Owner se pide por TTY. No pasar secretos por argumentos, Git, frontend ni logs.

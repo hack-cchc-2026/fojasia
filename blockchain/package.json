@@ -12,7 +12,9 @@
     "demo": "node src/cli.mjs",
     "build:flow": "node scripts/build-flow.mjs",
     "deploy:flow": "node scripts/deploy-flow.mjs",
-    "test:flow": "node --test test/flow.test.mjs"
+    "test:flow": "node --test test/flow.test.mjs",
+    "deploy:fuji": "node scripts/deploy-fuji.mjs",
+    "test:fuji": "node --test test/deploy-fuji.test.mjs"
   },
   "dependencies": {
     "ethers": "6.17.0"
