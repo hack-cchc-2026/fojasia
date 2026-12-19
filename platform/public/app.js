@@ -67,6 +67,8 @@
   let caseRole = "";
   let assessmentQuery = null;
   let assessment = null;
+  let assessmentNavigation = null;
+  let browserSelection = null;
   let publicFuji = null;
   let fujiLoading = false;
   let serviceStatus = "Comprobando conexión…";
@@ -119,8 +121,8 @@
       <a href="#cn-00">Volver a CN-00</a></section>`;
   }
 
-  async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true} = {}) {
-    const headers = {Accept: "application/json"};
+  async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true, accept = "application/json"} = {}) {
+    const headers = {Accept: accept};
     if (authenticated && credential) headers.Authorization = "Bearer " + credential;
     if (key) headers["Idempotency-Key"] = key;
     if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -262,10 +264,44 @@
   }
 
   async function consultAssessment() {
-    const result = await (await api(route + "/avaluo-publico", {
+    const response = await api(route + "/avaluo-publico", {
       method: "POST", body: assessmentQuery, timeout: 48000, authenticated: false,
-    })).json();
-    assessment = result.mode === "live" ? result : {status: "source_unavailable"};
+      accept: "text/event-stream",
+    });
+    if (!response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
+      const result = await response.json();
+      assessment = result.mode === "live" ? result : {status: "source_unavailable"};
+      return;
+    }
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    try {
+      for (let count = 0; count < 4;) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        buffer += value;
+        let end;
+        while ((end = buffer.indexOf("\n\n")) >= 0 && count < 4) {
+          if (!buffer.startsWith("data: ")) throw new Error("Evento de navegación inválido");
+          const event = JSON.parse(buffer.slice(6, end));
+          buffer = buffer.slice(end + 2);
+          count++;
+          if (event.result) {
+            assessment = event.result.mode === "live" ? event.result : {status: "source_unavailable"};
+            return;
+          }
+          if (Object.hasOwn(browserStages, event.stage)) {
+            assessmentNavigation.phase = event.stage;
+            if (event.preview) assessmentNavigation.frames[event.stage] = event.preview;
+            updateBrowserPane();
+          }
+        }
+        if (buffer.length > 70_000) break;
+      }
+      assessment = {status: "source_unavailable"};
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
   }
 
   async function loadPublicFuji() {
@@ -700,6 +736,7 @@
     ok: "Lectura confirmada", not_found: "Sin resultado", source_unavailable: "Fuente indisponible",
     manual_required: "Revisión asistida", layout_changed: "Respuesta sin confirmar",
     permission_required: "Falta un vínculo autorizado", rejected: "Descartado", not_applicable: "Ya no aplica",
+    busy: "Lector ocupado",
   };
   const workspaceNext = {
     manual_required: "Continúa por el canal oficial con un operador autorizado. Puedes consultar de nuevo después de la revisión.",
@@ -708,6 +745,7 @@
     source_unavailable: "Vuelve a ejecutar la lectura cuando la fuente esté disponible.",
     not_found: "Revisa los antecedentes autorizados del predio antes de repetir la lectura.",
   };
+  const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
 
   function showingCaseConversation() {
     return (scenario === "agente" || scenario === "conversacion") && dossier?.conversationalWorkspace === true;
@@ -728,33 +766,95 @@
             <textarea name="text" maxlength="256" required>${escape(conversationDraft)}</textarea></label>
             <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form>`
             : `<h4>Consultar avalúo fiscal</h4>${renderAssessmentForm()}`}</section>
-        <section class="card" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
-          <div id="conversation-interaction" aria-live="polite">${hasCase ? "" : assessment
-            ? renderAssessmentResult()
-            : "<p>El resultado de la consulta pública al SII aparecerá aquí.</p>"}</div>
+        <section class="card agent-browser-panel" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
+          <div id="conversation-interaction"></div>
           <nav class="conversation-portals" aria-labelledby="conversation-portals-title">
             <h4 id="conversation-portals-title">Portales oficiales</h4>
             <ul>${Object.values(officialPortals).map(({label, url}) =>
               `<li><a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a></li>`).join("")}</ul>
           </nav></section>
         <aside class="card" aria-labelledby="conversation-right"><h3 id="conversation-right">Plan y actividad</h3>
-          <div id="conversation-plan">${hasCase ? "" : `<p>Abre tu enlace personal del equipo para conversar sobre un expediente y ver el avance de sus consultas.</p>`}</div></aside>
+          <div id="conversation-plan"></div></aside>
       </div>`;
   }
 
-  function agentInteraction(step) {
-    if (!step) return "<p>Las consultas del plan aparecerán aquí al ejecutarlas.</p>";
+  function agentResult(step) {
+    if (!step) return "";
     const result = step.result;
-    const phase = step.phase ? workspaceLabels[step.phase] : workspaceLabels[step.status];
-    const mode = step.mode === "fixture" ? "Simulación · Portal de prueba" : "Lectura oficial";
-    return `<p><strong>${escape(step.institution)} · ${escape(step.title)}</strong></p>
-      <p>${escape(phase)}${step.mode ? ` · ${mode}` : ""}</p>
-      ${conversationState.preview && step.status === "running" ? `<canvas class="agent-preview" width="460" height="222"
-        aria-label="Vista sanitizada de ${escape(phase)}"></canvas>` : ""}
-      ${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
+    return `${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
       ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
       ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
       ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
+  }
+
+  function currentBrowser() {
+    if (!showingCaseConversation()) {
+      return {
+        run: assessmentQuery, frames: assessmentNavigation?.frames ?? {},
+        portal: assessmentNavigation ? officialPortals.sii : null,
+        title: assessmentNavigation ? "SII · Consultar avalúo fiscal" : "",
+        phase: assessment?.status ?? (assessmentNavigation ? busy ? assessmentNavigation.phase : "source_unavailable" : null),
+        result: renderAssessmentResult(),
+      };
+    }
+    const tasks = conversationState?.steps ?? [];
+    const step = tasks.find(item => item.status === "running") ?? tasks.reduce((latest, item) => {
+      if (!item.result) return latest;
+      return (Date.parse(item.startedAt) || 0) >= (Date.parse(latest?.startedAt) || 0) ? item : latest;
+    }, null);
+    const frames = conversationState?.browserFrames ??
+      (step?.phase && conversationState.preview ? {[step.phase]: conversationState.preview} : {});
+    return {
+      run: step?.attempt ?? step?.id, frames,
+      portal: step ? officialPortals[step.tool] : null,
+      title: step ? `${step.institution} · ${step.title}` : "",
+      phase: step?.phase ?? step?.status, simulation: step?.mode === "fixture",
+      result: agentResult(step),
+    };
+  }
+
+  function updateBrowserPane() {
+    const pane = app.querySelector("#conversation-interaction");
+    if (!pane) return;
+    const view = currentBrowser();
+    const stages = Object.keys(browserStages).filter(stage => view.frames[stage]);
+    const selected = browserSelection && browserSelection.run === view.run && stages.includes(browserSelection.stage)
+      ? browserSelection.stage : stages.at(-1);
+    const state = view.phase ? workspaceLabels[view.phase] ?? "Consulta en curso" : "Esperando una consulta";
+    const opening = view.phase === "starting" || Object.hasOwn(browserStages, view.phase);
+    const placeholder = !view.portal ? "Al ejecutar una consulta, las pantallas del portal aparecen aquí."
+      : opening ? "Esperando una pantalla reconocida por Playwright."
+        : "Esta consulta no entregó una vista del portal.";
+    const focusStage = pane.contains(document.activeElement) ? document.activeElement.dataset.operation : null;
+    pane.innerHTML = `<div class="agent-browser">
+      <div class="agent-browser-toolbar">
+        <p class="agent-browser-source">${escape(view.title || "Navegador del agente")}</p>
+        ${view.portal && !view.simulation ? `<p class="agent-browser-address">${escape(view.portal.url)}</p>` : ""}
+      </div>
+      <div class="agent-browser-screen">
+        <p class="agent-browser-status" role="status">${escape(state)}${view.simulation ? " · Simulación · Portal de prueba" : ""}</p>
+        ${selected ? `<canvas class="agent-preview" width="460" height="222"
+          aria-label="Vista sanitizada de ${escape(workspaceLabels[selected])}"></canvas>`
+          : `<p class="agent-browser-placeholder">${placeholder}</p>`}
+      </div>
+      ${stages.length > 1 ? `<div class="agent-browser-history" role="group" aria-label="Pantallas recorridas">
+        ${stages.map(stage => `<button type="button" data-action="browser-frame" data-operation="${stage}"
+          aria-pressed="${stage === selected}">${browserStages[stage]}</button>`).join("")}</div>` : ""}
+      </div>${view.result}`;
+    if (!showingCaseConversation()) {
+      app.querySelector("#conversation-plan").innerHTML = assessmentNavigation ? `
+        <ol class="timeline-list"><li><strong>Avalúo fiscal · SII</strong><p>${escape(state)}</p></li></ol>`
+        : "<p>Aquí verás el avance de la consulta. Usa tu enlace personal del equipo para continuar un expediente.</p>";
+    }
+    if (focusStage) pane.querySelector(`[data-operation="${focusStage}"]`)?.focus({preventScroll: true});
+    const canvas = pane.querySelector("canvas");
+    if (canvas) {
+      const bytes = Uint8Array.from(atob(view.frames[selected]), character => character.charCodeAt(0));
+      void createImageBitmap(new Blob([bytes], {type: "image/png"})).then(image => {
+        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+        image.close();
+      }).catch(() => canvas.remove());
+    }
   }
 
   function updateConversationPanels() {
@@ -764,20 +864,17 @@
       left.textContent = "Cargando conversación…";
       return;
     }
-    const {messages, steps: tasks, planVersion, preview} = conversationState;
+    const {messages, steps: tasks, planVersion} = conversationState;
     left.innerHTML = messages.length ? `<ol class="conversation-messages">${messages.map(item =>
-      `<li><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
+      `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
        ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
       : "<p>Pregunta sobre el expediente o pide una consulta de TGR o SII.</p>";
     const active = tasks.find(item => item.status === "running");
-    const lastRun = tasks.reduce((latest, item) => {
-      if (!item.result) return latest;
-      return (Date.parse(item.startedAt) || 0) >= (Date.parse(latest?.startedAt) || 0) ? item : latest;
-    }, null);
-    app.querySelector("#conversation-interaction").innerHTML = agentInteraction(active || lastRun);
     const applicable = tasks.filter(item => item.status !== "not_applicable");
+    const completed = applicable.filter(item => item.status === "ok").length;
     app.querySelector("#conversation-plan").innerHTML = tasks.length ? `
-      <p>Plan ${escape(planVersion)} · ${applicable.filter(item => item.status === "ok").length} de ${applicable.length} completados</p>
+      <p>Plan ${escape(planVersion)} · ${completed} de ${applicable.length} completados</p>
+      ${applicable.length ? `<progress class="agent-plan-progress" value="${completed}" max="${applicable.length}" aria-label="Lecturas completadas"></progress>` : ""}
       <ol class="timeline-list">${tasks.map(item => `<li><strong>${escape(item.title)}</strong>
          <p>${escape(workspaceLabels[item.status])}</p>
          ${item.events.length ? `<ul>${item.events.map(event => `<li>${escape(workspaceLabels[event.stage])}</li>`).join("")}</ul>` : ""}
@@ -785,14 +882,6 @@
            ${button(item.status === "planned" ? "Ejecutar lectura" : item.status === "manual_required" ? "Confirmar revisión y volver a consultar" : "Reintentar lectura", "conversation-execute", Boolean(active), item.id)}
            ${button("Descartar paso", "conversation-reject", false, item.id)}</div>` : ""}</li>`).join("")}</ol>`
       : "<p>Las preguntas informativas aparecen en la conversación.</p>";
-    const canvas = app.querySelector(".agent-preview");
-    if (canvas && preview) {
-      const bytes = Uint8Array.from(atob(preview), character => character.charCodeAt(0));
-      void createImageBitmap(new Blob([bytes], {type: "image/png"})).then(image => {
-        canvas.getContext("2d").drawImage(image, 0, 0);
-        image.close();
-      }).catch(() => canvas.remove());
-    }
   }
 
   async function loadConversation() {
@@ -812,14 +901,17 @@
     if (!showingCaseConversation() || !credential || !conversationState?.steps.some(step => step.status === "running")) return;
     conversationPoll = setTimeout(async () => {
       try {
-        if (await loadConversation()) updateConversationPanels();
+        if (await loadConversation()) {
+          updateConversationPanels();
+          updateBrowserPane();
+        }
       } catch (error) {
         if (error.status === 401) {
           resetWorkspace();
           message = explain(error);
           render();
         } else {
-          const interaction = app.querySelector("#conversation-interaction");
+          const interaction = app.querySelector(".agent-browser-status");
           if (interaction) interaction.textContent = "Reconectando con la consulta…";
         }
       }
@@ -1045,6 +1137,7 @@
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
     if (showingCaseConversation()) updateConversationPanels();
+    updateBrowserPane();
     scheduleConversationPoll();
   }
 
@@ -1062,6 +1155,7 @@
     conversationDraft = "";
     conversationRequest = null;
     conversationState = null;
+    browserSelection = null;
     clearTimeout(conversationPoll);
     toolBlock = null;
     proposalKey = null;
@@ -1120,9 +1214,14 @@
 
   app.addEventListener("click", event => {
     const target = event.target.closest("button");
-    if (!target || busy) return;
+    if (!target) return;
     const action = target.dataset.action;
-    if (!action) return;
+    if (action === "browser-frame") {
+      browserSelection = {run: currentBrowser().run, stage: target.dataset.operation};
+      updateBrowserPane();
+      return;
+    }
+    if (!action || busy) return;
     if (action === "conversation-execute" || action === "conversation-reject") {
       const stepId = target.dataset.operation;
       void perform(async () => {
@@ -1312,6 +1411,8 @@
     if (form.id === "assessment-form") {
       assessmentQuery = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
       assessment = null;
+      assessmentNavigation = {phase: "starting", frames: {}};
+      browserSelection = null;
       void perform(consultAssessment);
       return;
     }

@@ -4,6 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Literal
 from uuid import UUID, uuid5
 
 from fastapi import BackgroundTasks, Depends, Header
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import psycopg
 from psycopg.rows import dict_row
@@ -259,6 +260,33 @@ def verify_anchor(expected, candidate):
     return verify_proof(expected, candidate, catalog=CATALOG)
 
 
+async def public_assessment_events(cache, parcel):
+    """Relay the private reader's three bounded stages to this request only."""
+    loop = asyncio.get_running_loop()
+    events = asyncio.Queue(maxsize=4)
+
+    def emit(stage, preview):
+        loop.call_soon_threadsafe(events.put_nowait, {"stage": stage, "preview": preview})
+
+    async def run():
+        try:
+            result = await asyncio.to_thread(cache.lookup, parcel, emit)
+        except ApiError:
+            result = {"mode": "live", "status": "source_unavailable"}
+        await events.put({"result": result})
+
+    worker = asyncio.create_task(run())
+    try:
+        for _ in range(4):
+            event = await asyncio.wait_for(events.get(), timeout=46)
+            yield "data: " + json.dumps(event, separators=(",", ":")) + "\n\n"
+            if "result" in event:
+                break
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
 def create_demo_app():
     roles = {role: Principal(ORG, actor, frozenset({role})) for role, actor in ROLES.items()}
     principals = {load_secret(f"token-{role}"): principal for role, principal in roles.items()}
@@ -308,7 +336,7 @@ def create_demo_app():
 
     read_source = fixture_lookup(Path("/run/lookup-fixture-token").read_text().strip()) if browser_enabled else browser_disabled
     def read_live_assessment(parcel, progress=None):
-        if progress is not None and browser_enabled:
+        if progress is not None and browser_enabled and not parcel:
             return fixture_assessment_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
         try:
             token = load_secret("sii-assessment-token")
@@ -344,7 +372,9 @@ def create_demo_app():
             return None
 
     run_agent = build_agent(recover, read_source, read_live_assessment, read_tgr=read_live_tgr)
-    public_assessment = PublicAssessmentCache(lambda parcel: run_agent("assessment", case={}, parcel=parcel))
+    public_assessment = PublicAssessmentCache(
+        lambda parcel, progress=None: run_agent("assessment", case={}, parcel=parcel, progress=progress)
+    )
 
     def agent_scope(case):
         return {"organizationId": str(case["organization_id"]), "id": str(case["id"]),
@@ -550,11 +580,14 @@ def create_demo_app():
         return run_agent("assessment", case=agent_scope(case), parcel=parcel)
 
     @app.post("/v1/cn-00/avaluo-publico")
-    def assess_public_property(query: AssessmentQuery, response: Response):
+    def assess_public_property(query: AssessmentQuery, response: Response, accept: str = Header(default="")):
         parcel = public_parcel(query)
         if parcel is None:
             raise ApiError(422, "assessment_role_format")
         response.headers["Cache-Control"] = "no-store"
+        if "text/event-stream" in {kind.strip() for kind in accept.split(",")}:
+            return StreamingResponse(public_assessment_events(public_assessment, parcel),
+                                     media_type="text/event-stream", headers={"Cache-Control": "no-store"})
         return public_assessment.lookup(parcel)
 
     @app.post("/v1/cn-00/propuesta")

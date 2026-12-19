@@ -100,7 +100,7 @@ class PublicAssessmentCache:
         self.slot = Lock()
         self.entries = {}
 
-    def lookup(self, parcel):
+    def lookup(self, parcel, progress=None):
         if not self.slot.acquire(blocking=False):
             return {"mode": "live", "status": "busy", "sourceUrl": SII_URL}
         try:
@@ -109,7 +109,7 @@ class PublicAssessmentCache:
             key = (parcel["commune"], parcel["block"], parcel["lot"])
             if key in self.entries:
                 return self.entries[key][1]
-            result = self.read(parcel)
+            result = self.read(parcel, progress) if progress is not None else self.read(parcel)
             ttl = 120 if result["status"] in ("ok", "not_found") else 15
             self.entries[key] = (self.clock() + ttl, result)
             return result
