@@ -228,11 +228,11 @@
       <form id="assessment-form">
         <div class="rowflex wrap gap assessment-fields">
           <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(assessmentQuery?.role)}"
-            autocomplete="off" required pattern="${parcelRolePattern}" maxlength="13" aria-describedby="case-role-help"></label>
+            autocomplete="off" required pattern="[0-9]{1,6}-[0-9]{1,6}" maxlength="13" aria-describedby="case-role-help"></label>
           <label class="field"><span>Comuna</span><input name="commune" value="${escape(assessmentQuery?.commune)}"
             autocomplete="off" required minlength="3" maxlength="80"></label>
         </div>
-        <p id="case-role-help">Puedes usar el rol con o sin guion. El agente consulta los avalúos disponibles para el público en FojasIA.</p>
+        <p id="case-role-help">Separa manzana y predio con un guion, por ejemplo, 123-45. La consulta usa el avalúo fiscal simple del SII.</p>
         <button class="btn primary search-action" ${busy ? "disabled" : ""}>Consultar con el agente</button>
       </form>
       ${assessment ? `<div class="assessment-result" role="status">
@@ -245,9 +245,10 @@
   }
 
   async function consultAssessment() {
-    assessment = await (await api(route + "/avaluo-publico", {
+    const result = await (await api(route + "/avaluo-publico", {
       method: "POST", body: assessmentQuery, timeout: 48000, authenticated: false,
     })).json();
+    assessment = result.mode === "live" ? result : {status: "source_unavailable"};
   }
 
   async function loadPublicFuji() {
@@ -860,7 +861,8 @@
   }
 
   function explain(error) {
-    if (error.code === "assessment_not_public") return "El rol y la comuna ingresados no están habilitados para consulta pública en FojasIA.";
+  if (error.code === "assessment_role_format") return "Ingresa la manzana y el predio, ambos mayores que cero, separados por un guion.";
+  if (error.code === "assessment_not_public") return "La versión publicada todavía limita la consulta a los predios habilitados. Puedes consultar el avalúo en el portal oficial del SII.";
     if (error.code === "assessment_unavailable") return "La consulta del SII está temporalmente indisponible.";
     if (error.code === "workspace_invite_invalid") return "El enlace de acceso venció o ya se usó. Solicita uno nuevo al equipo.";
     if (error.status === 401) return "La sesión del área de trabajo terminó. Abre un enlace de acceso vigente.";

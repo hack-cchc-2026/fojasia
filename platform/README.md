@@ -41,9 +41,10 @@ LangGraph envía la lectura de avalúo al navegador privado de FIA-054 en Hetzne
 El resultado señala la fuente y distingue un avalúo confirmado, ausencia y
 una fuente que requiere revisión. La consulta no registra un expediente nuevo.
 
-El archivo privado `sii-assessment-public.json` declara los predios habilitados
-para la consulta pública por `commune`, `block` y `lot`. La API conserva el
-resultado oficial por dos minutos para evitar consultas repetidas al portal.
+La consulta pública acepta la comuna y un rol con manzana y predio separados
+por guion. Se consulta el avalúo fiscal simple en el SII y se muestra su monto,
+fuente y fecha de observación cuando la fuente confirma el resultado. La API
+conserva el resultado oficial por dos minutos para evitar consultas repetidas.
 La autorización de la consulta privada se administra en el directorio `config` de CN-00.
 `sii-assessment-access.json` contiene una lista de entradas con `actor_id`,
 `commune`, `block` y `lot`. El API exige acceso a FJ-0001 y una coincidencia

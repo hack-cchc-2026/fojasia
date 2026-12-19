@@ -51,8 +51,15 @@ def authorized_parcel(grants_json: str, actor_id: UUID, query: AssessmentQuery):
     return matching_parcel((grant for grant in grants if grant.actor_id == actor_id), query)
 
 
-def public_parcel(public_json: str, query: AssessmentQuery):
-    return matching_parcel(TypeAdapter(list[AssessmentParcel]).validate_json(public_json), query)
+def public_parcel(query: AssessmentQuery):
+    block, separator, lot = query.role.partition("-")
+    # Without a separator a public lookup cannot disambiguate manzana and predio.
+    if not separator or not int(block) or not int(lot):
+        return None
+    commune = " ".join(query.commune.upper().split())
+    if commune == "MOSTAZAL":
+        commune = "SAN FRANCISCO DE MOSTAZAL"
+    return {"commune": commune, "block": int(block), "lot": int(lot)}
 
 
 class PublicAssessmentCache:
@@ -103,6 +110,8 @@ def _read_assessment(token: str, mode: str, fields: dict, connect):
             result.get("mode"), result.get("institution"), result.get("operation")
         ) != (mode, "sii", "assessment"):
             return base | {"status": "source_unavailable"}
+        if mode == "live" and result.get("source_url") != _SOURCE_URL:
+            return base | {"status": "source_unavailable"}
         status = result.get("status")
         if mode == "live" and type(result.get("observed_at")) is str:
             instant = datetime.fromisoformat(result["observed_at"])
@@ -111,7 +120,7 @@ def _read_assessment(token: str, mode: str, fields: dict, connect):
         if status in ("not_found", "manual_required", "layout_changed"):
             return base | {"status": status}
         amount, observed = result.get("amount_clp"), result.get("observed_at")
-        if status == "ok" and type(amount) is int and amount > 0 and type(observed) is str:
+        if status == "ok" and type(amount) is int and amount >= 0 and type(observed) is str:
             instant = datetime.fromisoformat(observed)
             if instant.tzinfo is not None:
                 return base | {"status": "ok", "amountClp": amount, "observedAt": instant.isoformat()}

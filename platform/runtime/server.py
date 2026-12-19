@@ -382,12 +382,9 @@ def create_demo_app():
 
     @app.post("/v1/cn-00/avaluo-publico")
     def assess_public_property(query: AssessmentQuery, response: Response):
-        try:
-            parcel = public_parcel(load_secret("sii-assessment-public.json"), query)
-        except (OSError, ValidationError):
-            raise ApiError(503, "assessment_unavailable") from None
+        parcel = public_parcel(query)
         if parcel is None:
-            raise ApiError(404, "assessment_not_public")
+            raise ApiError(422, "assessment_role_format")
         response.headers["Cache-Control"] = "no-store"
         return public_assessment.lookup(parcel)
 
