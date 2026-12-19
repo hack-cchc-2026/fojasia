@@ -28,6 +28,7 @@ Commune = Annotated[
 ]
 PDF_FRAME = 'iframe[src*="CertDeudasRolCutAixWeb"]'
 CHALLENGE = 'iframe[title*="recaptcha challenge" i], iframe[src*="/recaptcha/api2/bframe"]'
+TGR_ACCESS_CHECK = re.compile(r"verify that you['’]re not a robot", re.IGNORECASE)
 SII_HOST = "www2.sii.cl"
 CBR_HOST = "www.cbrbuin.cl"
 TGR_HOST = "tgr.gob.cl"
@@ -236,7 +237,7 @@ CATALOG = {
     ),
     ("tgr", "contribution-debt"): Flow(
         TgrForm, read_tgr, f"https://{TGR_HOST}/tramites-tgr/certificado-de-deuda-de-contribuciones/",
-        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}),
+        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}), version="2",
     ),
 }
 
@@ -288,6 +289,10 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                     if (not response or not response.ok or final_url.scheme != "https"
                             or final_url.hostname not in flow.navigation_hosts):
                         raise LookupStopped("source_unavailable")
+                    if flow.read is read_tgr and response.status == 202:
+                        messages = await page.locator("noscript").all_text_contents()
+                        if any(TGR_ACCESS_CHECK.search(message) for message in messages):
+                            raise LookupStopped("manual_required")
                     try:
                         data = await flow.read(page, form)
                     except BrowserTimeout as exc:
