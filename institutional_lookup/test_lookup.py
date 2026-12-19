@@ -1,6 +1,8 @@
 import json
 import os
 from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
 from unittest.mock import AsyncMock, patch
 
@@ -76,6 +78,17 @@ class ContractTests(TestCase):
                         "mode": "live", "fields": {**PARCEL, "region": 13},
                     }).status_code, 403)
                     self.assertEqual(run.await_args.args[2], "live")
+
+    def test_token_file_takes_precedence_over_environment_token(self):
+        with TemporaryDirectory() as directory:
+            token_file = Path(directory) / "token"
+            token_file.write_bytes(b"private-fixture-token\n")
+            with patch.dict(os.environ, {"FOJASIA_LOOKUP_TOKEN_FILE": str(token_file)}):
+                with TestClient(create_app()) as client:
+                    for supplied, status in ((TOKEN, 401), ("private-fixture-token", 404)):
+                        response = client.post("/v1/lookups/sii/unknown",
+                                               json={"fields": PARCEL}, headers={"Authorization": f"Bearer {supplied}"})
+                        self.assertEqual(response.status_code, status)
 
 
 @skipUnless(os.environ.get("FIA054_BROWSER_TESTS") == "1", "requires Chromium")

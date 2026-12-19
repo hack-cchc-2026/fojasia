@@ -1,0 +1,37 @@
+services:
+  lookup:
+    image: fojasia-institutional:${FOJASIA_LOOKUP_REVISION:?}
+    build:
+      context: ..
+      dockerfile: institutional_lookup/Dockerfile
+    environment:
+      FOJASIA_LOOKUP_TOKEN_FILE: /run/lookup/token
+      FOJASIA_LOOKUP_LIVE: ""
+      HOME: /tmp
+    volumes:
+      - type: bind
+        source: ${FOJASIA_LOOKUP_STATE:?}/token
+        target: /run/lookup/token
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [fixtures]
+    read_only: true
+    tmpfs: [/tmp:size=96m,mode=1777]
+    shm_size: 128m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8080), timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+      start_period: 5s
+
+networks:
+  fixtures:
+    internal: true

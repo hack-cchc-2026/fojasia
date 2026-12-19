@@ -46,6 +46,43 @@ curl -sS --fail-with-body http://127.0.0.1:8080/v1/lookups/sii/assessment \
 El resultado esperado incluye `mode=fixture`, `status=ok` y `amount_clp=12345678`.
 Cambiar el predio a `43` devuelve `not_found` con la misma versión del flujo.
 
+### Instalación privada para pruebas en Lima o Hetzner
+
+La configuración `compose.fixture.yml` ejecuta el servicio con los tres
+portales ficticios en una red interna y sin puertos publicados. La prueba
+se hace desde el contenedor. La configuración no está en el Caddy público
+ni comparte red o secretos con CN-00. Un montaje de solo lectura inyecta
+el token y Chromium se ejecuta con un usuario sin privilegios.
+
+Desde el checkout o paquete de la revisión autorizada, preparar un directorio
+exclusivo para el servicio. El ejemplo de Hetzner usa el usuario administrador
+de la VM y una revisión completa del repositorio.
+
+```sh
+export FOJASIA_LOOKUP_REVISION="$(git rev-parse HEAD)"
+export FOJASIA_LOOKUP_STATE=/var/lib/fojasia/institutional-lookup
+install -d -m 0700 "$FOJASIA_LOOKUP_STATE"
+if [ ! -e "$FOJASIA_LOOKUP_STATE/token" ]; then
+  (umask 077; set -o noclobber; openssl rand -hex 32 > "$FOJASIA_LOOKUP_STATE/token")
+  chown 10001:10001 "$FOJASIA_LOOKUP_STATE/token"
+fi
+
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml up -d --build --wait
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml exec -T lookup \
+  python -m institutional_lookup.smoke
+```
+
+El smoke comprueba respuestas simuladas de SII, CBR y TGR, coincidencia y
+ausencia, intervención manual en el fixture de CBR, rechazo sin token y
+denegación del modo real. Registra el resultado y el commit en la bitácora.
+Si usas un paquete sin Git, asigna a `FOJASIA_LOOKUP_REVISION` el commit
+completo que se usó al prepararlo.
+Para detener el servicio, usar `docker compose -p fojasia-institutional -f
+institutional_lookup/compose.fixture.yml down`, con las mismas variables de
+revisión y estado. El token permanece en el directorio privado.
+
+### Operaciones reales del piloto
+
 Para el piloto privado, configurar `FOJASIA_LOOKUP_LIVE="sii/assessment cbr-buin/property-index tgr/contribution-debt"`
 con las operaciones habilitadas y enviar `mode=live` con los campos autorizados del expediente.
 El modo real exige el sandbox de Chromium. Para contenedores, construir con

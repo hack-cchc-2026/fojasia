@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from pathlib import Path
 import secrets
 from typing import Annotated, Any
 
@@ -19,8 +20,15 @@ class Request(Form):
     fields: Annotated[dict[str, Any], Field(max_length=5)]
 
 
+def lookup_token() -> bytes:
+    token_file = os.environ.get("FOJASIA_LOOKUP_TOKEN_FILE")
+    if token_file:
+        return Path(token_file).read_bytes().strip()
+    return os.environ.get("FOJASIA_LOOKUP_TOKEN", "").encode()
+
+
 def create_app() -> FastAPI:
-    token = os.environ.get("FOJASIA_LOOKUP_TOKEN", "").encode()
+    token = lookup_token()
     enabled = frozenset(os.environ.get("FOJASIA_LOOKUP_LIVE", "").split())
     credentials = HTTPBearer(auto_error=False)
     slot = asyncio.Lock()
