@@ -21,7 +21,7 @@ Las cinco wallets de participación son distintas entre sí y distintas de Owner
 | Requester | `0x14099E209BA3De3bCf7D22E87F87314513ae0a86` | solicitante |
 | Source | `0xFa282107229Dcb94Acb913cC1d4e0442734F4c23` | fuente |
 | Receiver | `0x7bef022Aa82B252f863d3072266def58D54D29bF` | receptora |
-| Reviewer | `0xc8ee8beD45AfbdFCb17caDE60aa1FE717B25B73C` | receptora |
+| Reviewer | `0x918263ab70a889540DD8d0B7c841d5f7b56d42C5` | receptora |
 | Verifier | `0xD84228dAC7635B57c9543955014eb61976EABcF5` | receptora |
 
 ## Quince transacciones iniciales

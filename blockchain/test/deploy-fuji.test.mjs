@@ -128,6 +128,7 @@ test('public Fuji addresses keep EIP-55 checksums and preserve the historical re
   const validated = validatePublicPlan(config);
   assert.equal(validated.owner, '0xb629DC2F437108C7950fD811b11ad2269F902A2B');
   assert.equal(validated.registrar, '0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4');
+  assert.equal(validated.roles.reviewer, '0x918263ab70a889540DD8d0B7c841d5f7b56d42C5');
   assert.equal(validated.rolesComplete, true);
   assert.equal(new Set([validated.owner, validated.registrar, ...Object.values(validated.roles)]).size, 7);
   assert.equal(config.historicalDocumentRegistry.address, '0x80F5ec1E80f227438d490A22c522aC94c1Ed086c');
