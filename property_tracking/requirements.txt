@@ -2,3 +2,4 @@ cryptography==51.0.1
 fastapi==0.165.2
 httpx==0.29.0
 psycopg[binary]==3.3.9
+uvicorn==0.55.0

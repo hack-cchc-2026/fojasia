@@ -11,5 +11,9 @@ origen. Las fechas, responsables y estados se consultan en la [carta Gantt].
 La [bitácora de decisiones] registra los cambios de alcance, contratos e
 implementación durante el evento.
 
+La [demo CN-00 y Mis propiedades] incluye el seguimiento sintético de FIA-052
+y la escena complementaria FIA-053.
+
 [carta Gantt]: https://docs.google.com/spreadsheets/d/1yRg7FhkXPGmKn1W-p0Odrccn43YfgBfhIli-7AyJy60/edit
 [bitácora de decisiones]: governance/decisiones-hack.md
+[demo CN-00 y Mis propiedades]: web/property-demo/README.md

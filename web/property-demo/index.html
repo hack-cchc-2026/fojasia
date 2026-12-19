@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="fojasia-demo-bearer" content="__DEMO_BEARER__">
+  <title>FojasIA · Demo HACK</title>
+  <link rel="stylesheet" href="/demo-assets/style.css">
+  <script src="/demo-assets/properties.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">FojasIA</a>
+    <nav aria-label="Recorrido de la demo">
+      <a id="case-link" href="/" aria-current="page">CN-00 · Estudio de títulos</a>
+      <a id="properties-link" href="/mis-propiedades">Mis propiedades</a>
+    </nav>
+  </header>
+  <main id="case-scene">
+    <iframe src="/cn-00" title="CN-00 · Estudio de títulos y debida diligencia predial" sandbox="allow-scripts"></iframe>
+  </main>
+  <main id="properties-scene" class="properties-scene" hidden>
+    <h1>Mis propiedades</h1>
+    <p class="intro">El servidor revisa los predios con seguimiento activo. Los avisos quedan disponibles aquí cuando vuelvas.</p>
+    <p id="properties-status" role="status" aria-live="polite"></p>
+    <div id="properties"></div>
+  </main>
+  <template id="property-template">
+    <article class="property">
+      <header class="property-heading">
+        <div><p class="category">Predio ficticio</p><h2></h2><p class="role"></p></div>
+        <p class="tracking-state"></p>
+      </header>
+      <p class="latest"></p>
+      <p class="review"></p>
+      <button class="activate" type="button">Activar seguimiento</button>
+      <section class="alerts" aria-label="Avisos de avalúo">
+        <h3>Avisos de avalúo</h3>
+        <p class="empty-alerts">Todavía no hay avisos.</p>
+        <ul class="alert-list"></ul>
+      </section>
+    </article>
+  </template>
+  <template id="alert-template">
+    <li class="alert">
+      <header><h4>Cambio de avalúo</h4><span class="simulation">Simulación</span></header>
+      <dl class="amounts">
+        <div><dt>Avalúo anterior</dt><dd class="previous"></dd><dd class="previous-period period"></dd></div>
+        <div><dt>Avalúo nuevo</dt><dd class="current"></dd><dd class="current-period period"></dd></div>
+      </dl>
+      <p class="source"></p>
+      <p class="next-step"></p>
+    </li>
+  </template>
+</body>
+</html>
