@@ -144,6 +144,10 @@ terminar. Para pausar nuevos despliegues, usar
 `systemctl disable --now fojasia-frontend-deploy.timer`. Comprobar con
 `systemctl status fojasia-frontend-deploy.service` si hay una ejecución en curso.
 
+Los descriptores y ABI institucionales de `blockchain/deployments` viajan
+en el contexto de Docker y en el snapshot que recoge el CD. Un cambio en
+ese catálogo modifica la huella del runtime y pasa por el smoke de la API.
+
 Para mantenimiento manual de la configuración de Caddy, con el temporizador
 pausado, usar `bash platform/deploy/publish.sh <commit-de-main>` desde un archivo
 extraído del commit integrado. El comando valida la candidata, reconcilia `edge`

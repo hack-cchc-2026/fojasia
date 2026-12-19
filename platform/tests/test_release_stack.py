@@ -100,6 +100,23 @@ class DeliveryTest(unittest.TestCase):
 
 
 class ArchiveTest(unittest.TestCase):
+    def test_institutional_catalog_is_extracted_and_changes_the_runtime_digest(self):
+        descriptor = "blockchain/deployments/fuji-c-chain/fojasia-institutional/deployment.json"
+        payload = io.BytesIO()
+        with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+            for path in (*cd.RUNTIME_FILES, descriptor):
+                data = path.encode()
+                member = tarfile.TarInfo(f"fojasia-{NEW}/{path}")
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cd.unpack_snapshot(payload.getvalue(), NEW, root)
+            self.assertEqual((root / descriptor).read_text(), descriptor)
+            before = cd.runtime_digest(root)
+            (root / descriptor).write_text("updated descriptor")
+            self.assertNotEqual(cd.runtime_digest(root), before)
+
     def test_runtime_revision_changes_for_agent_code_and_not_for_browser_code(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
