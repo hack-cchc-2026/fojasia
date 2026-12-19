@@ -45,6 +45,7 @@
   let message = "";
   let evidence = null;
   let verification = null;
+  let receiptEvidence = null;
   let draftProposal = null;
   let toolBlock = null;
   let proposalKey = null;
@@ -92,6 +93,7 @@
   async function refresh() {
     dossier = await (await api(route)).json();
     draftProposal = null;
+    receiptEvidence = null;
   }
 
   async function loadProperties() {
@@ -206,11 +208,31 @@
       <p>${decision ? `Decisión registrada · ${escape(decisions[decision.status])}` : `Próximo paso · ${escape(nextSteps[action])}`}</p></div>`;
   }
 
+  function renderOrigin(result) {
+    if (result.chainId !== 43113 || !/^0x[a-f0-9]{64}$/i.test(result.txHash)) {
+      return "<p>Sin confirmación verificable del anclaje.</p>";
+    }
+    return `<dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${result.chainId})</dd>
+      <dt>DocumentRegistry</dt><dd><code>${escape(result.contractAddress)}</code></dd>
+      <dt>Transacción</dt><dd><code>${escape(result.txHash)}</code></dd>
+      <dt>Bloque</dt><dd>${escape(result.receipt?.blockNumber)}</dd></dl>
+      <p><a href="https://testnet.snowtrace.io/tx/${result.txHash}" target="_blank" rel="noopener noreferrer">Abrir transacción en Fuji</a></p>`;
+  }
+
+  function renderReceiptEvidence() {
+    if (!receiptEvidence) return "";
+    if (receiptEvidence.status !== "received") {
+      return `<p role="status">La versión vigente requiere una recepción y aprobación asociadas.</p>`;
+    }
+    const {document: source, verification: result} = receiptEvidence;
+    return `<div role="status"><p><strong>${escape(outcomes[result.status])}</strong> · Documento versión ${escape(source.version)}</p>
+      <p>Huella de la inscripción <code>${escape(source.sha256)}</code></p>${renderOrigin(result)}</div>`;
+  }
+
   function renderProof(review) {
     if (!review?.manifest_sha256) {
       return section("Evidencia en Avalanche Fuji", "<p><strong>No verificable</strong> · El expediente aún no tiene un manifiesto.</p>");
     }
-    const hasTransaction = verification?.chainId === 43113 && /^0x[a-f0-9]{64}$/i.test(verification.txHash);
     return section("Evidencia en Avalanche Fuji", `
       <p>Contrasta la huella del manifiesto original o de una copia con el recibo confirmado.</p>
       <div class="rowflex wrap gap">${button("Descargar manifiesto", "download-manifest")}${button("Verificar original", "verify-original")}</div>
@@ -218,18 +240,13 @@
         <label class="field"><span>O ingresa una huella SHA-256</span><input name="digest" pattern="[0-9a-f]{64}" value="${escape(review.manifest_sha256)}"></label>
         <button class="btn primary" ${busy ? "disabled" : ""}>Verificar copia</button></form>
       ${verification ? `<p role="status"><strong>${escape(outcomes[verification.status])}</strong></p>
-        ${hasTransaction ? `<dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${verification.chainId})</dd>
-          <dt>DocumentRegistry</dt><dd><code>${escape(verification.contractAddress)}</code></dd>
-          <dt>Transacción</dt><dd><code>${escape(verification.txHash)}</code></dd>
-          <dt>Bloque</dt><dd>${escape(verification.receipt?.blockNumber)}</dd></dl>
-          <p><a href="https://testnet.snowtrace.io/tx/${verification.txHash}" target="_blank" rel="noopener noreferrer">Abrir transacción en Fuji</a></p>`
-          : "<p>Sin confirmación verificable del anclaje.</p>"}` : ""}
+        ${renderOrigin(verification)}` : ""}
       <p>Comprobación de integridad documental para el piloto.</p>`);
   }
 
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
-    const hasReceipt = Boolean(review?.received_at);
+    const hasReceipt = dossier.receptionStatus === "received";
     switch (step) {
       case 0:
         return section("Inscripción de prueba", original
@@ -251,8 +268,11 @@
         return renderApproval(approval, role);
       case 4:
         return section("Recepción manual", hasReceipt
-          ? `<p>Recepción registrada el ${escape(new Date(review.received_at).toLocaleString("es-CL"))}.</p>${button("Descargar original custodiado", "download")}`
-          : `<p>La recepción del documento de prueba requiere una aprobación registrada.</p>${button("Registrar recepción", "recepcion", approval?.status !== "approved" || role !== "gestor")}`);
+          ? `<p>Versión ${escape(original.version)} · Recepción registrada el ${escape(new Date(review.received_at).toLocaleString("es-CL"))}.</p>
+             <div class="rowflex wrap gap">${button("Descargar original custodiado", "download")}
+             ${button("Comprobar recibo del documento en Fuji", "verify-reception")}</div>${renderReceiptEvidence()}`
+          : `<p>La recepción del documento de prueba requiere una aprobación de la versión vigente.</p>
+             ${button("Registrar recepción", "recepcion", dossier.receptionStatus !== "pending_reception" || role !== "gestor")}`);
       case 5:
         return section("Consultar evidencia con el agente", `
           <form id="evidence-form">
@@ -353,6 +373,7 @@
       dossier = null;
       evidence = null;
       verification = null;
+      receiptEvidence = null;
       draftProposal = null;
       toolBlock = null;
       proposalKey = null;
@@ -377,6 +398,11 @@
         return download(`/v1/expedientes/${dossier.id}/documents/${doc.document_id}/versions/${doc.version}/content`, "inscripcion-cn00.pdf");
       }
       if (action === "download-manifest") return download(route + "/manifiesto", "manifiesto-fj-0001.json");
+      if (action === "verify-reception") {
+        receiptEvidence = null;
+        receiptEvidence = await (await api(route + "/recepcion/evidencia")).json();
+        return;
+      }
       if (action === "preview-proposal") {
         draftProposal = await (await api(route + "/propuesta")).json();
         return;

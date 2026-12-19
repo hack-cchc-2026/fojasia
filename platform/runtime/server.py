@@ -28,6 +28,7 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
+from .reception import reception_state
 from .workflow_plan import check_execution_tool, prepare_plan
 
 CASE = UUID("10000000-0000-4000-8000-000000000001")
@@ -237,6 +238,7 @@ def create_demo_app():
             "id": CASE, "reference": "FJ-0001", "workflowVersion": case["workflow_version"],
             "role": next(iter(actor.roles)), "synthetic": True, "document": document,
             "approval": approval, "review": review, "timeline": timeline,
+            "receptionStatus": reception_state(case, document, approval, review),
             "checklist": [
                 {"label": "Inscripción CBR de prueba", "status": "Disponible" if document else "Pendiente", "owner": "Gestor documental"},
                 {"label": "Hipotecas y gravámenes", "status": "Pendiente de revisión", "owner": "Profesional revisor"},
@@ -312,6 +314,26 @@ def create_demo_app():
                    VALUES (%s, %s) ON CONFLICT (approval_id) DO NOTHING""", (approval["approvalId"], CASE),
             )
         return {"received": True}
+
+    @app.get("/v1/cn-00/recepcion/evidencia")
+    def read_reception_evidence(actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+            document = latest_document(conn)
+            approval = latest_approval(conn, actor)
+            review = latest_review(conn)
+        state = reception_state(case, document, approval, review)
+        info = {"status": state, "verification": {"status": "not_verifiable"}}
+        if state != "received":
+            return info
+        expected = anchor_evidence("document_version", document["id"], document["sha256"], document["version"])
+        return info | {
+            "document": {"id": document["document_id"], "versionId": document["id"],
+                         "version": document["version"], "sha256": document["sha256"]},
+            "receivedAt": review["received_at"],
+            "verification": verify_anchor(expected, document["sha256"]),
+        }
 
     @app.post("/v1/cn-00/revision")
     def review_case(body: Review, actor: Principal = Depends(principal)):
