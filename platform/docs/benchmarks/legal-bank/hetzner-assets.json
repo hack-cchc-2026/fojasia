@@ -1,0 +1,25 @@
+{
+  "image": "ghcr.io/ggml-org/llama.cpp@sha256:d72b6796bdb07975d17bf13664cec542bae6da2a564ec9bd0d4c36827ce5ded9",
+  "model": {
+    "alias": "fojasia-legal-qwen2.5-1.5b",
+    "filename": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "revision": "91cad51170dc346986eccefdc2dd33a9da36ead9",
+    "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+    "bytes": 1117320736
+  },
+  "embeddings": [
+    {
+      "filename": "model.onnx",
+      "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/model_qint8_avx512_vnni.onnx",
+      "sha256": "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88",
+      "bytes": 118346824
+    },
+    {
+      "filename": "tokenizer.json",
+      "url": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/onnx/tokenizer.json",
+      "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+      "bytes": 17082730
+    }
+  ]
+}

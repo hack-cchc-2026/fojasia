@@ -111,3 +111,34 @@ Para usar el banco como asesor jurídico se requiere completar la recuperación
 de fuentes, obtener la abstención en ambos casos negativos y verificar la
 salida de generación y su respaldo jurídico. La extensión multidominio y la
 activación en la aplicación conservan sus requisitos de revisión independientes.
+
+## Ensayo directo en Hetzner
+
+El modo Hetzner usa Qwen2.5-1.5B-Instruct Q4_K_M con la imagen HTTP CPU de
+llama.cpp. Las revisiones, tamaños y SHA-256 de los tres artefactos públicos
+están fijados en [hetzner-assets.json](hetzner-assets.json). El servidor recibe
+las preguntas del banco y hasta cinco fragmentos con referencias breves. El
+cliente comprueba que la generación terminó, valida esas referencias y las
+resuelve a los identificadores de citas originales antes de pasar la respuesta
+por el control de salida de LangChain. El banco de resultados esperados se
+usa para evaluar las respuestas.
+
+En `fojasia-mvp-app-01`, ejecutar `prepare-hetzner-assets.py` con el manifiesto
+JSON por stdin. El paso deja los archivos verificados en
+`/var/lib/fojasia/legal-models`. Después, desde el repositorio, usar la sesión SSH
+autorizada para enviar el banco y sus copias públicas a la VM:
+
+```sh
+FOJASIA_SSH_CONTROL_SOCKET=/ruta/al/socket-ssh \
+  bash platform/docs/benchmarks/legal-bank/run-hetzner.sh /ruta/a/copias-fia026
+```
+
+El comando devuelve el directorio temporal remoto. El archivo `run.log` recibe
+el informe y `exit` el código de salida. Conviene conservar el informe antes de
+retirar ese directorio. El PostgreSQL, el lector y el modelo del ensayo usan
+redes internas y un proyecto Docker de nombre único. Se reutiliza la imagen
+existente de CN-00 exclusivamente para el lector. El servidor de inferencia
+tiene un límite de 1,25 CPU y 1.850 MiB, y usa una única ranura. El ensayo
+comprueba la salud y revisión del servicio público antes y después. Al terminar
+retira el contenedor modelo, los contenedores del proyecto de ensayo y su
+volumen. La configuración publicada de CN-00 sigue su proceso de adopción.
