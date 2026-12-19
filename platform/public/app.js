@@ -299,12 +299,80 @@
       <p>Comprobación de integridad documental para el piloto.</p>`);
   }
 
+  function stageLabel(item) {
+    if (!item) return "No disponible";
+    if (item.status === "mismatch") return "No coincide";
+    if (item.status === "unbound") return "Sin vinculación institucional";
+    if (item.status === "pending_registration") return "Pendiente de registro";
+    if (item.status === "not_verifiable") return "No verificable";
+    if (item.confirmed === false) return "Pendiente de registro";
+    const names = {open: "Abierto", closed: "Cerrado", delivered: "Entregado", acknowledged: "Acusado",
+      rejected: "Rechazado", approved: "Aprobado", inactive: "Inactivo", expired: "Expirado"};
+    return names[item.status] || item.status;
+  }
+
+  function freshnessLabel(trace) {
+    if (trace.freshness === "stale") return "Desactualizado";
+    if (trace.freshness === "not_verifiable" || trace.status === "not_verifiable") return "No verificable";
+    return "Vigente";
+  }
+
+  function renderInstitutional(trace) {
+    if (!trace) return "";
+    if (trace.status === "not_verifiable") {
+      const reason = escape(verificationNotes[trace.reason] || "No verificable por un error de infraestructura.");
+      return section("Trazabilidad blockchain del expediente", `<p><strong>No verificable</strong> · ${reason}</p>`)
+        + section("Validación técnica de infraestructura institucional", `<p><strong>No verificable</strong> · ${reason}</p>`);
+    }
+    const rows = [
+      ["Caso", stageLabel(trace.case)],
+      ["Transferencia", stageLabel(trace.handoff)],
+      ["Evidencia documental", stageLabel(trace.documents?.expediente)],
+      ["Decisión", stageLabel(trace.approval)],
+      ["Manifiesto", stageLabel(trace.manifest)],
+    ];
+    const smoke = trace.documents?.smoke || {};
+    const contracts = trace.contracts || {};
+    const roles = trace.participants?.roles || {};
+    const organizations = trace.participants?.organizations || {};
+    const contractLine = name => contracts[name]?.address
+      ? `<dt>${escape(name)}</dt><dd><code>${escape(contracts[name].address)}</code></dd>` : "";
+    const roleLine = name => {
+      const role = roles[name];
+      if (!role) return "";
+      return `<dt>Rol ${escape(name)}</dt><dd><code>${escape(role.account)}</code> · ${role.enabled ? "Habilitado on-chain" : "No habilitado"}</dd>`;
+    };
+    const orgLine = name => {
+      const organization = organizations[name];
+      if (!organization) return "";
+      return `<dt>Organización ${escape(name)}</dt><dd><code>${escape(organization.id)}</code> · ${organization.registered ? "Registrada on-chain" : "No registrada"}</dd>`;
+    };
+    return section("Trazabilidad blockchain del expediente", `
+      <p>${escape(trace.note || "Lectura institucional de solo lectura.")}</p>
+      <dl class="proof-list">${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}
+        <dt>Observación</dt><dd>${escape(freshnessLabel(trace))}${trace.observedAt ? " · " + escape(trace.observedAt) : ""}${trace.blockNumber ? " · bloque " + escape(trace.blockNumber) : ""}${trace.observationScope === "single-block" ? " · mismo bloque" : ""}</dd></dl>
+      <p>Los datos operativos del expediente no sustituyen una confirmación del contrato correspondiente.</p>`)
+      + section("Validación técnica de infraestructura institucional", `
+      <p>El smoke confirma el despliegue y no constituye evidencia del expediente CN-00.</p>
+      <dl class="proof-list">
+        <dt>Participantes</dt><dd>${trace.participants?.admin ? "Confirmados on-chain" : "No disponible"}</dd>
+        ${["requester", "source", "recipient"].map(orgLine).join("")}
+        ${["requester", "source", "receiver", "reviewer", "verifier"].map(roleLine).join("")}
+        <dt>Estado de verificación</dt><dd>${smoke.confirmed ? "Coincide" : smoke.verification === "mismatch" ? "No coincide" : "Pendiente de registro"}</dd>
+        ${smoke.version ? `<dt>Versión del smoke</dt><dd>${escape(smoke.version)}</dd>` : ""}
+        ${smoke.txHash ? `<dt>Transacción del smoke</dt><dd><code>${escape(smoke.txHash)}</code></dd>` : ""}
+        <dt>Red</dt><dd>Avalanche Fuji C-Chain (${escape(trace.chainId)})</dd>
+        <dt>Despliegue</dt><dd>Despliegue institucional</dd>
+        <dt>Perfil de lectura</dt><dd><code>${escape(trace.rpcProfileId)}</code></dd>
+        ${["ParticipantRegistry", "HandoffRegistry", "DocumentRegistry", "CaseRegistry", "ApprovalRegistry", "ManifestRegistry"].map(contractLine).join("")}</dl>`);
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = dossier.receptionStatus === "received";
     switch (step) {
       case 0:
-        return section("Inscripción de prueba", original
+        return renderInstitutional(dossier.institutional) + section("Inscripción de prueba", original
           ? `<p>Versión ${original.version} guardada en el expediente.</p><code>${escape(original.sha256)}</code>`
           : `<p>Asocia el documento sintético de Buin al expediente.</p>${button("Registrar inscripción", "inscripcion", role !== "gestor")}`);
       case 1:

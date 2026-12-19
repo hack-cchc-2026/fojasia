@@ -1,5 +1,6 @@
 """Exercise the public CN-00 shell in Chromium against synthetic HTTP responses."""
 
+from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +16,34 @@ CASE = {
     "id": "10000000-0000-4000-8000-000000000001",
     "reference": "FJ-0001", "role": "gestor",
     "document": None, "approval": None, "review": None, "checklist": [],
+    "institutional": {
+        "chainId": 43113, "rpcProfileId": "fuji-fojasia-institutional",
+        "note": "El expediente operativo FJ-0001 no está anclado como caso institucional.",
+        "binding": "unbound", "freshness": "current", "observedAt": "2026-12-19T12:00:00Z",
+        "blockNumber": 62925735, "observationScope": "single-block",
+        "case": {"status": "unbound", "confirmed": False},
+        "handoff": {"status": "unbound", "confirmed": False},
+        "approval": {"status": "unbound", "confirmed": False},
+        "manifest": {"status": "unbound", "confirmed": False},
+        "documents": {
+            "expediente": {"status": "unbound", "confirmed": False},
+            "smoke": {"confirmed": True, "version": 1, "txHash": "0x" + "ef" * 32, "verification": "match", "purpose": "infrastructure"},
+        },
+        "contracts": {
+            "ParticipantRegistry": {"address": "0x" + "11" * 20},
+            "HandoffRegistry": {"address": "0x" + "22" * 20},
+            "DocumentRegistry": {"address": "0x" + "cd" * 20},
+            "CaseRegistry": {"address": "0x" + "33" * 20},
+            "ApprovalRegistry": {"address": "0x" + "44" * 20},
+            "ManifestRegistry": {"address": "0x" + "55" * 20},
+        },
+        "participants": {
+            "admin": "0x" + "ab" * 20,
+            "organizations": {"source": {"id": "0x" + "66" * 32, "registered": True},
+                              "recipient": {"id": "0x" + "77" * 32, "registered": True}},
+            "roles": {"reviewer": {"account": "0x" + "88" * 20, "enabled": True}},
+        },
+    },
 }
 
 
@@ -39,7 +68,7 @@ class NavigationTest(unittest.TestCase):
         self.page = self.browser.new_page()
         self.addCleanup(self.page.close)
         self.opened = []
-        self.case = CASE.copy()
+        self.case = deepcopy(CASE)
         self.page.route("**/v1/cn-00/status", lambda route: route.fulfill(json={"status": "ok"}))
 
         def dossier(route):
@@ -55,6 +84,42 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_label("Credencial de tu rol").fill("local-browser-fixture")
         self.page.get_by_role("button", name="Abrir expediente").click()
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
+
+    def test_institutional_trace_keeps_unregistered_stages_pending(self):
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.page.goto(self.base + "#cn-00/expediente")
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Trazabilidad blockchain del expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Validación técnica de infraestructura institucional")).to_be_visible()
+        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
+        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("no constituye evidencia del expediente CN-00", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("mismo bloque", exact=False)).to_be_visible()
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
+    def test_document_mismatch_is_not_shown_as_pending_registration(self):
+        self.case["institutional"]["binding"] = "bound"
+        self.case["institutional"]["documents"]["expediente"] = {
+            "status": "mismatch", "confirmed": False, "version": "1",
+        }
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.page.goto(self.base + "#cn-00/expediente")
+        self.open_case()
+        expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Pendiente de registro", exact=True)).to_have_count(0)
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
+    def test_institutional_rpc_failure_still_opens_the_operational_case(self):
+        self.case["institutional"] = {
+            "status": "not_verifiable", "reason": "RPC_UNAVAILABLE", "freshness": "not_verifiable",
+        }
+        self.page.goto(self.base + "#cn-00/expediente")
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Inscripción de prueba")).to_be_visible()
+        expect(self.page.get_by_text("No verificable", exact=False)).to_have_count(2)
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
         self.page.goto(self.base)
