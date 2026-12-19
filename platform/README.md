@@ -228,8 +228,9 @@ ante una pregunta de deuda TGR. El ensayo previo con PostgreSQL desechable
 verificó con respuestas sintéticas la persistencia del SII, la comprobación
 asistida del CBR y el aislamiento por expediente. [Evidencia en #127](https://github.com/hack-cchc-2026/fojasia/issues/127#issuecomment-7871619079) · [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50518189694).
 
-La confirmación oficial por expediente requiere el vínculo privado autorizado.
-Las comprobaciones pendientes de TGR y CBR quedan registradas en
+La validación oficial por expediente requiere el vínculo privado autorizado y
+continúa en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178), junto
+con la evolución del asesor de CN-01. Las comprobaciones por portal quedan en
 [#93](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
 ### Evidencia oficial de TGR para el RAG
