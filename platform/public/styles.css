@@ -141,6 +141,8 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .property-alerts dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.35rem 1rem}
 .property-alerts dt{font-weight:600}
 .property-alerts dd{margin:0}
+.ops-grid{display:grid;gap:1rem}
+.ops-card h3{margin-bottom:.75rem}
 .proof-list{display:grid;grid-template-columns:minmax(7rem,auto) minmax(0,1fr);gap:.35rem 1rem}
 .proof-list dt{font-weight:600}
 .proof-list dd{min-width:0;margin:0}

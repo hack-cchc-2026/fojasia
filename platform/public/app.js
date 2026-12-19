@@ -81,11 +81,17 @@
   let properties = null;
   let propertyRole = "";
   let propertiesRequested = false;
+  let participantOps = false;
+  let opsCatalog = null;
+  let opsMessage = "";
+  let wallet = {provider: null, account: "", chainId: 0, role: null, reason: "", core: false, bound: false};
+  const FUJI_CHAIN = "0xa869";
+  const opsRoute = route + "/institutional";
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
     const publicPage = productMenu.some(([id]) => path === id) || ["inicio", "roadmap", "consulta", "area-de-trabajo"].includes(path);
-    scenario = Object.hasOwn(scenarios, path) || publicPage ? path : "inicio";
+    scenario = Object.hasOwn(scenarios, path) || publicPage || (participantOps && path === "operaciones") ? path : "inicio";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
 
@@ -131,8 +137,8 @@
     properties = (await (await api(propertyRoute)).json()).properties;
   }
 
-  function button(text, action, disabled = false) {
-    return `<button type="button" class="btn primary" data-action="${action}" ${busy || disabled ? "disabled" : ""}>${text}</button>`;
+  function button(text, action, disabled = false, operation = "") {
+    return `<button type="button" class="btn primary" data-action="${action}" ${operation ? `data-operation="${operation}"` : ""} ${busy || disabled ? "disabled" : ""}>${text}</button>`;
   }
 
   function section(title, body) {
@@ -663,6 +669,137 @@
     }
   }
 
+  const announcedProviders = [];
+  window.addEventListener("eip6963:announceProvider", event => {
+    if (event.detail?.provider?.request) announcedProviders.push(event.detail);
+  });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+  function detectWallet() {
+    const core = announcedProviders.find(item => item.info?.rdns === "app.core.extension");
+    if (core?.provider?.request) return {provider: core.provider, core: true};
+    if (window.avalanche?.request) return {provider: window.avalanche, core: true};
+    const injected = announcedProviders.find(item => item.provider?.request);
+    if (injected) return {provider: injected.provider, core: false};
+    return {provider: null, core: false};
+  }
+
+  function listenWallet(provider) {
+    if (!provider?.on || provider.__fojasiaBound) return;
+    provider.__fojasiaBound = true;
+    provider.on("accountsChanged", accounts => {
+      wallet.account = accounts?.[0] || "";
+      wallet.role = null;
+      wallet.bound = false;
+      if (scenario === "operaciones") void perform(loadOperations);
+    });
+    provider.on("chainChanged", chainId => {
+      wallet.chainId = Number.parseInt(chainId, 16) || 0;
+      if (scenario === "operaciones") render();
+    });
+  }
+
+  async function connectWallet() {
+    const detected = detectWallet();
+    wallet.provider = detected.provider;
+    wallet.core = detected.core;
+    if (!wallet.provider) {
+      opsMessage = "No se detectó Core Wallet. Instala la extensión y vuelve a conectar.";
+      return;
+    }
+    listenWallet(wallet.provider);
+    const accounts = await wallet.provider.request({method: "eth_requestAccounts"});
+    wallet.account = accounts?.[0] || "";
+    wallet.chainId = Number.parseInt(await wallet.provider.request({method: "eth_chainId"}), 16) || 0;
+    if (!wallet.account) {
+      opsMessage = "La wallet no expuso una cuenta.";
+      return;
+    }
+    if (wallet.chainId !== 43113) {
+      opsMessage = "Cambia Core Wallet a Avalanche Fuji, chain ID 43113.";
+      wallet.role = null;
+      return;
+    }
+    const identified = await (await api(opsRoute + "/wallet", {method: "POST", body: {account: wallet.account, chainId: 43113}})).json();
+    wallet.role = identified.role;
+    wallet.reason = identified.reason || "";
+    wallet.bound = false;
+    if (!identified.enabled) {
+      opsMessage = "La wallet no tiene un rol institucional habilitado.";
+      return;
+    }
+    const challenge = await (await api(opsRoute + "/wallet/challenge", {method: "POST", body: {
+      account: wallet.account, chainId: 43113,
+    }})).json();
+    const signature = await wallet.provider.request({
+      method: "personal_sign",
+      params: ["0x" + Array.from(new TextEncoder().encode(challenge.message)).map(byte => byte.toString(16).padStart(2, "0")).join(""), wallet.account],
+    });
+    const bound = await (await api(opsRoute + "/wallet/bind", {method: "POST", body: {
+      account: wallet.account, chainId: 43113, nonce: challenge.nonce, signature,
+    }})).json();
+    wallet.bound = Boolean(bound.bound);
+    opsMessage = wallet.bound ? "Wallet vinculada al actor autenticado." : "No se pudo demostrar el control de la wallet.";
+  }
+
+  function disconnectWallet() {
+    wallet.account = "";
+    wallet.role = null;
+    wallet.reason = "";
+    wallet.bound = false;
+    opsMessage = "Wallet desconectada de esta sesión.";
+  }
+
+  async function loadOperations() {
+    if (!participantOps || !credential) return;
+    opsCatalog = await (await api(opsRoute)).json();
+    if (wallet.account && wallet.chainId === 43113) {
+      const identified = await (await api(opsRoute + "/wallet", {method: "POST", body: {account: wallet.account, chainId: 43113}})).json();
+      wallet.role = identified.role;
+      wallet.reason = identified.reason || "";
+    }
+  }
+
+  function renderOperations() {
+    const detected = detectWallet();
+    const chainOk = wallet.chainId === 43113;
+    const operations = opsCatalog?.operations || [];
+    const cards = operations.map(item => {
+      const ready = item.status === "READY" && wallet.role === item.role && wallet.bound && chainOk && item.submitAllowed;
+      const simulate = item.status === "READY" && wallet.role === item.role && wallet.bound && chainOk && item.custody === "participant";
+      return `<article class="card ops-card"><h3>${escape(item.id)} · ${escape(item.purpose)}</h3>
+        <dl class="proof-list">
+          <dt>Método</dt><dd><code>${escape(item.method)}</code></dd>
+          <dt>Rol requerido</dt><dd>${escape(item.role)}</dd>
+          <dt>Contrato</dt><dd>${escape(item.contract)} · <code>${escape(item.contractAddress)}</code></dd>
+          <dt>Red</dt><dd>Avalanche Fuji C-Chain (43113)</dd>
+          <dt>Estado</dt><dd><span class="badge ${item.status === "CONFIRMED" ? "green" : item.status === "READY" ? "blue" : "orange"}">${escape(item.status)}</span></dd>
+          <dt>Dependencias</dt><dd>${item.dependsOn.length ? escape(item.dependsOn.join(", ")) : "Ninguna"}</dd>
+          <dt>Límite de gas</dt><dd>${escape(item.gasLimit)}</dd>
+          <dt>Firmante esperado</dt><dd><code>${escape(item.expectedSigner)}</code></dd>
+          ${item.txHash ? `<dt>Transacción</dt><dd><code>${escape(item.txHash)}</code></dd>` : ""}
+        </dl>
+        ${item.custody === "institutional" ? "<p>Custodia institucional. Esta interfaz solo muestra el estado público y el recibo.</p>" : ""}
+        ${item.role === "reviewer" && item.id === "A7" ? "<p>Verifier permanece en solo lectura. Owner no participa.</p>" : ""}
+        <div class="rowflex wrap gap">
+          ${button("Simular", "ops-simulate", !simulate, item.id)}
+          ${button("Solicitar firma", "ops-sign", !ready, item.id)}
+        </div>
+        ${item.status === "UNCERTAIN" && item.intentId ? `<div class="rowflex wrap gap"><input data-recover-hash="${escape(item.id)}" placeholder="Hash de transacción" autocomplete="off"><button class="secondary" data-action="ops-recover" data-operation="${escape(item.id)}" data-intent="${escape(item.intentId)}">Incorporar hash</button></div><p>La operación está incierta. No repetir el envío. Incorporar el hash solo con la credencial autorizada.</p>` : ""}
+        ${item.status === "READY" && !item.submitAllowed ? "<p>El envío Fuji permanece bloqueado por el servidor.</p>" : ""}
+      </article>`;
+    }).join("");
+    return `<section class="card">
+      <p>Cada integrante firma solo con su wallet. La conexión no sustituye la credencial del servidor.</p>
+      <p>Core Wallet · ${detected.core ? "detectada" : "no detectada"} · ${wallet.account ? `<code>${escape(wallet.account)}</code>` : "sin cuenta"} · chain ${escape(wallet.chainId || "—")}</p>
+      <p>Rol on-chain · ${escape(wallet.role || "sin rol")} ${wallet.reason ? "· " + escape(wallet.reason) : ""} · ${wallet.bound ? "control demostrado" : "sin vinculación"}</p>
+      <div class="rowflex wrap gap">${button("Conectar wallet", "ops-connect")}${button("Desconectar", "ops-disconnect", !wallet.account)}</div>
+      ${opsMessage ? `<p class="callout warn" role="status">${escape(opsMessage)}</p>` : ""}
+      ${opsCatalog ? `<p>Plan <code>${escape(opsCatalog.planHash)}</code> · escrituras Fuji ${opsCatalog.fujiWritesEnabled ? "habilitadas" : "bloqueadas"}</p>` : "<p>Cargando operaciones…</p>"}
+      </section>
+      <section class="ops-grid">${cards}</section>`;
+  }
+
   function render() {
     const current = inDossier();
     const activeMenu = scenario === "consulta" ? "llaves" : productMenu.some(([id]) => id === scenario) ? scenario : "agente";
@@ -679,8 +816,8 @@
           `<a href="#${id}" ${activeMenu === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>
         <div class="rowflex wrap gap workspace-actions">
           ${scenario === "consulta" ? '<span class="badge green">Solo consulta</span>'
-            : dossier ? `<span>${escape(roles[dossier.role])}</span><a class="btn secondary" href="#cn-00/expediente">Área de trabajo</a>${button("Cerrar sesión", "logout")}`
-            : '<a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a>'}
+            : dossier ? `<span>${escape(roles[dossier.role])}</span><a class="btn secondary" href="#cn-00/expediente">Área de trabajo</a>${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}${button("Cerrar sesión", "logout")}`
+            : `${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}<a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a>`}
         </div>
       </div>${showScenarios ? `<div class="max pad rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
@@ -700,6 +837,7 @@
           <aside class="workspace-aside" aria-label="Contexto del expediente">${renderProgress()}${timeline()}</aside>
         </div>` : renderDossierEntry()}`
           : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}`
+          : scenario === "operaciones" ? `${feedback}<h2 class="page-title" id="screen-title" tabindex="-1">Operaciones institucionales</h2>${dossier ? renderOperations() : renderWorkspaceEntry()}`
           : scenario === "area-de-trabajo" ? `${feedback}${renderWorkspaceEntry()}`
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
@@ -771,6 +909,81 @@
     if (!target || busy) return;
     const action = target.dataset.action;
     if (!action) return;
+    if (action === "ops-connect") {
+      void perform(connectWallet);
+      return;
+    }
+    if (action === "ops-disconnect") {
+      disconnectWallet();
+      render();
+      return;
+    }
+    if (action === "ops-recover") {
+      void perform(async () => {
+        if (!wallet.account || wallet.chainId !== 43113) throw {status: 409, code: "wrong_chain"};
+        const field = app.querySelector(`[data-recover-hash="${target.dataset.operation}"]`);
+        const txHash = (field?.value || "").trim();
+        await api(opsRoute + "/intents/recover", {method: "POST", body: {
+          intentId: target.dataset.intent, account: wallet.account, chainId: 43113, txHash,
+        }});
+        opsMessage = "Hash incorporado. Se conciliará sin retransmitir.";
+        await loadOperations();
+      });
+      return;
+    }
+    if (action === "ops-simulate" || action === "ops-sign") {
+      void perform(async () => {
+        if (!wallet.account || wallet.chainId !== 43113) throw {status: 409, code: "wrong_chain"};
+        if (!wallet.bound) throw {status: 403, code: "wallet_unbound"};
+        if (action === "ops-simulate") {
+          const simulated = await (await api(opsRoute + "/simulate", {method: "POST", body: {
+            operationId: target.dataset.operation, account: wallet.account, chainId: 43113,
+          }})).json();
+          opsMessage = `Simulación de solo lectura lista para ${simulated.operationId}.`;
+          await loadOperations();
+          return;
+        }
+        const intent = await (await api(opsRoute + "/intents", {method: "POST", body: {
+          operationId: target.dataset.operation, account: wallet.account, chainId: 43113,
+        }})).json();
+        const checked = await (await api(opsRoute + "/intents/revalidate", {method: "POST", body: {
+          intentId: intent.intentId, account: wallet.account, chainId: 43113,
+        }})).json();
+        if (!checked.submitAllowed) {
+          opsMessage = "El servidor bloqueó la firma y el envío en Fuji.";
+          await loadOperations();
+          return;
+        }
+        try {
+          const txHash = await wallet.provider.request({
+            method: "eth_sendTransaction",
+            params: [checked.walletTx || {
+              from: checked.account, to: checked.to, data: checked.data, value: "0x0",
+              chainId: FUJI_CHAIN, nonce: "0x" + Number(checked.nonce).toString(16),
+              gas: "0x" + Number(checked.gasLimit).toString(16),
+              gasPrice: "0x" + BigInt(checked.gasPrice).toString(16),
+            }],
+          });
+          await api(opsRoute + "/intents/report", {method: "POST", body: {
+            intentId: checked.intentId, account: wallet.account, chainId: 43113, txHash,
+          }});
+        } catch (error) {
+          if (error?.code === 4001) {
+            await api(opsRoute + "/intents/reject", {method: "POST", body: {
+              intentId: checked.intentId, account: wallet.account, chainId: 43113,
+            }});
+            opsMessage = "Firma rechazada en la wallet.";
+          } else {
+            await api(opsRoute + "/intents/uncertain", {method: "POST", body: {
+              intentId: checked.intentId, account: wallet.account, chainId: 43113,
+            }});
+            opsMessage = "El envío quedó incierto. Conciliar antes de cualquier otra acción. No repetir la operación.";
+          }
+        }
+        await loadOperations();
+      });
+      return;
+    }
     if (action === "edit-case-role") {
       selectCaseRole("");
       return;
@@ -897,6 +1110,7 @@
   async function restoreWorkspace() {
     await refresh();
     if (scenario === "mis-propiedades") await loadProperties();
+    if (scenario === "operaciones") await loadOperations();
   }
 
   function openWorkspaceLink() {
@@ -924,6 +1138,7 @@
     selection();
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
+    else if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
     else render();
     if (scenario === "cero-reparo" && !publicFuji) void loadPublicFuji();
     document.querySelector("#screen-title").focus({preventScroll: true});
@@ -938,9 +1153,16 @@
     if (scenario === "cero-reparo") void loadPublicFuji();
   }
   api(route + "/status")
-    .then(() => { serviceStatus = "API y agente conectados"; })
+    .then(async response => {
+      const payload = await response.json();
+      participantOps = payload.participantOps === true;
+      serviceStatus = "API y agente conectados";
+    })
     .catch(() => { serviceStatus = "Servicios temporalmente no disponibles"; })
     .finally(() => {
+      selection();
+      if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
+      else render();
       const status = document.querySelector("#service-status");
       if (status) status.textContent = serviceStatus;
     });

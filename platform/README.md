@@ -121,6 +121,15 @@ recibos de Fuji ya confirmados, añade `--fuji` para probar coincidencia y copia
 alterada. Las credenciales por rol se generan localmente y se entregan por el
 canal privado autorizado.
 
+## FIA-080-R4 · Interfaz de firma
+
+El módulo de operaciones institucionales permanece apagado salvo
+`FOJASIA_PARTICIPANT_OPS=1`. El envío Fuji sigue bloqueado en el servidor.
+La lectura institucional no autoriza ejecución. La wallet debe demostrar
+control con un desafío firmado. La documentación de arquitectura,
+operación y pruebas está en
+[fia-080-r4-participant-signing.md](docs/fia-080-r4-participant-signing.md).
+
 ## Agente CN-00 con LangGraph y Playwright
 
 LangGraph conduce la propuesta de CN-00. Si la inscripción está disponible,
