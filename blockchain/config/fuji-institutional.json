@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "1.0.0",
+  "issue": 77,
+  "flowId": "FJ-0001",
+  "environment": "fuji-c-chain",
+  "chainId": 43113,
+  "profileId": "fuji-fojasia-institutional",
+  "gate": "PREPARE_ONLY",
+  "owner": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+  "registrar": "0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4",
+  "historicalDocumentRegistry": {
+    "address": "0x80F5ec1E80f227438d490A22c522aC94c1Ed086c",
+    "registrar": "0x862b325d19d2747D4A5DFE1457BBa8F76F644541",
+    "contractVersion": "1.0.0",
+    "codeHash": "0xd969213d73ed89e45bfd6fdb156920af4b1607480f81416065c62815ba2e1afb",
+    "txHash": "0x8ed32eea136d98c8f9c8c3e0479518e58cf4319c04eaac3be50ac6d89ac6524c",
+    "preserve": true
+  },
+  "organizations": {
+    "requester": "0xe5ef6052e6d155b5ec501fcee8698bd79c3410976f57b1161c79fc0e7c1b7d25",
+    "source": "0x0ccafaebac970729b4c95701e3bf155f667eea5525f0bfd1b9a75b527b2513b5",
+    "recipient": "0x13724e82008cd4aef08fbb12602c0e0ed2ebbaec43d9bbee38250fc67c418ce4"
+  },
+  "roles": {
+    "requester": "0x14099E209BA3De3bCf7D22E87F87314513ae0a86",
+    "source": "0xFa282107229Dcb94Acb913cC1d4e0442734F4c23",
+    "receiver": "0x7bef022Aa82B252f863d3072266def58D54D29bF",
+    "reviewer": "0x918263ab70a889540DD8d0B7c841d5f7b56d42C5",
+    "verifier": "0xD84228dAC7635B57c9543955014eb61976EABcF5"
+  },
+  "custody": {
+    "ownerKeystoreEnv": "FOJASIA_OWNER_KEYSTORE",
+    "ownerPassword": "interactive-tty",
+    "registrarKeystoreEnv": "FOJASIA_KEYSTORE",
+    "registrarPasswordFileEnv": "FOJASIA_PASSWORD_FILE",
+    "directoryMode": "0700",
+    "fileMode": "0600"
+  }
+}
