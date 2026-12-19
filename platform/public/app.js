@@ -194,8 +194,9 @@
     properties = (await (await api(propertyRoute)).json()).properties;
   }
 
-  function button(text, action, disabled = false, operation = "") {
-    return `<button type="button" class="btn primary" data-action="${action}" ${operation ? `data-operation="${operation}"` : ""} ${busy || disabled ? "disabled" : ""}>${text}</button>`;
+  function button(text, action, disabled = false, operation = "", attempt = "") {
+    return `<button type="button" class="btn primary" data-action="${action}" ${operation ? `data-operation="${operation}"` : ""}
+      ${attempt ? `data-attempt="${escape(attempt)}"` : ""} ${busy || disabled ? "disabled" : ""}>${text}</button>`;
   }
 
   function section(title, body) {
@@ -888,7 +889,8 @@
     ok: "Lectura confirmada", not_found: "Sin resultado", source_unavailable: "Fuente indisponible",
     manual_required: "Revisión asistida", layout_changed: "Respuesta sin confirmar",
     permission_required: "Falta un vínculo autorizado", rejected: "Descartado", not_applicable: "Ya no aplica",
-    busy: "Lector ocupado",
+    busy: "Lector ocupado", review_confirmed: "Revisión confirmada por la cuenta",
+    review_expired: "Confirmación de revisión vencida",
   };
   const workspaceNext = {
     manual_required: "Continúa por el canal oficial con un operador autorizado. Puedes consultar de nuevo después de la revisión.",
@@ -1189,6 +1191,27 @@
       : `<p>${escape(guidance)}</p>`;
   }
 
+  function conversationStepControls(item, active) {
+    const discard = button("Descartar paso", "conversation-reject", false, item.id, item.review?.attemptId);
+    if (item.status === "manual_required") {
+      const review = item.review;
+      if (!review) return "";
+      const portal = officialPortals[item.tool]?.url === review.sourceUrl
+        ? `<a href="${escape(review.sourceUrl)}" target="_blank" rel="noopener noreferrer">Abrir portal oficial</a>` : "";
+      const act = review.expired ? "conversation-execute" : "conversation-confirm_review";
+      const label = review.expired ? "Iniciar nueva consulta" : "Confirmar revisión y volver a consultar";
+      return `<p>${escape(review.requirement)}</p>
+        <p>Responsable · ${escape(review.responsible)}</p>
+        <p>${escape(review.nextStep)}</p>
+        ${review.expired ? "<p>La confirmación anterior venció.</p>" : ""}
+        <div class="rowflex wrap gap">${portal}
+          ${button(label, act, active, item.id, review.attemptId)}${discard}</div>`;
+    }
+    if (item.status !== "planned" && !workspaceNext[item.status]) return "";
+    const label = item.status === "planned" ? "Ejecutar lectura" : "Reintentar lectura";
+    return `<div class="rowflex wrap gap">${button(label, "conversation-execute", active, item.id)}${discard}</div>`;
+  }
+
   function updateConversationPanels() {
     const left = app.querySelector("#conversation-messages");
     if (!left) return;
@@ -1207,9 +1230,7 @@
       <ol class="timeline-list">${tasks.map(item => `<li><strong>${escape(item.title)}</strong>
          <p>${escape(workspaceLabels[item.status])}</p>
          ${item.events.length ? `<ul>${item.events.map(event => `<li>${escape(workspaceLabels[event.stage])}</li>`).join("")}</ul>` : ""}
-         ${item.status === "planned" || workspaceNext[item.status] ? `<div class="rowflex wrap gap">
-           ${button(item.status === "planned" ? "Ejecutar lectura" : item.status === "manual_required" ? "Confirmar revisión y volver a consultar" : "Reintentar lectura", "conversation-execute", Boolean(active), item.id)}
-           ${button("Descartar paso", "conversation-reject", false, item.id)}</div>` : ""}</li>`).join("")}</ol>`
+         ${conversationStepControls(item, Boolean(active))}</li>`).join("")}</ol>`
       : "<p>Las preguntas informativas aparecen en la conversación.</p>";
   }
 
@@ -1218,7 +1239,8 @@
     const result = await (await api(route + "/conversacion")).json();
     if (session === credential && showingCaseConversation() &&
         (!conversationState || result.revision >= conversationState.revision)) {
-      const changed = result.revision !== conversationState?.revision || result.preview !== conversationState?.preview;
+      const changed = result.revision !== conversationState?.revision || result.preview !== conversationState?.preview ||
+        result.steps.some((item, index) => item.review?.expired !== conversationState?.steps[index]?.review?.expired);
       conversationState = result;
       return changed;
     }
@@ -1227,7 +1249,10 @@
 
   function scheduleConversationPoll() {
     clearTimeout(conversationPoll);
-    if (!showingCaseConversation() || !credential || !conversationState?.steps.some(step => step.status === "running")) return;
+    if (!showingCaseConversation() || !credential || !conversationState) return;
+    const running = conversationState.steps.some(step => step.status === "running");
+    const awaitingReview = conversationState.steps.some(step => step.review && !step.review.expired);
+    if (!running && !awaitingReview) return;
     conversationPoll = setTimeout(async () => {
       try {
         if (await loadConversation()) {
@@ -1245,7 +1270,7 @@
         }
       }
       scheduleConversationPoll();
-    }, 450);
+    }, running ? 450 : 10_000);
   }
 
   function renderStage(delivery) {
@@ -1538,6 +1563,10 @@
 
   function explain(error) {
     if (error.code === "workspace_certificate_unavailable") return "La copia temporal del certificado venció. Puedes obtener una nueva desde el plan.";
+    if (error.code === "workspace_review_expired") return "La confirmación venció. Puedes iniciar una nueva consulta desde el plan.";
+    if (error.code === "workspace_review_changed") return "El intento cambió. Revisa el estado actualizado en el plan.";
+    if (error.code === "workspace_review_required") return "Confirma la revisión del intento actual antes de consultar de nuevo.";
+    if (error.code === "workspace_review_forbidden") return "El vínculo autorizado para esta consulta ya no está disponible.";
     if (error.code === "public_guidance_unavailable") return "Las fuentes de orientación están temporalmente indisponibles. Vuelve a intentar la pregunta.";
   if (error.code === "assessment_role_format") return "Ingresa la manzana y el predio, ambos mayores que cero, separados por un guion.";
   if (error.code === "assessment_not_public") return "La versión publicada todavía limita la consulta a los predios habilitados. Puedes consultar el avalúo en el portal oficial del SII.";
@@ -1608,13 +1637,18 @@
       void perform(() => download(`${route}/conversacion/pasos/${target.dataset.operation}/certificado`, "certificado-contribuciones.pdf"));
       return;
     }
-    if (action === "conversation-execute" || action === "conversation-reject") {
-      const stepId = target.dataset.operation;
+    if (["conversation-execute", "conversation-reject", "conversation-confirm_review"].includes(action)) {
+      const {operation: stepId, attempt} = target.dataset;
       showPublicBrowser = false;
       void perform(async () => {
-        conversationState = await (await api(`${route}/conversacion/pasos/${stepId}`, {
-          method: "POST", body: {action: action === "conversation-execute" ? "execute" : "reject", requestId: crypto.randomUUID()},
-        })).json();
+        try {
+          conversationState = await (await api(`${route}/conversacion/pasos/${stepId}`, {
+            method: "POST", body: {action: action.slice("conversation-".length), requestId: crypto.randomUUID(), attemptId: attempt},
+          })).json();
+        } catch (error) {
+          if (attempt && error.status === 409) await loadConversation().catch(() => {});
+          throw error;
+        }
       });
       return;
     }

@@ -9,12 +9,17 @@ from psycopg.types.json import Jsonb
 
 from fojasia_api.app import ApiError
 
+from .case_source_evidence import CBR_URL, SII_URL
+from .tgr_evidence import OFFICIAL_URL as TGR_URL
+
 
 TOOLS = {
     "tgr": {"title": "Consultar certificado de contribuciones", "institution": "TGR", "operation": "contribution-debt"},
     "sii": {"title": "Consultar avalúo fiscal", "institution": "SII", "operation": "assessment"},
     "cbr": {"title": "Consultar índice de propiedad", "institution": "CBR de Buin", "operation": "property-index"},
 }
+REVIEW_PORTALS = {"tgr": TGR_URL, "sii": SII_URL, "cbr": CBR_URL}
+REVIEW_WINDOW = timedelta(minutes=15)
 RESULT_STATUS = {"ok", "not_found", "manual_required", "source_unavailable", "layout_changed", "permission_required"}
 PHASES = ("portal", "form", "waiting")
 READ_INTENT = re.compile(r"\b(?:consult\w*|verific\w*|revis\w*|obt[eé]n\w*|busc\w*|solicit\w*|descarg\w*|saca\w*)\b", re.I)
@@ -56,6 +61,19 @@ def add_message(state, kind, text, *, citations=()):
 def stale_step(state):
     return next((step for step in state["steps"] if step["status"] == "running"
                  and now() - datetime.fromisoformat(step["startedAt"]) > timedelta(seconds=75)), None)
+
+
+def assisted_review(step, instant):
+    if step["status"] != "manual_required":
+        return None
+    expires_at = datetime.fromisoformat(step["events"][-1]["at"]) + REVIEW_WINDOW
+    return {
+        "attemptId": step["attempt"], "expiresAt": expires_at.isoformat(), "expired": expires_at <= instant,
+        "sourceUrl": REVIEW_PORTALS[step["tool"]], "responsible": "Cuenta que inició la lectura",
+        "requirement": "Completa la verificación solicitada por la institución en su portal.",
+        "nextStep": "Inicia una nueva consulta desde FojasIA." if expires_at <= instant
+        else "Vuelve al plan y confirma la revisión para iniciar otra consulta.",
+    }
 
 
 class Workspace:
@@ -105,6 +123,8 @@ class Workspace:
         for step in state["steps"]:
             if step.get("attempt") in ready:
                 step["certificateReady"] = True
+            if review := assisted_review(step, instant):
+                step["review"] = review
         preview = frames.get(active["phase"]) if active else None
         return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {
             "preview": preview, "browserFrames": frames,
@@ -161,33 +181,50 @@ class Workspace:
         self.event(step, "starting")
         return step["tool"], step["attempt"]
 
-    def step_action(self, scope, step_id, action, mode, request_id):
+    def step_action(self, scope, step_id, action, mode, request_id, *, review_attempt=None, can_review):
         def update(state):
             step = next((step for step in state["steps"] if step["id"] == step_id), None)
             if step is None:
                 raise ApiError(404, "workspace_step_missing")
             if request_id in state["requests"]:
                 return None
-            if step["status"] == "running" and action == "execute":
+            if step["status"] == "running" and action == "execute" and review_attempt is None:
                 return None
             renew_tgr = action == "execute" and step["tool"] == "tgr" and step["status"] == "ok"
             if not renew_tgr and step["status"] not in {"planned", "manual_required", "source_unavailable", "layout_changed", "not_found", "permission_required"}:
                 raise ApiError(409, "workspace_step_unchanged")
+            review = assisted_review(step, now())
+            if review and review_attempt != review["attemptId"]:
+                raise ApiError(409, "workspace_review_changed")
+            if not review and (action == "confirm_review" or review_attempt is not None):
+                raise ApiError(409, "workspace_review_changed")
             if action == "reject":
                 step.update(status="rejected", phase=None)
-                self.event(step, "rejected")
+                self.event(step, "rejected", attempt=review_attempt)
                 state["requests"] = (state["requests"] + [request_id])[-50:]
                 return None
+            if review:
+                if action == "confirm_review" and review["expired"]:
+                    raise ApiError(409, "workspace_review_expired")
+                if action == "execute" and not review["expired"]:
+                    raise ApiError(409, "workspace_review_required")
+                if not can_review(step["tool"]):
+                    raise ApiError(403, "workspace_review_forbidden")
             if any(other["status"] == "running" for other in state["steps"]):
                 raise ApiError(409, "workspace_step_running")
+            if review:
+                self.event(step, "review_expired" if review["expired"] else "review_confirmed", attempt=review_attempt)
             state["requests"] = (state["requests"] + [request_id])[-50:]
             return self.begin(step, mode)
 
         return self.change(scope, update)
 
     @staticmethod
-    def event(step, stage):
-        step["events"] = (step["events"] + [{"id": str(uuid4()), "stage": stage, "at": now().isoformat()}])[-20:]
+    def event(step, stage, *, attempt=None):
+        event = {"id": str(uuid4()), "stage": stage, "at": now().isoformat()}
+        if attempt is not None:
+            event["attemptId"] = attempt
+        step["events"] = (step["events"] + [event])[-20:]
 
     def progress(self, scope, attempt, stage, preview):
         if stage not in PHASES:
