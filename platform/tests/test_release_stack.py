@@ -54,6 +54,7 @@ class DeliveryTest(unittest.TestCase):
             (assets / name).write_bytes(b"%PDF-fixture")
         (assets / "index.html").write_bytes(cd.frontend.MARKER)
         (assets / "portada-predial.jpg").write_bytes(b"\xff\xd8\xff-fixture")
+        (assets / "video-proceso.mp4").write_bytes(b"\x00\x00\x00\x20ftypisom")
 
     def test_backend_agent_and_frontend_promote_together(self):
         cd.deploy_latest()

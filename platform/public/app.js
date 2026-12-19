@@ -63,7 +63,7 @@
   let serviceStatus = "Comprobando conexión…";
   let dossier = null;
   let step = 0;
-  let scenario = "agente";
+  let scenario = "inicio";
   let busy = false;
   let message = "";
   let evidence = null;
@@ -80,8 +80,8 @@
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
-    const publicPage = productMenu.some(([id]) => path === id) || ["roadmap", "consulta"].includes(path);
-    scenario = Object.hasOwn(scenarios, path) || publicPage ? path : "agente";
+    const publicPage = productMenu.some(([id]) => path === id) || ["inicio", "roadmap", "consulta"].includes(path);
+    scenario = Object.hasOwn(scenarios, path) || publicPage ? path : "inicio";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
 
@@ -210,6 +210,22 @@
         ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole}</span></a>`)}
       </aside>
     </div>`;
+  }
+
+  function renderLanding() {
+    return `<section class="landing-hero" aria-labelledby="screen-title">
+      <div class="landing-copy"><p class="product-kicker">FojasIA</p>
+        <h2 id="screen-title" tabindex="-1">Estudio de títulos, documento por documento</h2>
+        <p>Busca un predio con el agente y revisa de dónde viene cada antecedente.</p>
+        <div class="rowflex wrap gap">
+          <a class="btn primary search-action" href="#agente">Iniciar el agente</a>
+          <a class="btn secondary" href="#cero-reparo">Ver el gemelo digital</a>
+        </div>
+      </div>
+      <video controls playsinline muted preload="metadata" poster="portada-predial.jpg" aria-label="Video del proceso de estudio de títulos">
+        <source src="video-proceso.mp4" type="video/mp4">
+      </video>
+    </section>`;
   }
 
   function renderPublicConsultation() {
@@ -576,7 +592,7 @@
     const pageFeedback = loginOpen ? "" : feedback;
     app.innerHTML = `
       <header><div class="max pad app-header">
-        <a class="brand-link" href="#agente" aria-label="Inicio de FojasIA">
+        <a class="brand-link" href="#inicio" aria-label="Inicio de FojasIA">
           <div><h1>Data Bien Raíz</h1><div class="sub">Chile</div></div>
         </a>
         <nav class="product-menu" aria-label="Principal">${productMenu.map(([id, label]) =>
@@ -595,7 +611,7 @@
         `<li><a href="#${scenario}/${id}" data-step="${i}" class="${step === i ? "active" : ""}" ${step === i ? 'aria-current="step"' : ""}>${escape(label)}</a></li>`
       ).join("")}</ol></nav>` : ""}</header>
       <main class="app-main">
-        ${scenario === "agente" ? renderEntry(pageFeedback) : current ? `
+        ${scenario === "inicio" ? `${pageFeedback}${renderLanding()}` : scenario === "agente" ? renderEntry(pageFeedback) : current ? `
         <section class="case-banner rowflex between wrap"><div><strong>${escape(dossier?.reference || "Piloto CN-00")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
         ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</section>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
