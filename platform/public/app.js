@@ -68,6 +68,8 @@
   let assessmentQuery = null;
   let assessment = null;
   let assessmentNavigation = null;
+  let pendingPublicTools = [];
+  let publicRequestedTool = null;
   let browserSelection = null;
   let liveBrowser = null;
   let showPublicBrowser = false;
@@ -311,14 +313,15 @@
     }
   }
 
-  function addPublicMessage(kind, text, link = false, steps = []) {
-    publicMessages = [...publicMessages, {kind, text, citations: [], link, steps}].slice(-24);
+  function addPublicMessage(kind, text, link = false, steps = [], workspaceLink = false) {
+    publicMessages = [...publicMessages, {kind, text, citations: [], link, steps, workspaceLink}].slice(-24);
   }
 
   function startPublicAssessment(parcel) {
     publicParcel = {...parcel};
     assessmentQuery = parcel;
     assessment = null;
+    publicRequestedTool = null;
     awaitingParcel = false;
     showPublicBrowser = true;
     assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
@@ -366,6 +369,28 @@
     const asksLookup = role || /\b(?:aval[uú]o|cons[uú]lta[\p{L}]*|busc[\p{L}]*)\b/iu.test(phrase);
     const asksSource = /\b(?:fuente|enlace|portal|de d[oó]nde)\b/iu.test(phrase);
     const asksStrategy = /\b(?:compr(?:ar|a|aventa)|vender|reserv(?:ar|a)|ofert(?:ar|a)|dominio|(?:t[ií]tulos?|hipotecas?|grav[aá]menes|prohibiciones|contribuciones|deuda)|valor comercial|tasaci[oó]n)\b/iu.test(phrase);
+    const explanatory = /^\W*(?:c[oó]mo|qu[eé] (?:es|acredita|significa|documentos)|est[aá] disponible|d[oó]nde)\b/iu.test(phrase);
+    const request = /^\W*(?:y\s+(?:el|la)\s+|(?:el\s+)?certificado de contribuciones\b)/iu.test(phrase)
+      || /\b(?:consult\p{L}*|verific\p{L}*|revis\p{L}*|obt[eé]n\p{L}*|busc\p{L}*|solicit\p{L}*|descarg\p{L}*|saca\p{L}*)\b/iu.test(phrase);
+    const all = /\b(?:los tres tr[aá]mites|las tres consultas)\b/iu.test(phrase);
+    const privateTools = [
+      ["tgr", /\b(?:tgr|tesorer[ií]a|contribuciones)\b/iu],
+      ["cbr", /\b(?:cbr(?: de buin)?|conservador de buin|[íi]ndice de propiedad)\b/iu],
+    ].filter(([, pattern]) => all || pattern.test(phrase)).map(([tool]) => tool);
+    if (request && !explanatory && privateTools.length) {
+      pendingPublicTools = privateTools;
+      publicRequestedTool = privateTools[0];
+      const needed = privateTools.includes("cbr")
+        ? "Para el índice de Buin se requiere la foja, el número y el año de la inscripción vinculada al expediente."
+        : "Para el certificado de contribuciones necesito usar el predio autorizado del expediente.";
+      addPublicMessage("agent", `${needed} Abre tu enlace personal del área de trabajo para continuar la lectura.`, false, [], true);
+      if (all && publicParcel.role && publicParcel.commune) {
+        startPublicAssessment({role: publicParcel.role.trim(), commune: publicParcel.commune.trim()});
+      } else {
+        render();
+      }
+      return;
+    }
     if (asksStrategy) {
       askPublicGuidance(text, role, commune);
       return;
@@ -838,6 +863,10 @@
     source_unavailable: "Vuelve a ejecutar la lectura cuando la fuente esté disponible.",
     not_found: "Revisa los antecedentes autorizados del predio antes de repetir la lectura.",
   };
+  const institutionalTitles = {
+    tgr: "TGR · Consultar certificado de contribuciones",
+    cbr: "CBR de Buin · Consultar índice de propiedad",
+  };
   const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
   const canRecordBrowser = typeof MediaRecorder === "function" && typeof HTMLCanvasElement.prototype.captureStream === "function";
 
@@ -877,6 +906,10 @@
     if (!step) return "";
     const result = step.result;
     return `${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
+      ${step.certificateReady ? button("Descargar certificado TGR", "conversation-certificate", false, step.id) : ""}
+      ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady
+        ? button("Obtener nueva copia TGR", "conversation-execute", false, step.id) : ""}
+      ${step.tool === "cbr" && step.status === "ok" ? "<p>El índice confirmó una coincidencia para la inscripción autorizada.</p>" : ""}
       ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
       ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
       ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
@@ -884,6 +917,13 @@
 
   function currentBrowser() {
     if (!showingCaseConversation() || showPublicBrowser) {
+      if (publicRequestedTool) {
+        return {
+          portal: officialPortals[publicRequestedTool], title: institutionalTitles[publicRequestedTool], frames: {}, stages: [],
+          phase: "permission_required",
+          result: '<p>Continúa con el expediente autorizado. <a href="#area-de-trabajo">Área de trabajo</a></p>',
+        };
+      }
       return {
         run: assessmentQuery, frames: assessmentNavigation?.frames ?? {},
         portal: assessmentNavigation ? officialPortals.sii : null,
@@ -974,9 +1014,11 @@
 
   function updatePublicPlan(view, state) {
     if (showingCaseConversation()) return;
-    app.querySelector("#conversation-plan").innerHTML = assessmentNavigation ? `
-      <ol class="timeline-list"><li><strong>Avalúo fiscal · SII</strong><p>${escape(state)}</p>
-      ${view.stages.length ? `<ul>${view.stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}</li></ol>`
+    const sii = assessmentNavigation ? `<li><strong>Avalúo fiscal · SII</strong>
+      <p>${escape(publicRequestedTool ? workspaceLabels[assessment?.status ?? assessmentNavigation.phase] : state)}</p>
+      ${assessmentNavigation.stages.length ? `<ul>${assessmentNavigation.stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}</li>` : "";
+    const pending = pendingPublicTools.map(tool => `<li><strong>${institutionalTitles[tool]}</strong><p>Pendiente de expediente autorizado</p></li>`).join("");
+    app.querySelector("#conversation-plan").innerHTML = sii || pending ? `<ol class="timeline-list">${sii}${pending}</ol>`
       : "<p>Aquí verás el avance de la consulta. Usa tu enlace personal del equipo para continuar un expediente.</p>";
   }
 
@@ -1104,6 +1146,7 @@
     return messages.length ? `<ol class="conversation-messages">${messages.map(item =>
       `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
        ${item.link ? `<a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Abrir portal del SII</a>` : ""}
+       ${item.workspaceLink ? '<a href="#area-de-trabajo">Abrir área de trabajo</a>' : ""}
        ${item.steps?.length ? `<ol class="conversation-strategy">${item.steps.map(step => {
          const official = /^https:\/\/www\.(?:sii\.cl|chileatiende\.gob\.cl)\//.test(step.officialUrl);
          return `<li><p>${escape(step.action)}</p>${official ? `<a href="${escape(step.officialUrl)}" target="_blank" rel="noopener noreferrer">${escape(step.source)}</a>` : ""}</li>`;
@@ -1434,6 +1477,7 @@
   }
 
   function explain(error) {
+    if (error.code === "workspace_certificate_unavailable") return "La copia temporal del certificado venció. Puedes obtener una nueva desde el plan.";
     if (error.code === "public_guidance_unavailable") return "Las fuentes de orientación están temporalmente indisponibles. Vuelve a intentar la pregunta.";
   if (error.code === "assessment_role_format") return "Ingresa la manzana y el predio, ambos mayores que cero, separados por un guion.";
   if (error.code === "assessment_not_public") return "La versión publicada todavía limita la consulta a los predios habilitados. Puedes consultar el avalúo en el portal oficial del SII.";
@@ -1500,6 +1544,10 @@
       return;
     }
     if (!action || busy) return;
+    if (action === "conversation-certificate") {
+      void perform(() => download(`${route}/conversacion/pasos/${target.dataset.operation}/certificado`, "certificado-contribuciones.pdf"));
+      return;
+    }
     if (action === "conversation-execute" || action === "conversation-reject") {
       const stepId = target.dataset.operation;
       showPublicBrowser = false;
@@ -1688,7 +1736,7 @@
       void perform(async () => {
         try {
           conversationState = await (await api(route + "/conversacion", {
-            method: "POST", body: {requestId: request.id, text: request.text},
+            method: "POST", body: {requestId: request.id, text: request.text, execute: true},
           })).json();
           conversationRequest = null;
         } catch (error) {

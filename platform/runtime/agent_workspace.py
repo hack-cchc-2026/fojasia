@@ -13,12 +13,17 @@ from fojasia_api.app import ApiError
 TOOLS = {
     "tgr": {"title": "Consultar certificado de contribuciones", "institution": "TGR", "operation": "contribution-debt"},
     "sii": {"title": "Consultar avalúo fiscal", "institution": "SII", "operation": "assessment"},
+    "cbr": {"title": "Consultar índice de propiedad", "institution": "CBR de Buin", "operation": "property-index"},
 }
 RESULT_STATUS = {"ok", "not_found", "manual_required", "source_unavailable", "layout_changed", "permission_required"}
 PHASES = ("portal", "form", "waiting")
-READ_INTENT = re.compile(r"\b(?:consult\w*|verific\w*|revis\w*|obten\w*|busc\w*|solicit\w*)\b", re.I)
-SII = re.compile(r"\b(?:sii|aval[uú]o fiscal)\b", re.I)
+READ_INTENT = re.compile(r"\b(?:consult\w*|verific\w*|revis\w*|obt[eé]n\w*|busc\w*|solicit\w*|descarg\w*|saca\w*)\b", re.I)
+SII = re.compile(r"\b(?:sii|aval[uú]o(?: fiscal)?)\b", re.I)
 TGR = re.compile(r"\b(?:tgr|tesorer[ií]a|contribuciones)\b", re.I)
+CBR = re.compile(r"\b(?:cbr(?: de buin)?|conservador de buin|[íi]ndice de propiedad)\b", re.I)
+INFORMATIONAL = re.compile(r"^\W*(?:c[oó]mo|qu[eé] (?:es|acredita|significa|documentos)|est[aá] disponible|d[oó]nde)\b", re.I)
+FOLLOWUP = re.compile(r"^\W*(?:y\s+(?:el|la)\s+|(?:el\s+)?certificado de contribuciones\b)", re.I)
+ALL_READS = re.compile(r"\b(?:los tres tr[aá]mites|las tres consultas)\b", re.I)
 CHANGE = re.compile(r"\b(?:en vez de|en lugar de|cambia(?:r)? el objetivo|solo quiero)\b", re.I)
 SAVE = "UPDATE fojas.agent_workspace SET state=%s WHERE (organization_id,expediente_id,actor_ref)=(%s,%s,%s)"
 READ = "SELECT state FROM fojas.agent_workspace WHERE (organization_id,expediente_id,actor_ref)=(%s,%s,%s)"
@@ -30,11 +35,13 @@ def now():
 
 
 def tools_for(text):
-    if not READ_INTENT.search(text):
+    if INFORMATIONAL.search(text) or not (READ_INTENT.search(text) or FOLLOWUP.search(text)):
         return []
     # A change expressed as “consulta X en vez de Y” proposes only X.
     target = re.split(r"\b(?:en vez de|en lugar de)\b", text, maxsplit=1, flags=re.I)[0]
-    return [tool for tool, pattern in (("tgr", TGR), ("sii", SII)) if pattern.search(target)]
+    if ALL_READS.search(target):
+        return ["sii", "tgr", "cbr"]
+    return [tool for tool, pattern in (("sii", SII), ("tgr", TGR), ("cbr", CBR)) if pattern.search(target)]
 
 
 def new_state():
@@ -56,6 +63,7 @@ class Workspace:
         self.connect = connect
         self.previews = {}
         self.preview_lock = Lock()
+        self.certificates = {}
 
     def change(self, scope, apply):
         with self.connect() as connection:
@@ -91,17 +99,25 @@ class Workspace:
         with self.preview_lock:
             value = self.previews.get(latest["attempt"]) if latest else None
             frames = dict(value[1]) if value and value[0] > now() else {}
+            instant = now()
+            ready = {step.get("attempt") for step in state["steps"] if step["tool"] == "tgr"
+                     and step["status"] == "ok" and self.certificates.get((scope, step.get("attempt")), (instant,))[0] > instant}
+        for step in state["steps"]:
+            if step.get("attempt") in ready:
+                step["certificateReady"] = True
         preview = frames.get(active["phase"]) if active else None
         return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {
             "preview": preview, "browserFrames": frames,
         }
 
-    def submit(self, scope, request_id, text, informational):
+    def submit(self, scope, request_id, text, informational, *, execute_mode=None):
         selected = tools_for(text)
 
         def update(state):
             if request_id in state["requests"]:
                 return
+            if execute_mode and selected and any(step["status"] == "running" for step in state["steps"]):
+                raise ApiError(409, "workspace_step_running")
             add_message(state, "user", text)
             changed = False
             if selected:
@@ -124,12 +140,26 @@ class Workspace:
                         changed = True
                 if changed:
                     state["planVersion"] += 1
-                add_message(state, "agent", "Revisa el plan y autoriza la lectura que quieres ejecutar.")
+                pending = [step for tool in selected for step in state["steps"] if step["tool"] == tool
+                           and step["status"] in {"planned", "permission_required", "source_unavailable", "layout_changed"}]
+                if execute_mode:
+                    add_message(state, "agent", "Inicio las lecturas solicitadas y mostraré su avance en el plan."
+                                if pending else "El plan conserva el resultado o el próximo paso de esas consultas.")
+                else:
+                    add_message(state, "agent", "Revisa el plan y autoriza la lectura que quieres ejecutar.")
             else:
                 add_message(state, "agent", informational["answer"], citations=informational["citations"])
             state["requests"] = (state["requests"] + [request_id])[-50:]
+            if execute_mode and selected and pending:
+                return self.begin(pending[0], execute_mode), [item["id"] for item in pending[1:]]
 
-        self.change(scope, update)
+        return self.change(scope, update)
+
+    def begin(self, step, mode):
+        step.update(attempt=str(uuid4()), startedAt=now().isoformat(), mode=mode, status="running",
+                    phase="starting", result=None)
+        self.event(step, "starting")
+        return step["tool"], step["attempt"]
 
     def step_action(self, scope, step_id, action, mode, request_id):
         def update(state):
@@ -140,7 +170,8 @@ class Workspace:
                 return None
             if step["status"] == "running" and action == "execute":
                 return None
-            if step["status"] not in {"planned", "manual_required", "source_unavailable", "layout_changed", "not_found", "permission_required"}:
+            renew_tgr = action == "execute" and step["tool"] == "tgr" and step["status"] == "ok"
+            if not renew_tgr and step["status"] not in {"planned", "manual_required", "source_unavailable", "layout_changed", "not_found", "permission_required"}:
                 raise ApiError(409, "workspace_step_unchanged")
             if action == "reject":
                 step.update(status="rejected", phase=None)
@@ -149,11 +180,8 @@ class Workspace:
                 return None
             if any(other["status"] == "running" for other in state["steps"]):
                 raise ApiError(409, "workspace_step_running")
-            step.update(attempt=str(uuid4()), startedAt=now().isoformat(), mode=mode, status="running",
-                        phase="starting", result=None)
-            self.event(step, "starting")
             state["requests"] = (state["requests"] + [request_id])[-50:]
-            return step["tool"], step["attempt"]
+            return self.begin(step, mode)
 
         return self.change(scope, update)
 
@@ -179,7 +207,24 @@ class Workspace:
 
         self.change(scope, update)
 
-    def finish(self, scope, attempt, result):
+    def store_certificate(self, scope, attempt, parcel, document):
+        with self.preview_lock:
+            instant = now()
+            self.certificates = {key: item for key, item in self.certificates.items() if item[0] > instant}
+            if len(self.certificates) >= 8:
+                del self.certificates[next(iter(self.certificates))]
+            self.certificates[(scope, attempt)] = (instant + timedelta(minutes=5), parcel, document)
+
+    def certificate(self, scope, step_id, parcel):
+        step = next((item for item in self.snapshot(scope)["steps"] if item["id"] == step_id
+                     and item["tool"] == "tgr" and item.get("certificateReady")), None)
+        with self.preview_lock:
+            entry = self.certificates.get((scope, step["attempt"])) if step else None
+        if entry and entry[0] > now() and entry[1] == parcel:
+            return entry[2]
+        raise ApiError(404, "workspace_certificate_unavailable")
+
+    def finish(self, scope, attempt, result, *, remaining=()):
         def update(state):
             for step in state["steps"]:
                 if step.get("attempt") == attempt and step["status"] == "running":
@@ -191,5 +236,17 @@ class Workspace:
                     ) if key in result}
                     step.update(status=status, phase=None, result=safe | {"status": status})
                     self.event(step, status)
+                    outcome = {
+                        "ok": "Lectura confirmada. El resultado está en el panel de actividad.",
+                        "manual_required": "El portal requiere una verificación humana. Puedes continuar en la fuente oficial.",
+                        "permission_required": "Faltan los datos autorizados de este trámite en el expediente.",
+                        "not_found": "La fuente informó que no encontró una coincidencia con los antecedentes consultados.",
+                    }.get(status, "La fuente no entregó una respuesta que se pudiera confirmar.")
+                    add_message(state, "agent", f"{step['institution']} · {outcome}")
+                    for index, step_id in enumerate(remaining):
+                        queued = next((item for item in state["steps"] if item["id"] == step_id
+                                       and item["status"] in {"planned", "permission_required", "source_unavailable", "layout_changed"}), None)
+                        if queued:
+                            return self.begin(queued, step["mode"]), remaining[index + 1:]
 
-        self.change(scope, update)
+        return self.change(scope, update)

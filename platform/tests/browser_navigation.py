@@ -308,6 +308,22 @@ class NavigationTest(unittest.TestCase):
         expect(composer).to_be_editable()
         self.assertEqual(self.opened, [])
 
+    def test_public_certificate_followup_identifies_the_tramite_and_its_prerequisite(self):
+        self.page.route("**/v1/cn-00/orientacion-publica", lambda route: route.abort())
+        self.page.goto(self.base + "#agente")
+        center = self.page.get_by_role("region", name="Interacción del agente")
+        right = self.page.get_by_role("complementary", name="Plan y actividad")
+        for text, title in (
+            ("¿Y el certificado de contribuciones?", "TGR · Consultar certificado de contribuciones"),
+            ("Busca el índice de propiedad en CBR de Buin", "CBR de Buin · Consultar índice de propiedad"),
+        ):
+            self.page.get_by_label("Mensaje al agente").fill(text)
+            self.page.get_by_role("button", name="Enviar mensaje").click()
+            expect(center.get_by_text(title, exact=True)).to_be_visible()
+            expect(right.get_by_text("Pendiente de expediente autorizado")).to_be_visible()
+        expect(self.page.get_by_role("log").get_by_text("foja, el número y el año", exact=False)).to_be_visible()
+        self.assertEqual(self.opened, [])
+
     def test_public_conversation_uses_rag_for_purchase_guidance(self):
         assessments = []
         questions = []
@@ -543,23 +559,18 @@ class NavigationTest(unittest.TestCase):
         def conversation(route):
             self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
             if route.request.method == "POST":
+                self.assertTrue(route.request.post_data_json["execute"])
                 if state["planVersion"] == 0:
                     self.assertEqual(route.request.post_data_json["text"], "Consulta el certificado TGR")
-                    state.update(revision=1, planVersion=1, steps=[step])
+                    step.update(status="running", phase="portal", mode="fixture")
+                    state.update(revision=2, planVersion=1, steps=[step], preview=PREVIEW, browserFrames={"portal": PREVIEW})
                 else:
                     self.assertEqual(route.request.post_data_json["text"], "Consulta el avalúo fiscal")
-                    state.update(revision=5, planVersion=2, steps=[step, assessment])
-            route.fulfill(json=state)
-
-        def execute(route):
-            self.assertEqual(route.request.post_data_json["action"], "execute")
-            current = assessment if route.request.url.endswith(assessment["id"]) else step
-            current.update(status="running", phase="portal", mode="fixture")
-            state.update(revision=state["revision"] + 1, preview=PREVIEW, browserFrames={"portal": PREVIEW})
+                    assessment.update(status="running", phase="portal", mode="fixture")
+                    state.update(revision=6, planVersion=2, steps=[step, assessment], preview=PREVIEW, browserFrames={"portal": PREVIEW})
             route.fulfill(json=state)
 
         self.page.route("**/v1/cn-00/conversacion", conversation)
-        self.page.route("**/v1/cn-00/conversacion/pasos/*", execute)
         self.page.set_viewport_size({"width": 1440, "height": 900})
         self.page.goto(self.base + "#agente")
         left = self.page.get_by_role("region", name="Conversación", exact=True)
@@ -593,7 +604,6 @@ class NavigationTest(unittest.TestCase):
         expect(self.page).to_have_url(self.base + "#agente")
         self.page.get_by_label("Mensaje al agente").fill("Consulta el certificado TGR")
         self.page.get_by_role("button", name="Enviar mensaje").click()
-        self.page.get_by_role("button", name="Ejecutar lectura").click()
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
         expect(center.get_by_text("Simulación · Portal de prueba", exact=False)).to_be_visible()
         step.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
@@ -609,7 +619,6 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()
         self.page.get_by_label("Mensaje al agente").fill("Consulta el avalúo fiscal")
         self.page.get_by_role("button", name="Enviar mensaje").click()
-        self.page.get_by_role("button", name="Ejecutar lectura").click()
         expect(center.get_by_text("SII · Consultar avalúo fiscal")).to_be_visible()
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
         expect(center.locator("#conversation-interaction").get_by_text("TGR", exact=False)).to_have_count(0)

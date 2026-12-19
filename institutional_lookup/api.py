@@ -1,6 +1,7 @@
 """Private HTTP entry point for institutional reads."""
 
 import asyncio
+from base64 import b64encode
 import json
 import os
 from pathlib import Path
@@ -78,14 +79,27 @@ def create_app() -> FastAPI:
         key, form = validate(institution, operation, request)
         if CATALOG[key].preview is None:
             raise HTTPException(404, "progress_unsupported")
+        return stream_lookup(key, form, request.mode)
+
+    @app.post("/v1/lookups/tgr/contribution-debt/certificate-progress", dependencies=[Depends(authenticate)])
+    async def read_certificate(request: Request):
+        key, form = validate("tgr", "contribution-debt", request)
+        return stream_lookup(key, form, request.mode, certificate=True)
+
+    def stream_lookup(key, form, mode, *, certificate=False):
         events = asyncio.Queue(maxsize=4)
 
         async def emit(stage, preview):
             await events.put({"stage": stage, "preview": preview})
 
         async def run():
-            result = await lookup(key, form, request.mode, sandbox_fixture=bool(enabled), progress=emit)
-            await events.put({"result": result.model_dump(mode="json")})
+            documents = []
+            result = await lookup(key, form, mode, sandbox_fixture=bool(enabled), progress=emit,
+                                  receive_certificate=documents.append if certificate else None)
+            event = {"result": result.model_dump(mode="json")}
+            if result.status == "ok" and documents:
+                event["certificate"] = b64encode(documents[0]).decode()
+            await events.put(event)
 
         async def stream():
             if slot.locked():

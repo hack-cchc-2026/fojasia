@@ -1,7 +1,7 @@
 """FIA-054 read-only workflows, shared by every calling scenario."""
 
 import asyncio
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html import escape
@@ -22,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Mode = Literal["fixture", "live"]
 Progress = Callable[[str, str | None], Awaitable[None]]
+Certificate = Callable[[bytes], None]
+MAX_CERTIFICATE_BYTES = 512 * 1024
 Status = Literal["ok", "not_found", "manual_required", "source_unavailable", "layout_changed"]
 Positive = Annotated[int, Field(strict=True, gt=0, le=999_999)]
 Commune = Annotated[
@@ -52,6 +54,9 @@ SII_PREVIEW = Preview("Servicio de Impuestos Internos", "Consulta de avalúo fis
 TGR_PREVIEW = Preview("Tesorería General de la República", "Certificado de deuda de contribuciones",
                       (("Región", "#region"), ("Comuna", "#comuna"), ("Rol", "#rol"), ("Subrol", "#subRol")),
                       frame=PDF_FRAME)
+CBR_PREVIEW = Preview("Conservador de Bienes Raíces de Buin", "Índices y Planos",
+                      (("Foja", "#foja-tab-pane input[name=foja]"), ("Número", "#foja-tab-pane input[name=numero]"),
+                       ("Año", "#foja-tab-pane input[name=anho]")))
 
 
 class Form(BaseModel):
@@ -169,10 +174,12 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) 
     return await wait_for_outcome(result)
 
 
-async def read_cbr(page: Page, form: CbrForm) -> dict:
+async def read_cbr(page: Page, form: CbrForm, progress: Progress | None = None) -> dict:
     panel = page.locator("#foja-tab-pane")
     if not await visible(panel):
         await page.get_by_role("tab", name=re.compile("foja", re.I)).click()
+    if progress:
+        await progress("form", await portal_preview(page, "form", CBR_PREVIEW))
     await panel.locator('input[name="foja"], input[id="foja"]').fill(str(form.foja))
     await panel.locator('input[name="numero"], input[id="numero"]').fill(str(form.number))
     await panel.locator('input[name="anho"], input[id="anho"]').fill(str(form.year))
@@ -181,6 +188,8 @@ async def read_cbr(page: Page, form: CbrForm) -> dict:
     )) or await panel.locator("[data-sitekey]").count() or await visible(page.locator(CHALLENGE)):
         raise LookupStopped("manual_required")
     await panel.get_by_role("button", name="Buscar", exact=True).click()
+    if progress:
+        await progress("waiting", None)
 
     async def result() -> dict | None:
         if await visible(page.locator(CHALLENGE)):
@@ -243,7 +252,8 @@ async def portal_preview(page: Page, stage: str, preview: Preview) -> str | None
         return None
 
 
-async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None) -> dict:
+async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None,
+                   receive_certificate: Certificate | None = None) -> dict:
     frame = page.frame_locator(PDF_FRAME)
     if progress:
         await frame.locator("#region").wait_for(state="visible")
@@ -265,11 +275,24 @@ async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None) 
     async def result() -> dict | None:
         if await visible(page.locator(CHALLENGE)) or await visible(frame.locator(CHALLENGE)):
             raise LookupStopped("manual_required")
-        # Confirm the marker in the official iframe. The browser never returns the PDF bytes.
-        if await frame.locator("iframe, object, embed").evaluate_all(
-            """(nodes) => nodes.some(node => (node.getAttribute('src') ||
-            node.getAttribute('data') || '').startsWith('data:application/pdf;base64,JVBERi0'))"""
-        ):
+        certificate = await frame.locator("iframe, object, embed").evaluate_all(
+            """(nodes, limit) => {
+                const prefix = 'data:application/pdf;base64,';
+                const values = nodes.map(node => node.getAttribute('src') || node.getAttribute('data') || '');
+                const pdf = values.find(value => value.startsWith(prefix + 'JVBERi0'));
+                if (!pdf) return false;
+                return limit && pdf.length - prefix.length <= limit ? pdf.slice(prefix.length) : true;
+            }""", 4 * ((MAX_CERTIFICATE_BYTES + 2) // 3) if receive_certificate else 0,
+        )
+        if certificate:
+            if isinstance(certificate, str) and receive_certificate:
+                try:
+                    payload = b64decode(certificate, validate=True)
+                except ValueError:
+                    payload = b""
+                if (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
+                        and payload.rstrip().endswith(b"%%EOF")):
+                    receive_certificate(payload)
             return {"certificate_available": True}
         if await visible(frame.get_by_text(re.compile(
             r"^(No se encontr[óo] (el rol|la propiedad)|No se encontraron resultados)\.?$", re.I
@@ -298,7 +321,7 @@ CATALOG = {
     ),
     ("cbr-buin", "property-index"): Flow(
         CbrForm, read_cbr, f"https://{CBR_HOST}/solicitudes/indices/indices_propiedad.php",
-        "cbr.html", frozenset({CBR_HOST}),
+        "cbr.html", frozenset({CBR_HOST}), preview=CBR_PREVIEW,
     ),
     ("tgr", "contribution-debt"): Flow(
         TgrForm, read_tgr, f"https://{TGR_HOST}/tramites-tgr/certificado-de-deuda-de-contribuciones/",
@@ -331,7 +354,7 @@ async def intercept(route: Route, flow: Flow, mode: Mode) -> None:
 
 
 async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixture: bool = False,
-                 progress: Progress | None = None) -> Result:
+                 progress: Progress | None = None, receive_certificate: Certificate | None = None) -> Result:
     flow = CATALOG[key]
     status: Status = "source_unavailable"
     data = {}
@@ -367,7 +390,8 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                             )
                             preview = await portal_preview(page, "portal", flow.preview) if expected_page else None
                             await progress("portal", preview)
-                            data = await flow.read(page, form, progress)
+                            data = (await read_tgr(page, form, progress, receive_certificate)
+                                    if flow.read is read_tgr else await flow.read(page, form, progress))
                         else:
                             data = await flow.read(page, form)
                     except BrowserTimeout as exc:

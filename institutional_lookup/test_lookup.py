@@ -96,13 +96,13 @@ class ContractTests(TestCase):
 
     def test_progress_endpoint_preserves_private_auth_and_mode_policy(self):
         with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
-            for operation, fields in (("sii/assessment", PARCEL), ("tgr/contribution-debt", PARCEL | {"region": 13})):
-                url = f"/v1/lookups/{operation}/progress"
+            for operation, fields in (("sii/assessment/progress", PARCEL),
+                                      ("tgr/contribution-debt/certificate-progress", PARCEL | {"region": 13}),
+                                      ("cbr-buin/property-index/progress", {"foja": 1, "number": 2, "year": 2026})):
+                url = f"/v1/lookups/{operation}"
                 request = {"fields": fields}
                 self.assertEqual(self.client.post(url, headers={"Authorization": ""}, json=request).status_code, 401)
                 self.assertEqual(self.client.post(url, json=request | {"mode": "live"}).status_code, 403)
-            self.assertEqual(self.client.post("/v1/lookups/cbr-buin/property-index/progress",
-                                              json={"fields": {"foja": 1, "number": 2, "year": 2026}}).status_code, 404)
             run.assert_not_awaited()
 
 
@@ -147,9 +147,25 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertEqual(missing.status, "not_found")
         self.assertNotIn("JVBERi0", json.dumps(found.model_dump(mode="json")))
 
+    async def test_tgr_relays_the_fixture_pdf_only_to_the_private_consumer(self):
+        key = ("tgr", "contribution-debt")
+        form = CATALOG[key].model.model_validate(PARCEL | {"region": 13})
+        documents = []
+
+        async def observe(stage, image):
+            pass
+
+        result = await lookup(key, form, "fixture", progress=observe, receive_certificate=documents.append)
+        self.assertEqual(result.status, "ok")
+        document, = documents
+        self.assertTrue(document.startswith(b"%PDF-"))
+        self.assertTrue(document.rstrip().endswith(b"%%EOF"))
+        self.assertNotIn("certificate", result.model_dump(mode="json"))
+
     async def test_each_portal_emits_its_own_page_and_form_before_returning_the_result(self):
         portal_images = []
-        for key, fields in ((('sii', 'assessment'), PARCEL), (('tgr', 'contribution-debt'), PARCEL | {'region': 13})):
+        for key, fields in ((('sii', 'assessment'), PARCEL), (('tgr', 'contribution-debt'), PARCEL | {'region': 13}),
+                            (('cbr-buin', 'property-index'), {'foja': 9001, 'number': 42, 'year': 2021})):
             with self.subTest(key=key):
                 milestones = []
 
@@ -164,7 +180,7 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
                 self.assertNotEqual(milestones[0][1], milestones[1][1])
                 self.assertIsNone(milestones[2][1])
                 portal_images.append(milestones[0][1])
-        self.assertEqual(len(set(portal_images)), 2)
+        self.assertEqual(len(set(portal_images)), 3)
 
     async def test_preview_omits_form_values_urls_messages_and_overlays(self):
         async with async_playwright() as driver:

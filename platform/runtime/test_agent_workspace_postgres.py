@@ -14,6 +14,34 @@ from . import server
 
 @skipUnless(environ.get("FOJASIA_AGENT_WORKSPACE_TEST") == "isolated", "Requires disposable CN-00 and fixture reader")
 class WorkspacePostgresTest(TestCase):
+    def test_requested_reads_run_in_order_and_certificate_stays_in_the_actor_session(self):
+        route = "/v1/cn-00/conversacion"
+        headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}
+        outsider = {"Authorization": "Bearer " + server.load_secret("token-profesional")}
+        body = {"text": "Obtén los tres trámites", "requestId": str(uuid4()), "execute": True}
+        with TestClient(server.create_demo_app()) as client:
+            response = client.post(route, json=body, headers=headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual([item["status"] for item in response.json()["steps"]], ["running", "planned", "planned"])
+            complete = client.get(route, headers=headers).json()
+            self.assertEqual([(step["tool"], step["status"]) for step in complete["steps"]],
+                             [("sii", "ok"), ("tgr", "ok"), ("cbr", "ok")])
+            sii, tgr, cbr = complete["steps"]
+            self.assertLessEqual(sii["events"][-1]["at"], tgr["startedAt"])
+            self.assertLessEqual(tgr["events"][-1]["at"], cbr["startedAt"])
+            self.assertTrue(tgr["certificateReady"])
+            path = f"{route}/pasos/{tgr['id']}/certificado"
+            result = client.get(path, headers=headers)
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.headers["cache-control"], "no-store")
+            self.assertEqual(result.headers["content-type"], "application/pdf")
+            self.assertTrue(result.content.startswith(b"%PDF-"))
+            self.assertNotIn("JVBERi0", json.dumps(complete))
+            self.assertEqual(client.get(path, headers=outsider).status_code, 404)
+            self.assertEqual(client.get(path).status_code, 401)
+            replay = client.post(route, json=body, headers=headers).json()
+            self.assertEqual(replay["steps"], complete["steps"])
+
     def test_public_rag_retrieves_guides_and_abstains_outside_its_scope(self):
         route = "/v1/cn-00/orientacion-publica"
         with TestClient(server.create_demo_app()) as client:
@@ -143,7 +171,12 @@ class WorkspacePostgresTest(TestCase):
 
         with TestClient(server.create_demo_app()) as client:
             response = client.get(route, headers=gestor).json()
-            self.assertEqual(response["steps"], changed["steps"])
+            self.assertTrue(changed["steps"][0]["certificateReady"])
+            self.assertEqual(response["steps"], [
+                {key: value for key, value in item.items() if key != "certificateReady"}
+                for item in changed["steps"]
+            ])
+            self.assertEqual(client.get(f"{route}/pasos/{step['id']}/certificado", headers=gestor).status_code, 404)
             self.assertIsNone(response["preview"])
             self.assertEqual(response["browserFrames"], {})
         with server.db("cn00_api") as connection:

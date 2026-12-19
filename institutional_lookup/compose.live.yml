@@ -1,7 +1,7 @@
 services:
   lookup:
     environment:
-      FOJASIA_LOOKUP_LIVE: "sii/assessment tgr/contribution-debt"
+      FOJASIA_LOOKUP_LIVE: "sii/assessment tgr/contribution-debt cbr-buin/property-index"
     networks: [fixtures, egress]
     security_opt:
       - seccomp=${FOJASIA_LOOKUP_SECCOMP:?}

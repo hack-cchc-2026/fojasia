@@ -16,6 +16,9 @@ from .case_source_evidence import FLOW_VERSION, PERIOD, SII_URL
 from .tgr_evidence import OFFICIAL_URL, OPERATION, TgrRead
 
 _FIXTURE = {"commune": "El Bosque", "block": 9001, "lot": 42}
+_CBR_FIXTURE = {"foja": 9001, "number": 42, "year": 2021}
+CBR_URL = "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"
+MAX_CERTIFICATE_BYTES = 512 * 1024
 _Commune = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80,
                                              pattern=r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]+$")]
 
@@ -46,6 +49,16 @@ class TgrGrant(CaseAssessmentGrant):
     region: int = Field(strict=True, ge=1, le=16)
 
 
+class CbrGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    organization_id: UUID
+    case_id: UUID
+    actor_id: UUID
+    foja: int = Field(strict=True, gt=0, le=999_999)
+    number: int = Field(strict=True, gt=0, le=999_999)
+    year: int = Field(strict=True, ge=1857, le=2100)
+
+
 def find_case_grant(grants, organization_id: UUID, case_id: UUID, actor_id: UUID):
     scope = (organization_id, case_id, actor_id)
     matches = [grant for grant in grants if (grant.organization_id, grant.case_id, grant.actor_id) == scope]
@@ -62,6 +75,12 @@ def authorized_tgr_parcel(grants_json: str, organization_id: UUID, case_id: UUID
     grants = TypeAdapter(list[TgrGrant]).validate_json(grants_json)
     grant = find_case_grant(grants, organization_id, case_id, actor_id)
     return grant.model_dump(include={"region", "commune", "block", "lot"}) if grant else None
+
+
+def authorized_cbr_record(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
+    grants = TypeAdapter(list[CbrGrant]).validate_json(grants_json)
+    grant = find_case_grant(grants, organization_id, case_id, actor_id)
+    return grant.model_dump(include={"foja", "number", "year"}) if grant else None
 
 
 def matching_parcel(parcels, query: AssessmentQuery):
@@ -235,30 +254,44 @@ def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):
         return unavailable
 
 
-def _lookup_with_progress(operation, token, parcel, progress, *, mode, connect, parse_result, unavailable):
+def _lookup_with_progress(operation, token, parcel, progress, *, mode, connect, parse_result, unavailable,
+                          certificate=False, assisted_if_disabled=False):
     try:
         with closing(connect()) as connection:
             request = json.dumps({"mode": mode, "fields": parcel}).encode()
-            connection.request("POST", f"/v1/lookups/{operation}/progress", request, {
+            endpoint = "certificate-progress" if certificate else "progress"
+            connection.request("POST", f"/v1/lookups/{operation}/{endpoint}", request, {
                 "Authorization": "Bearer " + token,
                 "Content-Type": "application/json",
             })
             response = connection.getresponse()
             if response.status == 404:
                 return None
+            if response.status == 403 and assisted_if_disabled:
+                detail = json.loads(response.read(4096))
+                if detail == {"detail": "live_operation_disabled"}:
+                    return unavailable | {"status": "manual_required"}
             if response.status != 200 or "application/x-ndjson" not in (response.getheader("Content-Type") or ""):
                 return unavailable
             stages = ("portal", "form", "waiting")
             seen = -1
             for _ in range(4):
-                line = response.readline(70_000)
+                line = response.readline(710_000 if certificate else 70_000)
                 if not line.endswith(b"\n"):
                     break
                 event = json.loads(line)
                 if not isinstance(event, dict):
                     break
-                if set(event) == {"result"} and isinstance(event["result"], dict):
-                    return parse_result(event["result"], mode)
+                if set(event) <= {"result", "certificate"} and isinstance(event.get("result"), dict):
+                    outcome = parse_result(event["result"], mode)
+                    encoded = event.get("certificate")
+                    if (certificate and outcome.get("status") == "ok" and outcome.get("certificateAvailable") is True
+                            and type(encoded) is str and len(encoded) <= 700_000):
+                        content = b64decode(encoded, validate=True)
+                        if (len(content) <= MAX_CERTIFICATE_BYTES and content.startswith(b"%PDF-")
+                                and content.rstrip().endswith(b"%%EOF")):
+                            outcome["certificate"] = content
+                    return outcome
                 if set(event) != {"stage", "preview"} or event["stage"] not in stages:
                     break
                 position = stages.index(event["stage"])
@@ -275,10 +308,39 @@ def _lookup_with_progress(operation, token, parcel, progress, *, mode, connect, 
     return unavailable
 
 
-def tgr_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
+def tgr_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live, certificate=False):
     unavailable = {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": "source_unavailable", "certificateAvailable": None}
-    return _lookup_with_progress(f"tgr/{OPERATION}", token, parcel, progress, mode=mode, connect=connect,
-                                 parse_result=parse_tgr_certificate, unavailable=unavailable) or unavailable
+    result = _lookup_with_progress(f"tgr/{OPERATION}", token, parcel, progress, mode=mode, connect=connect,
+                                   parse_result=parse_tgr_certificate, unavailable=unavailable, certificate=certificate)
+    if result is None and certificate:
+        return tgr_with_progress(token, parcel, progress, mode=mode, connect=connect)
+    return result or unavailable
+
+
+def cbr_with_progress(token, record, progress, *, mode="live", connect=_connect_live):
+    unavailable = {"mode": mode, "status": "source_unavailable", "sourceUrl": CBR_URL}
+
+    def parse_cbr(result, mode):
+        if (result.get("mode"), result.get("institution"), result.get("operation"), result.get("source_url")) != (
+            mode, "cbr-buin", "property-index", CBR_URL,
+        ):
+            return unavailable
+        status = result.get("status")
+        if status not in {"ok", "not_found", "manual_required", "layout_changed", "source_unavailable"}:
+            return unavailable
+        timestamp = result.get("observed_at")
+        if type(timestamp) is not str:
+            return unavailable
+        observed = datetime.fromisoformat(timestamp)
+        flow = result.get("flow_version")
+        if observed.tzinfo is None or type(flow) is not str or not FLOW_VERSION.fullmatch(flow):
+            return unavailable
+        return {"mode": mode, "status": status, "sourceUrl": CBR_URL,
+                "observedAt": observed.isoformat(), "flowVersion": flow}
+
+    result = _lookup_with_progress("cbr-buin/property-index", token, record, progress, mode=mode, connect=connect,
+                                   parse_result=parse_cbr, unavailable=unavailable, assisted_if_disabled=True)
+    return result if result is not None else unavailable | {"status": "manual_required"}
 
 
 def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
@@ -291,7 +353,11 @@ def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_c
 
 def fixture_tgr_progress(token, progress, *, connect=_connect):
     parcel = _FIXTURE | {"region": 13}
-    return tgr_with_progress(token, parcel, progress, mode="fixture", connect=connect)
+    return tgr_with_progress(token, parcel, progress, mode="fixture", connect=connect, certificate=True)
+
+
+def fixture_cbr_progress(token, progress, *, connect=_connect):
+    return cbr_with_progress(token, _CBR_FIXTURE, progress, mode="fixture", connect=connect)
 
 
 def fixture_assessment_progress(token, progress, *, connect=_connect):

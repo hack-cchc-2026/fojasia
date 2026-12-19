@@ -91,8 +91,9 @@ revisión y estado. El token permanece en el directorio privado.
 
 ### Operaciones reales del piloto
 
-La configuración adicional `compose.live.yml` habilita solo SII y TGR,
-con salida HTTPS a sus portales y sin puertos publicados. CBR queda para el
+La configuración adicional `compose.live.yml` habilita las lecturas de SII,
+TGR y del índice de propiedad del CBR de Buin, con salida HTTPS acotada y
+sin puertos publicados. Ante un control interactivo, la lectura pasa al
 canal asistido. El modo real requiere el sandbox de Chromium. Preparar el
 [perfil oficial seccomp de Playwright 1.62.0]. El siguiente comando comprueba
 su SHA-256 y permite `chroot` para el sandbox de Chromium en su propio
@@ -120,9 +121,13 @@ docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.
   python -m institutional_lookup.read sii/assessment < "$ARCHIVO_PRIVADO_AUTORIZADO"
 ```
 
-Para TGR se usa `tgr/contribution-debt` y su esquema de campos. La salida
-de este comando conserva modo, estado, versión, fecha y procedencia. El
-importe y los campos del caso siguen en el canal privado del piloto.
+Para TGR se usa `tgr/contribution-debt` y sus campos de región, comuna y rol.
+La salida habitual contiene modo, estado, versión, fecha y procedencia.
+La ruta privada `/v1/lookups/tgr/contribution-debt/certificate-progress`
+puede devolver el PDF del formulario como parte del evento final. La API
+del expediente comprueba el vínculo antes de permitir la descarga temporal.
+Para el índice del CBR se usa `cbr-buin/property-index` con foja, número y
+año.
 
 ## Comprobación institucional del 19 de diciembre de 2026
 

@@ -27,12 +27,11 @@ def main():
     parcel = {"commune": "El Bosque", "block": 9001, "lot": 42}
     sii = "sii/assessment"
     request(sii, parcel, 401, authenticated=False)
-    if os.environ.get("FOJASIA_LOOKUP_LIVE"):
-        # Validate the gate without making an institutional request.
-        assert request(sii, parcel | {"lot": -1}, 422, mode="live")["detail"] == "invalid_fields"
-        assert request("cbr-buin/property-index", {}, 403, mode="live")["detail"] == "live_operation_disabled"
-    else:
-        assert request(sii, parcel, 403, mode="live")["detail"] == "live_operation_disabled"
+    enabled = os.environ.get("FOJASIA_LOOKUP_LIVE", "").split()
+    # Invalid fields exercise permissions and validation before starting a browser.
+    for operation in (sii, "cbr-buin/property-index", "tgr/contribution-debt"):
+        status, detail = (422, "invalid_fields") if operation in enabled else (403, "live_operation_disabled")
+        assert request(operation, {}, status, mode="live")["detail"] == detail
     request("sii/unknown", parcel, 404)
     result = request(sii, parcel)
     assert (result["mode"], result["status"], result["amount_clp"]) == ("fixture", "ok", 12_345_678)
