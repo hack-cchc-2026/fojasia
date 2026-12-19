@@ -28,11 +28,13 @@ FROZEN = (
     COMPOSE, "platform/runtime/Dockerfile", "platform/runtime/Dockerfile.dockerignore",
     "platform/runtime/bootstrap.py", "platform/runtime/package.sh", "platform/runtime/provision.sh",
     "platform/deploy/Caddyfile", "platform/deploy/compose.json",
+    "property_tracking/schema.sql",
 )
 RUNTIME_DIRS = ("platform/runtime", "blockchain/src", "blockchain/artifacts", "blockchain/config")
 RUNTIME_FILES = (
     "agent/expediente_rag.py", "blockchain/package.json", "blockchain/package-lock.json",
     "platform/public/copia-sintetica.pdf",
+    "property_tracking/api.py", "property_tracking/source.py", "property_tracking/store.py",
 )
 ARCHIVE_LIMIT = 16 * 1024 * 1024
 

@@ -1,6 +1,7 @@
 """Serve the synthetic CN-00 case using the platform's real API and the RAG reader."""
 
-from contextlib import contextmanager
+import asyncio
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from threading import Event, Thread
 from uuid import UUID, uuid5
 
 from fastapi import Depends, Header
@@ -22,6 +24,9 @@ from fojasia_api.app import ApiError, FixtureIdentity, Service, canonical
 from fojasia_api.approvals import ApprovalRequest, Workflow
 from fojasia_api.policy import Principal, Role
 from fojasia_api.storage import PrivateStore
+from property_tracking.api import install_routes as install_tracking_routes
+from property_tracking.source import SimulatedValuations
+from property_tracking.store import TrackingStore, run_scheduler
 
 CASE = UUID("10000000-0000-4000-8000-000000000001")
 ORG = UUID("10000000-0000-4000-8000-000000000002")
@@ -36,6 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GATEWAY = ROOT.parent / "blockchain"
 REVISION_FILE = Path(__file__).with_name("revision")
 FUJI_CONTRACT = "0x80F5ec1E80f227438d490A22c522aC94c1Ed086c"
+TRACKING_INTERVAL = timedelta(seconds=12)
 QUOTE = "Certificado de prueba para CN-00. Revisar la inscripción y cotejar el rol de la propiedad antes de solicitar el antecedente."
 
 
@@ -153,6 +159,24 @@ def create_demo_app():
     service = Service(lambda: db("cn00_api"), store)
     app = create_hack_app(service, identity, connect_reader=reader, embed_question=lexical_features,
                           model_revision=MODEL)
+    tracking = TrackingStore(service.connect, interval=TRACKING_INTERVAL)
+    install_tracking_routes(app, identity, tracking, prefix="/v1/cn-00/mis-propiedades")
+    application_lifespan = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with application_lifespan(application):
+            stop = Event()
+            worker = Thread(target=run_scheduler, args=(tracking, SimulatedValuations(), stop),
+                            name="property-tracking")
+            worker.start()
+            try:
+                yield
+            finally:
+                stop.set()
+                await asyncio.to_thread(worker.join)
+
+    app.router.lifespan_context = lifespan
     workflow = Workflow(service)
     bearer = HTTPBearer(auto_error=False)
 

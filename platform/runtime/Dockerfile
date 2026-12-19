@@ -15,6 +15,7 @@ RUN awk '/^idna==3\.20 / { skip=1; next } skip && /^[[:space:]]/ { next } { skip
     && python -m pip check && rm /tmp/platform-lock.txt
 WORKDIR /opt/app
 COPY platform/runtime/ platform/runtime/
+COPY property_tracking/ property_tracking/
 COPY platform/public/copia-sintetica.pdf platform/public/copia-sintetica.pdf
 COPY blockchain/src/ blockchain/src/
 COPY blockchain/config/ blockchain/config/
