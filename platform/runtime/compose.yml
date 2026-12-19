@@ -1,0 +1,57 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    environment:
+      POSTGRES_DB: fojasia
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ${FOJASIA_STATE:?}/postgres:/run/secrets/postgres:ro
+    networks: [data]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, fojasia]
+      interval: 3s
+      timeout: 2s
+      retries: 30
+    mem_limit: 640m
+    cpus: 1
+    pids_limit: 128
+  api:
+    image: fojasia-cn00:${FOJASIA_REVISION:?}
+    build:
+      context: ../..
+      dockerfile: platform/runtime/Dockerfile
+    environment:
+      FOJASIA_CONFIG: /run/fojasia
+      FOJASIA_ORIGINALS: /var/lib/fojasia/originals
+      FOJASIA_PROOFS: /var/lib/fojasia/proofs
+    volumes:
+      - ${FOJASIA_STATE:?}/config:/run/fojasia:ro
+      - ${FOJASIA_STATE:?}/originals:/var/lib/fojasia/originals
+      - ${FOJASIA_STATE:?}/proofs:/var/lib/fojasia/proofs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      data:
+      edge:
+        aliases: [cn00-api]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp:size=32m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 640m
+    cpus: 1
+    pids_limit: 96
+
+networks:
+  data:
+    internal: true
+  edge:
+    external: true
+    name: ${FOJASIA_EDGE_NETWORK:?}
+volumes:
+  postgres:
