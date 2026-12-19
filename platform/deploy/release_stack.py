@@ -54,7 +54,7 @@ def run(*args, env=None, capture=False, timeout=120):
 def command(root, revision, *args, project=PROJECT, state=SITE_STATE, network=NETWORK, timeout=120):
     files = ("-f", str(root / COMPOSE))
     lookup = root / "platform/runtime/compose.lookup.yml"
-    if state == SITE_STATE and lookup.is_file() and (state / "config/sii-assessment-access.json").is_file():
+    if state == SITE_STATE and lookup.is_file() and (WORK / "lookup-enabled").is_file():
         files += ("-f", str(lookup))
     return run(
         "/usr/bin/docker", "compose", "-p", project, *files, *args,
@@ -219,10 +219,11 @@ def deploy_latest(expected_revision=None):
     failed = WORK / "failed.json"
     if journal.exists():
         recover(journal, failed)
-    ci = frontend.ready_run()
+    ci = frontend.ready_run(fresh=True)
     if expected_revision and (not ci or ci["head_sha"] != expected_revision):
         raise ValueError("La revisión solicitada aún no tiene CI aprobado en main")
     if not ci:
+        print("main todavía no tiene una ejecución de CI lista para publicar", flush=True)
         return
     revision = ci["head_sha"]
     run_id = [ci["id"], ci["run_attempt"]]
@@ -256,9 +257,10 @@ def deploy_latest(expected_revision=None):
                 root = stage_runtime(candidate, revision, baseline)
                 command(root, revision, "build", "api", timeout=600)
                 probe(root, revision, baseline)
-            if frontend.github("git/ref/heads/main")["object"]["sha"] != revision:
+            if frontend.github("git/ref/heads/main", fresh=True)["object"]["sha"] != revision:
                 if expected_revision:
                     raise ValueError("main avanzó antes de publicar la revisión solicitada")
+                print(f"main avanzó durante la preparación de {revision}; se comprobará en el próximo ciclo", flush=True)
                 return
             frontend.stage_release(frontend.FRONTEND / target, assets)
             record(journal, {"frontend": str(previous), "runtime": old_runtime,
@@ -280,10 +282,12 @@ def deploy_latest(expected_revision=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Publicar directamente un commit de main verificado en CI")
-    parser.add_argument("--revision", required=True)
+    parser = argparse.ArgumentParser(description="Publicar un commit de main verificado en CI")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--revision")
+    mode.add_argument("--from-ci", action="store_true")
     revision = parser.parse_args().revision
-    if not frontend.SHA.fullmatch(revision):
+    if revision is not None and not frontend.SHA.fullmatch(revision):
         parser.error("--revision debe ser un SHA completo")
     with frontend.lockfile(RUNTIME_LOCK) as runtime_lock, frontend.lockfile(frontend.LOCK) as frontend_lock:
         if not runtime_lock or not frontend_lock:
