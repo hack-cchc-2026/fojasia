@@ -54,13 +54,20 @@ def main():
             time.sleep(1)
         else:
             raise AssertionError("La API de prueba no está lista")
-    assert request(FLOW + "/status")["status"] == "ok"
+    health = request(FLOW + "/status")
+    assert health["status"] == "ok" and health["orchestration"] == "langgraph"
     request(FLOW, status=401)
+    request(FLOW + "/fuentes/prueba", method="POST", status=401)
     request(FLOW + "/inscripcion", reviewer, method="POST", status=403)
     original = request(FLOW + "/inscripcion", manager, method="POST")
     assert original == request(FLOW + "/inscripcion", manager, method="POST")
     snapshot = request(FLOW, manager)
     assert snapshot["document"]["id"] == original["versionId"]
+    if snapshot["browserLookup"]:
+        observed = request(FLOW + "/fuentes/prueba", manager, method="POST")
+        assert (observed["status"], observed["mode"], observed["amountClp"]) == ("ok", "fixture", 12_345_678)
+    else:
+        request(FLOW + "/fuentes/prueba", manager, method="POST", status=503)
     request(FLOW + "/propuesta", status=401)
     plan = request(FLOW + "/propuesta", manager)
     assert plan["versionId"] == original["versionId"] and not plan["externalExecutionAllowed"]
