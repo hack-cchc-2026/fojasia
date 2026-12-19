@@ -83,6 +83,26 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("link", name="Roadmap", exact=True).click()
         expect(self.page.get_by_role("heading", name="Roadmap")).to_be_visible()
 
+    def test_review_proposal_shows_the_citation_and_pauses_when_unavailable(self):
+        self.case["document"] = {"version": 1, "sha256": "a" * 64}
+        plan = {"status": "proposed", "responsible": "gestor", "workflowVersion": 2, "action": "request_approval",
+                "citation": {"quote": "Certificado sintético", "source": "Inscripción", "page": 1, "version": "a" * 64}}
+
+        def proposal(route):
+            self.assertEqual(route.request.method, "GET")
+            route.fulfill(json=plan)
+
+        self.page.route("**/v1/cn-00/propuesta", proposal)
+        self.page.goto(self.base + "#cn-00/solicitud")
+        self.open_case()
+        self.page.get_by_role("button", name="Revisar propuesta del agente").click()
+        expect(self.page.get_by_text("Certificado sintético", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_enabled()
+        plan.update(status="paused", action="review_sources", responsible="profesional", citation=None)
+        self.page.get_by_role("button", name="Revisar propuesta del agente").click()
+        expect(self.page.get_by_text("Propuesta en pausa", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
+
     def test_properties_load_the_persisted_notice_when_reopened(self):
         state = {"active": False, "notice": False, "reads": 0, "writes": 0}
         old = {"amount_clp": 70_000_000, "period": "2026-07-01"}

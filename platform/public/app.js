@@ -45,6 +45,7 @@
   let message = "";
   let evidence = null;
   let verification = null;
+  let draftProposal = null;
   let proposalKey = null;
   let query = "";
   let properties = null;
@@ -89,6 +90,7 @@
 
   async function refresh() {
     dossier = await (await api(route)).json();
+    draftProposal = null;
   }
 
   async function loadProperties() {
@@ -192,6 +194,17 @@
         ${button("Aprobar", "approve", role !== "aprobador")}${button("Rechazar", "reject", role !== "aprobador")}</div>` : ""}`);
   }
 
+  function renderProposal() {
+    if (!draftProposal) return "";
+    const {status, citation, action, responsible, decision, workflowVersion} = draftProposal;
+    const nextSteps = {register_inscription: "Registrar la inscripción de prueba", request_approval: "Solicitar aprobación al rol aprobador",
+      review_sources: "Revisar las fuentes del expediente con el profesional"};
+    return `<div class="card" role="status"><p><strong>${status === "proposed" ? "Propuesta simulada" : "Propuesta en pausa"}</strong></p>
+      <p>Responsable · ${escape(roles[responsible])} · Versión del flujo ${escape(workflowVersion)}</p>
+      ${citation ? `<p><q>${escape(citation.quote)}</q> · ${escape(citation.source)} · pág. ${escape(citation.page)} · <code>${escape(citation.version.slice(0, 12))}</code></p>` : ""}
+      <p>${decision ? `Decisión registrada · ${escape(decisions[decision.status])}` : `Próximo paso · ${escape(nextSteps[action])}`}</p></div>`;
+  }
+
   function renderProof(review) {
     if (!review?.manifest_sha256) {
       return section("Evidencia en Avalanche Fuji", "<p><strong>No verificable</strong> · El expediente aún no tiene un manifiesto.</p>");
@@ -225,7 +238,9 @@
         return section("Antecedentes del expediente", deliveryDetails(delivery));
       case 2:
         return institutionalSources() + section("Solicitud de antecedente CBR", `<p>Canal simulado. Destino de prueba. La solicitud queda en revisión humana.</p>
-          ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved")}`);
+          <div class="rowflex wrap gap">${button("Revisar propuesta del agente", "preview-proposal")}
+          ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved" || draftProposal?.status === "paused")}</div>
+          ${renderProposal()}`);
       case 3:
         return renderApproval(approval, role);
       case 4:
@@ -286,6 +301,7 @@
   function explain(error) {
     if (error.status === 401) return "La credencial no es válida.";
     if ([403, 404].includes(error.status)) return "Tu rol no tiene acceso a esta operación.";
+    if (["insufficient_evidence", "proposal_unavailable"].includes(error.code)) return "La propuesta está en pausa. Revisa las fuentes del expediente con el profesional.";
     if (error.status === 409) return "El estado del expediente cambió o falta completar el paso anterior.";
     if (error.status === 422) return "Revisa los datos ingresados.";
     return "El servicio no pudo completar la operación. Vuelve a intentarlo.";
@@ -331,6 +347,7 @@
       dossier = null;
       evidence = null;
       verification = null;
+      draftProposal = null;
       proposalKey = null;
       query = "";
       properties = null;
@@ -353,6 +370,10 @@
         return download(`/v1/expedientes/${dossier.id}/documents/${doc.document_id}/versions/${doc.version}/content`, "inscripcion-cn00.pdf");
       }
       if (action === "download-manifest") return download(route + "/manifiesto", "manifiesto-fj-0001.json");
+      if (action === "preview-proposal") {
+        draftProposal = await (await api(route + "/propuesta")).json();
+        return;
+      }
       if (action === "verify-original") {
         verification = null;
         return verifyDigest(dossier.review.manifest_sha256);

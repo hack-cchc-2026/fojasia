@@ -61,6 +61,10 @@ def main():
     assert original == request(FLOW + "/inscripcion", manager, method="POST")
     snapshot = request(FLOW, manager)
     assert snapshot["document"]["id"] == original["versionId"]
+    request(FLOW + "/propuesta", status=401)
+    plan = request(FLOW + "/propuesta", manager)
+    assert plan["versionId"] == original["versionId"] and not plan["externalExecutionAllowed"]
+    assert plan["citation"]["page"] == 1 and plan["action"] == "request_approval"
     if not snapshot["approval"] or snapshot["approval"]["status"] != "approved":
         request(FLOW + "/recepcion", manager, method="POST", status=409)
         key = uuid4()
@@ -76,6 +80,8 @@ def main():
         body = {"synthetic": True, "decision": "approve", "scopeSha256": proposal["scopeSha256"]}
         approved = request(decision, approver, body, method="POST", key=uuid4())
         assert approved["status"] == "approved" and not approved["externalExecutionAllowed"]
+        stored = request(FLOW + "/propuesta", approver)["decision"]
+        assert stored["approvalId"] == approved["approvalId"] and stored["eventId"] == approved["eventId"]
     assert request(FLOW + "/recepcion", manager, method="POST")["received"]
     path = f"/v1/expedientes/{CASE}/documents/{original['documentId']}/versions/{original['version']}/content"
     assert request(path, manager, pdf=True).startswith(b"%PDF-1.4\n% FOJASIA-SYNTHETIC\n")
