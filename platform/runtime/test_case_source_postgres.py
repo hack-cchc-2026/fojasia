@@ -30,7 +30,11 @@ class CaseSourcePostgresTest(TestCase):
         load_config = server.load_secret
 
         def read_config(name):
-            return json.dumps(grants) if name == "sii-case-access.json" else load_config(name)
+            if name == "sii-case-access.json":
+                return json.dumps(grants)
+            if name == "sii-assessment-token":
+                return "synthetic-private-reader-token"
+            return load_config(name)
 
         gestor = {"Authorization": "Bearer " + load_config("token-gestor")}
         profesional = {"Authorization": "Bearer " + load_config("token-profesional")}
@@ -47,8 +51,11 @@ class CaseSourcePostgresTest(TestCase):
                 question = {"question": "¿Cuál es el avalúo fiscal?"}
                 result = client.post(evidence_endpoint, headers=profesional, json=question).json()
                 self.assertEqual(result["status"], "abstained")
-                first = client.post(endpoint, headers=gestor).json()
-                replay = client.post(endpoint, headers=gestor).json()
+                first_response = client.post(endpoint, headers=gestor)
+                replay_response = client.post(endpoint, headers=gestor)
+                self.assertEqual(first_response.status_code, 200, first_response.text)
+                self.assertEqual(replay_response.status_code, 200, replay_response.text)
+                first, replay = first_response.json(), replay_response.json()
                 self.assertEqual(first["evidenceVersion"], replay["evidenceVersion"])
                 self.assertEqual(source.call_args.args[1], {"commune": "El Bosque", "block": 9001, "lot": 42})
                 response = client.post(evidence_endpoint, headers=profesional, json=question).json()
