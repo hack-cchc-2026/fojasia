@@ -61,6 +61,12 @@ el contacto público de WhatsApp a la derecha del encabezado en
 [Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50554612435)
 comprobó el destino, la posición junto al QR y el foco por teclado. La evidencia
 de publicación por HTTPS se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
+
+El [PR #238](https://github.com/hack-cchc-2026/fojasia/pull/238) retiró la leyenda
+visible bajo el QR en `4d42f8b21694893abd68ae47ecde2299d81c1fe0`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50555295986)
+verificó el encabezado, el destino del QR y el nombre accesible. La comprobación
+de Hetzner se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
 La API respondió en `0b9fa4af45b636b6628b40125b08aa3e498c62f3`.
 Pasaron 34 pruebas de navegación, incluida la activación del enlace por
 teclado en el [CI del PR](https://github.com/hack-cchc-2026/fojasia/actions/runs/50537970408).
