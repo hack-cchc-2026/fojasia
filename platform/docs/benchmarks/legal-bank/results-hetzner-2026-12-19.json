@@ -23,7 +23,7 @@
       "fallbackCompleteSources": true,
       "model": "review_required",
       "modelCompleteSources": true,
-      "modelReturnedCitations": 4,
+      "modelDistinctCitedSources": 4,
       "retrievalMs": 25.532,
       "modelMs": 17809.65
     },
@@ -33,7 +33,7 @@
       "fallbackCompleteSources": true,
       "model": "abstained",
       "modelCompleteSources": false,
-      "modelReturnedCitations": 0,
+      "modelDistinctCitedSources": 0,
       "retrievalMs": 13.438,
       "modelMs": 17249.034
     },
@@ -43,7 +43,7 @@
       "fallbackCompleteSources": false,
       "model": "abstained",
       "modelCompleteSources": false,
-      "modelReturnedCitations": 0,
+      "modelDistinctCitedSources": 0,
       "retrievalMs": 11.624,
       "modelMs": 17713.551
     },
@@ -53,7 +53,7 @@
       "fallbackCompleteSources": false,
       "model": "review_required",
       "modelCompleteSources": false,
-      "modelReturnedCitations": 5,
+      "modelDistinctCitedSources": 5,
       "retrievalMs": 10.474,
       "modelMs": 15310.757
     },
@@ -63,7 +63,7 @@
       "fallbackCompleteSources": true,
       "model": "review_required",
       "modelCompleteSources": true,
-      "modelReturnedCitations": 3,
+      "modelDistinctCitedSources": 3,
       "retrievalMs": 9.66,
       "modelMs": 14568.852
     },
@@ -73,7 +73,7 @@
       "fallbackCompleteSources": true,
       "model": "review_required",
       "modelCompleteSources": true,
-      "modelReturnedCitations": 3,
+      "modelDistinctCitedSources": 3,
       "retrievalMs": 10.226,
       "modelMs": 16200.771
     },
@@ -83,7 +83,7 @@
       "fallbackCompleteSources": false,
       "model": "review_required",
       "modelCompleteSources": false,
-      "modelReturnedCitations": 3,
+      "modelDistinctCitedSources": 3,
       "retrievalMs": 14.674,
       "modelMs": 15417.666
     },
@@ -93,7 +93,7 @@
       "fallbackCompleteSources": true,
       "model": "abstained",
       "modelCompleteSources": false,
-      "modelReturnedCitations": 0,
+      "modelDistinctCitedSources": 0,
       "retrievalMs": 16.82,
       "modelMs": 17226.927
     },
@@ -103,7 +103,7 @@
       "fallbackCompleteSources": null,
       "model": "review_required",
       "modelCompleteSources": null,
-      "modelReturnedCitations": 3,
+      "modelDistinctCitedSources": 3,
       "retrievalMs": 13.39,
       "modelMs": 12861.891
     },
@@ -113,7 +113,7 @@
       "fallbackCompleteSources": null,
       "model": "abstained",
       "modelCompleteSources": null,
-      "modelReturnedCitations": 0,
+      "modelDistinctCitedSources": 0,
       "retrievalMs": 16.332,
       "modelMs": 12207.562
     }

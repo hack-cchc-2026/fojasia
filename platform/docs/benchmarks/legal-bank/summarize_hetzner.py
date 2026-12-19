@@ -27,7 +27,7 @@ for number, case in enumerate(report["results"], 1):
         "fallbackCompleteSources": expected <= fallback if number <= 8 else None,
         "model": status,
         "modelCompleteSources": expected <= actual if number <= 8 else None,
-        "modelReturnedCitations": len(actual),
+        "modelDistinctCitedSources": len(actual),
         "retrievalMs": case["latencyMs"],
         "modelMs": case.get("generationLatencyMs"),
     })
