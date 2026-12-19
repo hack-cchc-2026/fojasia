@@ -42,7 +42,8 @@ arriba a la derecha en el encabezado común, junto al acceso al área de
 trabajo. El ícono de **WhatsApp** junto al QR abre el chat del contacto público.
 El patrón estático generado con Core Image codifica
 `https://fojasia.layontronic.com/` y lleva un margen blanco de cuatro módulos.
-El texto del QR enlaza al mismo destino. Para comprobar una captura de
+El QR enlaza al mismo destino y tiene un nombre accesible para lectores de pantalla.
+Para comprobar una captura de
 escritorio o móvil con el lector de macOS, ejecutar
 `swift platform/tests/decode_public_qr.swift captura.png`.
 

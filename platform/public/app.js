@@ -1556,7 +1556,7 @@
             aria-label="Contactar por WhatsApp" title="Contactar por WhatsApp">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="${whatsAppIconPath}"></path></svg>
           </a>
-          <a class="demo-qr" href="${publicDemoUrl}"><span>Escanea para acceder a FojasIA</span></a>
+          <a class="demo-qr" href="${publicDemoUrl}" aria-label="Escanea para acceder a FojasIA"></a>
         </div>
       </div>${showScenarios ? `<div class="max pad rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>

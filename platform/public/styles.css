@@ -74,7 +74,6 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .whatsapp-link{display:grid;place-items:center;width:44px;height:44px;border-radius:var(--r-full);background:var(--success);color:#fff}
 .whatsapp-link:hover{filter:brightness(.9)}
 .whatsapp-link svg{width:23px;height:23px}
-.demo-qr{display:grid;justify-items:center;width:7rem;color:var(--navy);font-size:.72rem;line-height:1.2;text-align:center;text-underline-offset:.15em}
 .demo-qr canvas:not([hidden]){display:block;width:111px;height:111px;image-rendering:pixelated}
 .app-controls{align-items:end;padding-block:.5rem;border-top:1px solid var(--border)}
 .app-header .btn,.app-main a.btn,.app-controls .btn{text-decoration:none}
@@ -162,7 +161,6 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 @media(max-width:760px){
   .app-header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand qr" "workspace qr" "menu menu";column-gap:.75rem}
   .workspace-actions{justify-content:flex-start;max-width:none}
-  .demo-qr{width:5.6rem}
   .demo-qr canvas:not([hidden]){width:74px;height:74px}
   .landing-hero{grid-template-columns:minmax(0,1fr)}
   .product-grid{grid-template-columns:minmax(0,1fr)}
