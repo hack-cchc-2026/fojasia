@@ -1,5 +1,6 @@
 """Exercise the public CN-00 shell in Chromium against synthetic HTTP responses."""
 
+from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -67,7 +68,7 @@ class NavigationTest(unittest.TestCase):
         self.page = self.browser.new_page()
         self.addCleanup(self.page.close)
         self.opened = []
-        self.case = CASE.copy()
+        self.case = deepcopy(CASE)
         self.page.route("**/v1/cn-00/status", lambda route: route.fulfill(json={"status": "ok"}))
 
         def dossier(route):
