@@ -20,6 +20,7 @@ COPY platform/public/copia-sintetica.pdf platform/public/copia-sintetica.pdf
 COPY blockchain/src/ blockchain/src/
 COPY blockchain/config/ blockchain/config/
 COPY blockchain/artifacts/ blockchain/artifacts/
+COPY blockchain/deployments/ blockchain/deployments/
 COPY agent/expediente_rag.py agent/expediente_rag.py
 ENV PYTHONPATH=/opt/app/platform:/opt/app:/opt/components/platform:/opt/components/rag \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

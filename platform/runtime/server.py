@@ -4,12 +4,10 @@ import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
-import json
 import math
 import os
 from pathlib import Path
 import re
-import subprocess
 from threading import Event, Thread
 from uuid import UUID, uuid5
 
@@ -28,6 +26,7 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
+from .deployments import load_catalog, verify_proof
 from .reception import reception_state
 from .workflow_plan import check_execution_tool, prepare_plan
 
@@ -41,9 +40,9 @@ ROLES = {
 }
 MODEL = hashlib.sha256(b"CN-00 synthetic lexical feature vector v1").hexdigest()[:40]
 ROOT = Path(__file__).resolve().parents[1]
-GATEWAY = ROOT.parent / "blockchain"
 REVISION_FILE = Path(__file__).with_name("revision")
-FUJI_CONTRACT = "0x80F5ec1E80f227438d490A22c522aC94c1Ed086c"
+CATALOG = load_catalog()
+FUJI_CONTRACT = CATALOG["historical"]["contractAddress"]
 TRACKING_INTERVAL = timedelta(seconds=12)
 QUOTE = "Certificado de prueba para CN-00. Revisar la inscripción y cotejar el rol de la propiedad antes de solicitar el antecedente."
 
@@ -161,21 +160,7 @@ def anchor_evidence(kind, evidence_id, digest, version=1):
 
 
 def verify_anchor(expected, candidate):
-    proof_path = Path(os.environ["FOJASIA_PROOFS"]) / f"{expected['reference']}.json"
-    try:
-        proof = json.loads(proof_path.read_text())
-        if (proof["evidence"] != expected or proof["destination"]["chainId"] != 43113
-                or proof["destination"]["contractAddress"] != FUJI_CONTRACT):
-            return {"status": "not_verifiable"}
-        execution = subprocess.run(
-            ["node", "src/cli.mjs", "verify", "--evidence", str(proof_path), "--sha256", candidate],
-            cwd=GATEWAY, capture_output=True, timeout=18, check=False,
-        )
-        if execution.returncode in (0, 3):
-            return json.loads(execution.stdout)
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError):
-        pass
-    return {"status": "not_verifiable"}
+    return verify_proof(expected, candidate, catalog=CATALOG)
 
 
 def create_demo_app():

@@ -28,6 +28,18 @@
   const roles = {gestor: "Gestor documental", aprobador: "Aprobador", profesional: "Profesional revisor"};
   const decisions = {approved: "Aprobada", rejected: "Rechazada", pending: "Pendiente"};
   const outcomes = {match: "Coincide", mismatch: "No coincide", not_verifiable: "No verificable"};
+  const verificationNotes = {
+    REGISTRATION_PENDING: "Pendiente de confirmación.",
+    RECEIPT_UNAVAILABLE: "Evidencia no registrada.",
+    EVIDENCE_UNREGISTERED: "Evidencia no registrada.",
+    ORIGIN_UNKNOWN: "Origen inválido o desconocido.",
+    ORIGIN_INCOMPLETE: "Origen inválido o desconocido.",
+    EVIDENCE_MISMATCH: "Origen inválido o desconocido.",
+    RPC_TIMEOUT: "No verificable por un error de infraestructura.",
+    RPC_UNAVAILABLE: "No verificable por un error de infraestructura.",
+    RPC_HTTP_ERROR: "No verificable por un error de infraestructura.",
+    RPC_CHAIN_MISMATCH: "No verificable por un error de infraestructura.",
+  };
   const eventNames = {"expediente.created": "Expediente creado", "document.received": "Documento registrado",
     "approval.requested": "Solicitud en revisión", "approval.decided": "Decisión registrada",
     "case.received": "Recepción registrada", "case.reviewed": "Manifiesto fijado"};
@@ -217,14 +229,23 @@
       <p>${decision ? `Decisión registrada · ${escape(decisions[decision.status])}` : `Próximo paso · ${escape(nextSteps[action])}`}</p></div>`;
   }
 
+  function verificationNote(result) {
+    return verificationNotes[result?.reason] || "";
+  }
+
   function renderOrigin(result) {
     if (result.chainId !== 43113 || !/^0x[a-f0-9]{64}$/i.test(result.txHash)) {
-      return "<p>Sin confirmación verificable del anclaje.</p>";
+      const note = verificationNote(result);
+      return `<p>Sin confirmación verificable del anclaje.${note ? " " + escape(note) : ""}</p>`;
     }
+    const registered = result.registeredAt || result.receipt?.registeredAt;
     return `<dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${result.chainId})</dd>
+      <dt>Entorno</dt><dd>Pruebas · ${escape(result.environment || "fuji-c-chain")}</dd>
       <dt>DocumentRegistry</dt><dd><code>${escape(result.contractAddress)}</code></dd>
       <dt>Transacción</dt><dd><code>${escape(result.txHash)}</code></dd>
-      <dt>Bloque</dt><dd>${escape(result.receipt?.blockNumber)}</dd></dl>
+      <dt>Bloque</dt><dd>${escape(result.receipt?.blockNumber)}</dd>
+      ${result.documentVersion ? `<dt>Versión documental</dt><dd>${escape(result.documentVersion)}</dd>` : ""}
+      ${registered ? `<dt>Fecha de registro</dt><dd>${escape(eventDate.format(new Date(registered)))}</dd>` : ""}</dl>
       <p><a href="https://testnet.snowtrace.io/tx/${result.txHash}" target="_blank" rel="noopener noreferrer">Abrir transacción en Fuji</a></p>`;
   }
 
@@ -234,7 +255,9 @@
       return `<p role="status">La versión vigente requiere una recepción y aprobación asociadas.</p>`;
     }
     const {document: source, verification: result} = receiptEvidence;
+    const note = verificationNote(result);
     return `<div role="status"><p><strong>${escape(outcomes[result.status])}</strong> · Documento versión ${escape(source.version)}</p>
+      ${note ? `<p>${escape(note)}</p>` : ""}
       <p>Huella de la inscripción <code>${escape(source.sha256)}</code></p>${renderOrigin(result)}</div>`;
   }
 
@@ -249,6 +272,7 @@
         <label class="field"><span>O ingresa una huella SHA-256</span><input name="digest" pattern="[0-9a-f]{64}" value="${escape(review.manifest_sha256)}"></label>
         <button class="btn primary" ${busy ? "disabled" : ""}>Verificar copia</button></form>
       ${verification ? `<p role="status"><strong>${escape(outcomes[verification.status])}</strong></p>
+        ${verificationNote(verification) ? `<p>${escape(verificationNote(verification))}</p>` : ""}
         ${renderOrigin(verification)}` : ""}
       <p>Comprobación de integridad documental para el piloto.</p>`);
   }
