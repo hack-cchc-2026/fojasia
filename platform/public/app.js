@@ -65,10 +65,17 @@
   let query = "";
   let properties = null;
   let propertiesRequested = false;
+  let participantOps = false;
+  let opsCatalog = null;
+  let opsMessage = "";
+  let wallet = {provider: null, account: "", chainId: 0, role: null, reason: "", core: false};
+  const FUJI_CHAIN = "0xa869";
+  const opsRoute = route + "/institutional";
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
-    scenario = Object.hasOwn(scenarios, path) || ["roadmap", "mis-propiedades"].includes(path) ? path : "cn-00";
+    const allowed = ["roadmap", "mis-propiedades", ...(participantOps ? ["operaciones"] : [])];
+    scenario = Object.hasOwn(scenarios, path) || allowed.includes(path) ? path : "cn-00";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
 
@@ -114,8 +121,8 @@
     properties = (await (await api(propertyRoute)).json()).properties;
   }
 
-  function button(text, action, disabled = false) {
-    return `<button type="button" class="btn primary" data-action="${action}" ${busy || disabled ? "disabled" : ""}>${text}</button>`;
+  function button(text, action, disabled = false, operation = "") {
+    return `<button type="button" class="btn primary" data-action="${action}" ${operation ? `data-operation="${operation}"` : ""} ${busy || disabled ? "disabled" : ""}>${text}</button>`;
   }
 
   function section(title, body) {
@@ -418,6 +425,118 @@
     }
   }
 
+  const announcedProviders = [];
+  window.addEventListener("eip6963:announceProvider", event => {
+    if (event.detail?.provider?.request) announcedProviders.push(event.detail);
+  });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+  function detectWallet() {
+    const core = announcedProviders.find(item => item.info?.rdns === "app.core.extension");
+    if (core?.provider?.request) return {provider: core.provider, core: true};
+    if (window.avalanche?.request) return {provider: window.avalanche, core: true};
+    const injected = announcedProviders.find(item => item.provider?.request);
+    if (injected) return {provider: injected.provider, core: false};
+    return {provider: null, core: false};
+  }
+
+  function listenWallet(provider) {
+    if (!provider?.on || provider.__fojasiaBound) return;
+    provider.__fojasiaBound = true;
+    provider.on("accountsChanged", accounts => {
+      wallet.account = accounts?.[0] || "";
+      wallet.role = null;
+      if (scenario === "operaciones") void perform(loadOperations);
+    });
+    provider.on("chainChanged", chainId => {
+      wallet.chainId = Number.parseInt(chainId, 16) || 0;
+      if (scenario === "operaciones") render();
+    });
+  }
+
+  async function connectWallet() {
+    const detected = detectWallet();
+    wallet.provider = detected.provider;
+    wallet.core = detected.core;
+    if (!wallet.provider) {
+      opsMessage = "No se detectó Core Wallet. Instala la extensión y vuelve a conectar.";
+      return;
+    }
+    listenWallet(wallet.provider);
+    const accounts = await wallet.provider.request({method: "eth_requestAccounts"});
+    wallet.account = accounts?.[0] || "";
+    wallet.chainId = Number.parseInt(await wallet.provider.request({method: "eth_chainId"}), 16) || 0;
+    if (!wallet.account) {
+      opsMessage = "La wallet no expuso una cuenta.";
+      return;
+    }
+    if (wallet.chainId !== 43113) {
+      opsMessage = "Cambia Core Wallet a Avalanche Fuji, chain ID 43113.";
+      wallet.role = null;
+      return;
+    }
+    const identified = await (await api(opsRoute + "/wallet", {method: "POST", body: {account: wallet.account, chainId: 43113}})).json();
+    wallet.role = identified.role;
+    wallet.reason = identified.reason || "";
+    opsMessage = identified.enabled ? "" : "La wallet no tiene un rol institucional habilitado.";
+  }
+
+  function disconnectWallet() {
+    wallet.account = "";
+    wallet.role = null;
+    wallet.reason = "";
+    opsMessage = "Wallet desconectada de esta sesión.";
+  }
+
+  async function loadOperations() {
+    if (!participantOps || !credential) return;
+    opsCatalog = await (await api(opsRoute)).json();
+    if (wallet.account && wallet.chainId === 43113) {
+      const identified = await (await api(opsRoute + "/wallet", {method: "POST", body: {account: wallet.account, chainId: 43113}})).json();
+      wallet.role = identified.role;
+      wallet.reason = identified.reason || "";
+    }
+  }
+
+  function renderOperations() {
+    const detected = detectWallet();
+    const chainOk = wallet.chainId === 43113;
+    const operations = opsCatalog?.operations || [];
+    const cards = operations.map(item => {
+      const ready = item.status === "READY" && wallet.role === item.role && chainOk && item.submitAllowed;
+      const simulate = item.status === "READY" && wallet.role === item.role && chainOk && item.custody === "participant";
+      return `<article class="card ops-card"><h3>${escape(item.id)} · ${escape(item.purpose)}</h3>
+        <dl class="proof-list">
+          <dt>Método</dt><dd><code>${escape(item.method)}</code></dd>
+          <dt>Rol requerido</dt><dd>${escape(item.role)}</dd>
+          <dt>Contrato</dt><dd>${escape(item.contract)} · <code>${escape(item.contractAddress)}</code></dd>
+          <dt>Red</dt><dd>Avalanche Fuji C-Chain (43113)</dd>
+          <dt>Estado</dt><dd><span class="badge ${item.status === "CONFIRMED" ? "green" : item.status === "READY" ? "blue" : "orange"}">${escape(item.status)}</span></dd>
+          <dt>Dependencias</dt><dd>${item.dependsOn.length ? escape(item.dependsOn.join(", ")) : "Ninguna"}</dd>
+          <dt>Límite de gas</dt><dd>${escape(item.gasLimit)}</dd>
+          <dt>Firmante esperado</dt><dd><code>${escape(item.expectedSigner)}</code></dd>
+          ${item.txHash ? `<dt>Transacción</dt><dd><code>${escape(item.txHash)}</code></dd>` : ""}
+        </dl>
+        ${item.custody === "institutional" ? "<p>Custodia institucional. Esta interfaz solo muestra el estado público y el recibo.</p>" : ""}
+        ${item.role === "reviewer" && item.id === "A7" ? "<p>Verifier permanece en solo lectura. Owner no participa.</p>" : ""}
+        <div class="rowflex wrap gap">
+          ${button("Simular", "ops-simulate", !simulate, item.id)}
+          ${button("Solicitar firma", "ops-sign", !ready, item.id)}
+        </div>
+        ${item.status === "READY" && !item.submitAllowed ? "<p>El envío Fuji permanece bloqueado por el servidor.</p>" : ""}
+      </article>`;
+    }).join("");
+    return `<section class="card">
+      <p>Cada integrante firma solo con su wallet. La conexión no sustituye la credencial del servidor.</p>
+      <p>Core Wallet · ${detected.core ? "detectada" : "no detectada"} · ${wallet.account ? `<code>${escape(wallet.account)}</code>` : "sin cuenta"} · chain ${escape(wallet.chainId || "—")}</p>
+      <p>Rol on-chain · ${escape(wallet.role || "sin rol")} ${wallet.reason ? "· " + escape(wallet.reason) : ""}</p>
+      <div class="rowflex wrap gap">${button("Conectar wallet", "ops-connect")}${button("Desconectar", "ops-disconnect", !wallet.account)}</div>
+      ${opsMessage ? `<p class="callout warn" role="status">${escape(opsMessage)}</p>` : ""}
+      ${opsCatalog ? `<p>Plan <code>${escape(opsCatalog.planHash)}</code> · escrituras Fuji ${opsCatalog.fujiWritesEnabled ? "habilitadas" : "bloqueadas"}</p>` : "<p>Cargando operaciones…</p>"}
+      </section>
+      <section class="ops-grid">${cards}</section>`;
+  }
+
   function render() {
     const current = inDossier();
     const delivery = dossier && FojasiaDelivery.evaluate(FojasiaDelivery.fromDossier(dossier.document));
@@ -432,7 +551,8 @@
             <option value="roadmap" ${scenario === "roadmap" ? "selected" : ""}>Roadmap</option></select></label>
           <a class="btn secondary" href="#roadmap" ${scenario === "roadmap" ? 'aria-current="page"' : ""}>Roadmap</a>
           <a class="btn secondary" href="#mis-propiedades" ${scenario === "mis-propiedades" ? 'aria-current="page"' : ""}>Mis propiedades</a>
-          ${scenario === "mis-propiedades" ? '<a class="btn secondary" href="#cn-00">Expediente CN-00</a>' : ""}
+          ${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}
+          ${["mis-propiedades", "operaciones"].includes(scenario) ? '<a class="btn secondary" href="#cn-00">Expediente CN-00</a>' : ""}
           ${dossier ? `<div class="rowflex wrap gap"><span>${escape(roles[dossier.role])}</span>${button("Cambiar credencial", "logout")}</div>` : ""}
         </div>
       </div>${current ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper max">${steps.map(([id, label], i) =>
@@ -443,7 +563,9 @@
         ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</div>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
         ${feedback}${dossier ? renderStage(delivery) + timeline() : renderAccess()}`
-          : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}` : renderRoadmap()}
+          : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}`
+          : scenario === "operaciones" ? `${feedback}<h2 class="page-title" id="screen-title" tabindex="-1">Operaciones institucionales</h2>${dossier ? renderOperations() : renderAccess()}`
+          : renderRoadmap()}
       </main>`;
   }
 
@@ -491,6 +613,53 @@
     if (!target || busy) return;
     const action = target.dataset.action;
     if (!action) return;
+    if (action === "ops-connect") {
+      void perform(connectWallet);
+      return;
+    }
+    if (action === "ops-disconnect") {
+      disconnectWallet();
+      render();
+      return;
+    }
+    if (action === "ops-simulate" || action === "ops-sign") {
+      void perform(async () => {
+        if (!wallet.account || wallet.chainId !== 43113) throw {status: 409, code: "wrong_chain"};
+        const intent = await (await api(opsRoute + "/intents", {method: "POST", body: {
+          operationId: target.dataset.operation, account: wallet.account, chainId: 43113,
+        }})).json();
+        const checked = await (await api(opsRoute + "/intents/revalidate", {method: "POST", body: {
+          intentId: intent.intentId, account: wallet.account, chainId: 43113,
+        }})).json();
+        if (action === "ops-simulate" || !checked.submitAllowed) {
+          opsMessage = checked.submitAllowed
+            ? `Simulación lista para ${checked.operationId}.`
+            : "El servidor bloqueó la firma y el envío en Fuji.";
+          await loadOperations();
+          return;
+        }
+        try {
+          const txHash = await wallet.provider.request({
+            method: "eth_sendTransaction",
+            params: [{from: checked.account, to: checked.to, data: checked.data, value: "0x0", chainId: FUJI_CHAIN}],
+          });
+          await api(opsRoute + "/intents/report", {method: "POST", body: {
+            intentId: checked.intentId, account: wallet.account, chainId: 43113, txHash,
+          }});
+        } catch (error) {
+          if (error?.code === 4001) {
+            await api(opsRoute + "/intents/reject", {method: "POST", body: {
+              intentId: checked.intentId, account: wallet.account, chainId: 43113,
+            }});
+            opsMessage = "Firma rechazada en la wallet.";
+          } else {
+            opsMessage = "El envío quedó incierto. No se reintentará automáticamente.";
+          }
+        }
+        await loadOperations();
+      });
+      return;
+    }
     if (action === "logout") {
       credential = "";
       dossier = null;
@@ -573,6 +742,7 @@
           credential = String(fields.get("credential")).trim();
           try { await refresh(); } catch (error) { credential = ""; throw error; }
           if (scenario === "mis-propiedades") await loadProperties();
+          if (scenario === "operaciones") await loadOperations();
           break;
         case "evidence-form":
           query = String(fields.get("question")).trim();
@@ -605,6 +775,7 @@
     selection();
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
+    else if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
     else render();
     document.querySelector("#screen-title").focus({preventScroll: true});
   });
@@ -614,9 +785,15 @@
   selection();
   render();
   api(route + "/status")
-    .then(() => { serviceStatus = "API y agente conectados"; })
+    .then(async response => {
+      const payload = await response.json();
+      participantOps = payload.participantOps === true;
+      serviceStatus = "API y agente conectados";
+    })
     .catch(() => { serviceStatus = "Servicios temporalmente no disponibles"; })
     .finally(() => {
+      selection();
+      render();
       const status = document.querySelector("#service-status");
       if (status) status.textContent = serviceStatus;
     });
