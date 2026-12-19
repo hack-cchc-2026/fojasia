@@ -39,7 +39,8 @@ por HTTPS se registra en [#81](https://github.com/hack-cchc-2026/fojasia/issues/
 
 El [QR de la demo](https://github.com/hack-cchc-2026/fojasia/issues/176) está
 arriba a la derecha en el encabezado común, junto al acceso al área de
-trabajo. El patrón estático generado con Core Image codifica
+trabajo. El ícono de **WhatsApp** junto al QR abre el chat del contacto público.
+El patrón estático generado con Core Image codifica
 `https://fojasia.layontronic.com/` y lleva un margen blanco de cuatro módulos.
 El texto del QR enlaza al mismo destino. Para comprobar una captura de
 escritorio o móvil con el lector de macOS, ejecutar
