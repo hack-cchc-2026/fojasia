@@ -62,12 +62,15 @@ class WorkspacePostgresTest(TestCase):
                                  ["dominio-vigente", "gravamenes-prohibiciones", "contribuciones-tgr", "alcance-avaluo"])
                 self.assertTrue(all(item["officialUrl"].startswith("https://") and item["action"]
                                     for item in result["citations"]))
+                self.assertTrue(all(item["sourceVersion"] == 1 and item["passage"] == "resumen"
+                                    for item in result["citations"]))
 
             focused = ask("¿Cómo se verifican las hipotecas y prohibiciones?")
             self.assertEqual([item["citationId"] for item in focused["citations"]], ["gravamenes-prohibiciones"])
             missing = ask("¿Cómo se prepara una torta de chocolate?")
             self.assertEqual((missing["status"], missing["citations"]), ("abstained", []))
-            self.assertEqual(client.post(route, json={"question": "dominio", "caseId": str(server.CASE)}).status_code, 422)
+            for forbidden in ({"caseId": str(server.CASE)}, {"domain": "CN-02"}, {"review": "candidate"}):
+                self.assertEqual(client.post(route, json={"question": "dominio", **forbidden}).status_code, 422)
             self.assertEqual(client.get("/v1/cn-00/conversacion").status_code, 401)
 
     def test_public_assessment_stream_preserves_cache_and_uses_only_the_requested_parcel(self):
