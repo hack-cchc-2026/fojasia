@@ -72,6 +72,7 @@ def main():
     assert request(FLOW, manager) == snapshot
     if not snapshot["approval"] or snapshot["approval"]["status"] != "approved":
         request(FLOW + "/recepcion", manager, method="POST", status=409)
+        assert request(FLOW + "/recepcion/evidencia", manager)["status"] == "approval_required"
         key = uuid4()
         proposal = request(FLOW + "/propuesta", manager, method="POST", key=key)
         assert proposal == request(FLOW + "/propuesta", manager, method="POST", key=key)
@@ -88,6 +89,11 @@ def main():
         stored = request(FLOW + "/propuesta", approver)["decision"]
         assert stored["approvalId"] == approved["approvalId"] and stored["eventId"] == approved["eventId"]
     assert request(FLOW + "/recepcion", manager, method="POST")["received"]
+    request(FLOW + "/recepcion/evidencia", status=401)
+    reception = request(FLOW + "/recepcion/evidencia", reviewer)
+    assert reception["status"] == "received" and reception["document"]["versionId"] == original["versionId"]
+    expected_receipt = "match" if "--fuji" in sys.argv else "not_verifiable"
+    assert reception["verification"]["status"] == expected_receipt
     path = f"/v1/expedientes/{CASE}/documents/{original['documentId']}/versions/{original['version']}/content"
     assert request(path, manager, pdf=True).startswith(b"%PDF-1.4\n% FOJASIA-SYNTHETIC\n")
     path = f"/v1/expedientes/{CASE}/evidence-query"

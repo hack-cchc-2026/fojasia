@@ -24,7 +24,7 @@ jobs:
           node --test platform/tests/delivery.test.cjs
           python3 platform/deploy/auto_publish.py --check platform/public
           python3 -B -m unittest discover -s platform/tests -v
-          PYTHONPATH=platform python3 -B -m unittest runtime.test_workflow_plan
+          PYTHONPATH=platform python3 -B -m unittest runtime.test_workflow_plan runtime.test_reception
           bash -n platform/deploy/install-auto-publish.sh
           bash -n platform/deploy/publish.sh
           bash -n platform/deploy/activate-cn00-edge.sh
