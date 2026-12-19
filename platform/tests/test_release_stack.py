@@ -108,6 +108,20 @@ class DeliveryTest(unittest.TestCase):
 
 
 class ArchiveTest(unittest.TestCase):
+    def test_production_command_preserves_the_private_lookup_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "platform/runtime"
+            source.mkdir(parents=True)
+            override = source / "compose.lookup.yml"
+            override.touch()
+            (root / "lookup-enabled").touch()
+            with patch.object(cd, "WORK", root), patch.object(cd, "run") as command:
+                cd.command(root, NEW, "config")
+                self.assertIn(str(override), command.call_args.args)
+                cd.command(root, NEW, "config", state=root / "probe")
+                self.assertNotIn(str(override), command.call_args.args)
+
     def test_institutional_catalog_is_extracted_and_changes_the_runtime_digest(self):
         descriptor = "blockchain/deployments/fuji-c-chain/fojasia-institutional/deployment.json"
         payload = io.BytesIO()

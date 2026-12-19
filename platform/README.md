@@ -60,6 +60,11 @@ La bandeja muestra el alcance de aprobación y el historial del expediente.
 La verificación consulta Fuji cuando existe un recibo para el manifiesto
 original. Puedes descargar ese manifiesto y comparar una copia por archivo o
 huella. La respuesta muestra el estado, la red, el contrato y la transacción.
+**Cero Reparo** consulta la prueba pública de infraestructura institucional en
+Fuji, con el bloque observado, los contratos y el enlace al recibo verificado.
+El avalúo público visto en **Agente** se puede llevar a esa vista con su origen.
+Con el enlace personal se muestran por separado la trazabilidad y el manifiesto
+del expediente. La pantalla de Agente usa la misma API de evidencia del expediente.
 El firmante opera desde su equipo de custodia.
 Los datos, las solicitudes y la fuente documental corresponden al caso de prueba.
 
@@ -155,24 +160,26 @@ por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/
 
 ## Publicar en la VM existente
 
-Cada push a `main` ejecuta [FojasIA CI]. La publicación se inicia por SSH
-desde un commit de `main` aprobado. El instalador reconstruye la imagen compartida
+Cada push a `main` ejecuta [FojasIA CI]. El temporizador de Hetzner busca una
+revisión aprobada cada dos minutos. [FojasIA CD] verifica las revisiones servidas
+en HTTPS. El instalador reconstruye la imagen compartida
 de API y agente si cambia el runtime y ejecuta un smoke con PostgreSQL efímero.
 Los cambios de frontend se publican sin reiniciar la API. La instalación valida
 la revisión por HTTPS, conserva el enlace al PR en el pie y restaura el release
 anterior si falla la promoción.
 
 En la VM, desde una copia del commit integrado, preparar la base del publicador
-si cambia el instalador o se instala una nueva base administrativa.
+si cambia el instalador o se instala una nueva base administrativa. La opción
+`--enable-cd` instala y activa el temporizador. El modo `--revision` permite
+publicar por SSH un commit aprobado de `main`.
 
 ```sh
-sudo bash platform/deploy/install-auto-publish.sh
-sudo /usr/bin/python3 -Es /usr/local/libexec/fojasia-frontend/release_stack.py   --revision <sha-completo-de-main>
+sudo bash platform/deploy/install-auto-publish.sh --enable-cd
 readlink /var/lib/fojasia/frontend/current
 ```
 
-El instalador conserva la API, el agente y los datos existentes. La preparación
-deja deshabilitado el temporizador `fojasia-frontend-deploy.timer`.
+El instalador conserva la API, el agente y los datos existentes. Si la API ya
+usa la red privada del lector, el publicador conserva esa conexión al promoverla.
 Si se modifica Caddy, primero usar `activate-cn00-edge.sh` desde el commit
 integrado. Para aprovisionar una API nueva o aplicar cambios administrativos
 de Compose o esquema, usar el paquete privado en
@@ -197,4 +204,5 @@ Mis propiedades con el seguimiento programado de FIA-052.
 [PR #60]: https://github.com/hack-cchc-2026/fojasia/pull/60
 [Hetzner]: https://fojasia.layontronic.com/
 [FojasIA CI]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/frontend-ci.yml
+[FojasIA CD]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/deploy-hetzner.yml
 [launcher de la demo]: ../web/property-demo/README.md

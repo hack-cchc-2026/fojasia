@@ -5,7 +5,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -Es /usr/local/libexec/fojasia-frontend/release_stack.py
+ExecStart=/usr/bin/python3 -Es /usr/local/libexec/fojasia-frontend/release_stack.py --from-ci
 Environment=DOCKER_CONFIG=/var/lib/fojasia/cd/docker
 TimeoutStartSec=16min
 UMask=0022

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 [[ $EUID = 0 && $(hostname) = fojasia-mvp-app-01 ]]
+[[ $# -le 1 && ( $# = 0 || $1 = --enable-cd ) ]]
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 frontend=/var/lib/fojasia/frontend
 edge=/etc/fojasia/edge
@@ -23,6 +24,14 @@ ln -sfnT "$runtime" "$work/baseline"
 install -d -m 0755 "$libexec" "$libexec/edge-baseline"
 install -m 0644 "$edge/Caddyfile" "$edge/compose.json" "$libexec/edge-baseline/"
 install -m 0644 "$source_dir/auto_publish.py" "$source_dir/release_stack.py" "$libexec/"
-if [[ $(systemctl show fojasia-frontend-deploy.timer -p LoadState --value) = loaded ]]; then
-  systemctl disable --now fojasia-frontend-deploy.timer
+if [[ $(docker inspect -f '{{if index .NetworkSettings.Networks "fojasia-institutional_fixtures"}}yes{{end}}' fojasia-cn00-api-1) = yes ]]; then
+  touch "$work/lookup-enabled"
+fi
+if [[ ${1:-} = --enable-cd ]]; then
+  for unit in fojasia-frontend-deploy.service fojasia-frontend-deploy.timer; do
+    install -m 0644 "$source_dir/$unit" "/etc/systemd/system/$unit"
+  done
+  systemd-analyze verify /etc/systemd/system/fojasia-frontend-deploy.{service,timer}
+  systemctl daemon-reload
+  systemctl enable --now fojasia-frontend-deploy.timer
 fi

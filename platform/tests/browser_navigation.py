@@ -72,6 +72,11 @@ class NavigationTest(unittest.TestCase):
         self.opened = []
         self.case = deepcopy(CASE)
         self.page.route("**/v1/cn-00/status", lambda route: route.fulfill(json={"status": "ok"}))
+        self.page.route("**/v1/cn-00/fuji-publico", lambda route: route.fulfill(json={
+            "status": "observed", "chainId": 43113, "freshness": "current", "blockNumber": 62925735,
+            "observedAt": "2026-12-19T12:00:00Z", "contracts": {"DocumentRegistry": "0x" + "cd" * 20},
+            "verification": {"status": "match", "txHash": "0x" + "ef" * 32, "version": 1},
+        }))
 
         def dossier(route):
             self.opened.append(route.request.url)
@@ -187,7 +192,7 @@ class NavigationTest(unittest.TestCase):
         protected_requests = []
 
         def observe(request):
-            if "/v1/" in request.url and not request.url.endswith("/status"):
+            if "/v1/" in request.url and not request.url.endswith(("/status", "/fuji-publico")):
                 protected_requests.append(request.url)
 
         self.page.on("request", observe)
@@ -214,6 +219,22 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
         self.assertEqual(protected_requests, [])
 
+    def test_cero_reparo_connects_the_public_receipt_and_private_case_separately(self):
+        self.page.goto(self.base + "#cero-reparo")
+        receipt = self.page.get_by_role("link", name="Ver recibo en Fuji")
+        expect(receipt).to_have_attribute("href", "https://testnet.snowtrace.io/tx/0x" + "ef" * 32)
+        expect(self.page.get_by_text("Bloque 62925735", exact=False)).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Trazabilidad blockchain del expediente")).to_have_count(0)
+        self.assertEqual(self.opened, [])
+
+        self.open_case()
+        self.page.get_by_role("navigation", name="Principal", exact=True).get_by_role("link", name="Cero Reparo").click()
+        expect(self.page.get_by_role("heading", name="Trazabilidad blockchain del expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Evidencia en Avalanche Fuji")).to_be_visible()
+        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
+        expect(receipt).to_be_visible()
+        self.assertEqual(len(self.opened), 1)
+
     def test_agent_assessment_submits_the_parcel_without_an_access_link(self):
         requests = []
 
@@ -232,6 +253,27 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("link", name="Fuente oficial · SII")).to_be_visible()
         self.assertEqual(requests, [({"role": "12345", "commune": "Comuna de prueba"}, None)])
         self.assertEqual(self.opened, [])
+        self.page.get_by_role("link", name="Ver avalúo en Cero Reparo").click()
+        expect(self.page.get_by_role("heading", name="Avalúo oficial del SII")).to_be_visible()
+        expect(self.page.get_by_text("Comuna de prueba · Rol 12345", exact=True)).to_be_visible()
+
+    def test_agent_page_reuses_the_case_evidence_endpoint_with_session(self):
+        self.page.goto(self.base + "#cn-00/evidencia")
+        self.open_case()
+        calls = []
+
+        def get_evidence(route):
+            calls.append(route.request.post_data_json)
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            route.fulfill(json={"answer": "Respuesta basada en el expediente.", "status": "abstained", "citations": []})
+
+        self.page.route("**/v1/expedientes/*/evidence-query", get_evidence)
+        self.page.get_by_role("navigation", name="Principal", exact=True).get_by_role("link", name="Agente").click()
+        expect(self.page.get_by_role("heading", name="¿Qué necesitas de una propiedad?")).to_be_visible()
+        self.page.get_by_label("Pregunta sobre el expediente").fill("Información del certificado")
+        self.page.get_by_role("button", name="Consultar evidencia").click()
+        expect(self.page.get_by_text("Respuesta basada en el expediente.", exact=False)).to_be_visible()
+        self.assertEqual(calls, [{"question": "Información del certificado"}])
 
     def test_identity_keeps_dark_preferences_readable_and_keyboard_focus_visible(self):
         self.page.emulate_media(color_scheme="dark")

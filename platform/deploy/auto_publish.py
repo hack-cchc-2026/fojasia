@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 from urllib.request import Request, urlopen
 
 
@@ -32,15 +33,18 @@ def download(url, headers=None):
         return response.read(LIMIT + 1)
 
 
-def github(path):
+def github(path, *, fresh=False):
+    if fresh:
+        separator = "&" if "?" in path else "?"
+        path = f"{path}{separator}_fojasia={time.time_ns()}"
     return json.loads(download(f"{API}/{path}", {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2026-03-10",
     }))
 
 
-def ready_run():
-    runs = github("actions/workflows/frontend-ci.yml/runs?branch=main&event=push&per_page=1")
+def ready_run(*, fresh=False):
+    runs = github("actions/workflows/frontend-ci.yml/runs?branch=main&event=push&per_page=1", fresh=fresh)
     runs = runs["workflow_runs"]
     if not runs:
         return None

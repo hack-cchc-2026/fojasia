@@ -9,7 +9,7 @@ from time import monotonic, sleep
 from types import SimpleNamespace
 import unittest
 
-from .institutional_read import clear_institutional_cache, load_binding, read_institutional
+from .institutional_read import clear_institutional_cache, load_binding, public_deployment, read_institutional
 
 GATEWAY = Path(__file__).resolve().parents[2] / "blockchain"
 
@@ -39,6 +39,23 @@ class InstitutionalReadTests(unittest.TestCase):
 
     def test_historical_fj0001_has_no_invented_binding(self):
         self.assertIsNone(load_binding("FJ-0001"))
+
+    def test_public_projection_contains_only_infrastructure_receipts(self):
+        snapshot = observed(
+            binding="bound", case={"caseId": "only-in-private"},
+            contracts={"DocumentRegistry": {"address": "0x" + "cd" * 20}, "Unknown": {"address": "0x" + "ab" * 20}},
+            documents={"expediente": {"txHash": "only-in-private"},
+                       "smoke": {"confirmed": True, "purpose": "infrastructure", "txHash": "0x" + "ef" * 32}},
+        )
+        result = public_deployment(snapshot)
+        self.assertEqual(result["contracts"], {"DocumentRegistry": "0x" + "cd" * 20})
+        self.assertEqual(result["verification"]["txHash"], "0x" + "ef" * 32)
+        self.assertNotIn("only-in-private", json.dumps(result))
+        self.assertNotIn("participants", result)
+        snapshot["documents"]["smoke"]["purpose"] = "expediente"
+        self.assertEqual(public_deployment(snapshot)["verification"], {"status": "not_verifiable"})
+        self.assertEqual(public_deployment({"status": "not_verifiable", "reason": "RPC_TIMEOUT"}),
+                         {"status": "not_verifiable", "reason": "RPC_TIMEOUT"})
 
     def test_unbound_case_is_not_presented_as_historical_anchor(self):
         runner = lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(observed()))
