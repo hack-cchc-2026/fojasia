@@ -21,5 +21,10 @@ Las pruebas modelan un formulario pendiente, una inscripción faltante, una
 discrepancia con deuda, un documento vencido y la resolución sintética. La
 interfaz que consume el contrato corresponde a [FIA-056]. [Issue FIA-055].
 
+En la web integrada, el registro de una inscripción quita ese bloqueo del
+CBR. La inscripción por sí sola deja pendientes el certificado de dominio,
+el contraste fiscal y el formulario SERVIU. El mismo contrato muestra el
+estado **Entrega pendiente** mientras falten los antecedentes.
+
 [Issue FIA-055]: https://github.com/hack-cchc-2026/fojasia/issues/47
 [FIA-056]: https://github.com/hack-cchc-2026/fojasia/issues/48
