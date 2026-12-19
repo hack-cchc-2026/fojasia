@@ -32,6 +32,7 @@ class WorkspacePostgresTest(TestCase):
             self.assertLessEqual(sii["events"][-1]["at"], tgr["startedAt"])
             self.assertLessEqual(tgr["events"][-1]["at"], cbr["startedAt"])
             self.assertTrue(tgr["certificateReady"])
+            self.assertEqual(tgr["result"]["nextAction"], "download_pdf")
             path = f"{route}/pasos/{tgr['id']}/certificado"
             result = client.get(path, headers=headers)
             self.assertEqual(result.status_code, 200)
@@ -39,10 +40,20 @@ class WorkspacePostgresTest(TestCase):
             self.assertEqual(result.headers["content-type"], "application/pdf")
             self.assertTrue(result.content.startswith(b"%PDF-"))
             self.assertNotIn("JVBERi0", json.dumps(complete))
+            self.assertIn("recibió una copia temporal", json.dumps(complete, ensure_ascii=False))
             self.assertEqual(client.get(path, headers=outsider).status_code, 404)
             self.assertEqual(client.get(path).status_code, 401)
             replay = client.post(route, json=body, headers=headers).json()
             self.assertEqual(replay["steps"], complete["steps"])
+
+            with patch.object(browser_lookup, "_FIXTURE", browser_lookup._FIXTURE | {"lot": 44}):
+                renewed = client.post(f"{route}/pasos/{tgr['id']}", headers=headers,
+                                      json={"action": "execute", "requestId": str(uuid4())})
+            self.assertEqual(renewed.status_code, 200, renewed.text)
+            email = client.get(route, headers=headers).json()["steps"][1]
+            self.assertEqual(email["result"]["nextAction"], "use_official_email")
+            self.assertNotIn("certificateReady", email)
+            self.assertEqual(client.get(path, headers=headers).status_code, 404)
 
     def test_public_rag_retrieves_guides_and_abstains_outside_its_scope(self):
         route = "/v1/cn-00/orientacion-publica"

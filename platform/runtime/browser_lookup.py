@@ -227,9 +227,13 @@ def parse_tgr_certificate(result: dict, mode="live"):
         "period_present": validation.get("period") is not None,
         "certificate_available": validation.get("certificate_available"),
     })
+    email_offered = result.get("certificate_email_offered")
+    if email_offered is not None and (type(email_offered) is not bool or observed.status != "ok"):
+        raise ValueError("invalid_tgr_delivery")
     return {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": observed.status,
             "observedAt": observed.observed_at.isoformat(), "flowVersion": observed.flow_version,
-            "certificateAvailable": result.get("certificate_available")}
+            "certificateAvailable": result.get("certificate_available"),
+            "certificateEmailOffered": email_offered is True}
 
 
 def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):

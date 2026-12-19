@@ -90,6 +90,7 @@ class Result(Form):
     amount_clp: int | None = None
     period: str | None = None
     certificate_available: bool | None = None
+    certificate_email_offered: bool | None = None
 
 
 class LookupStopped(Exception):
@@ -281,19 +282,34 @@ async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None,
                 const values = nodes.map(node => node.getAttribute('src') || node.getAttribute('data') || '');
                 const pdf = values.find(value => value.startsWith(prefix + 'JVBERi0'));
                 if (!pdf) return false;
-                return limit && pdf.length - prefix.length <= limit ? pdf.slice(prefix.length) : true;
-            }""", 4 * ((MAX_CERTIFICATE_BYTES + 2) // 3) if receive_certificate else 0,
+                return pdf.length - prefix.length <= limit ? pdf.slice(prefix.length) : true;
+            }""", 4 * ((MAX_CERTIFICATE_BYTES + 2) // 3),
         )
+        if isinstance(certificate, str):
+            try:
+                payload = b64decode(certificate, validate=True)
+            except ValueError:
+                payload = b""
+            certificate = (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
+                           and payload.rstrip().endswith(b"%%EOF"))
+            if certificate and receive_certificate:
+                receive_certificate(payload)
+        email_offered = (
+            await visible(frame.get_by_text(re.compile(r"^Para recibir copia de este certificado por e-?mail\b", re.I)))
+            and await visible(frame.locator('input[type="email"], input[placeholder*="mail de destino" i]'))
+            and await visible(frame.get_by_role("button", name=re.compile(r"^enviar$", re.I)))
+        )
+        if not certificate and email_offered:
+            # Recognize the portal's visible viewer for a PDF created in this frame.
+            viewers = frame.locator('object[type="application/pdf"][data], embed[type="application/pdf"][src]')
+            certificate = await viewers.evaluate_all(
+                """nodes => nodes.some(node => {
+                    const address = node.getAttribute('data') || node.getAttribute('src') || '';
+                    return node.checkVisibility() && address.startsWith('blob:' + new URL(node.baseURI).origin + '/');
+                })""",
+            )
         if certificate:
-            if isinstance(certificate, str) and receive_certificate:
-                try:
-                    payload = b64decode(certificate, validate=True)
-                except ValueError:
-                    payload = b""
-                if (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
-                        and payload.rstrip().endswith(b"%%EOF")):
-                    receive_certificate(payload)
-            return {"certificate_available": True}
+            return {"certificate_available": True, "certificate_email_offered": email_offered}
         if await visible(frame.get_by_text(re.compile(
             r"^(No se encontr[óo] (el rol|la propiedad)|No se encontraron resultados)\.?$", re.I
         ))):
@@ -325,7 +341,7 @@ CATALOG = {
     ),
     ("tgr", "contribution-debt"): Flow(
         TgrForm, read_tgr, f"https://{TGR_HOST}/tramites-tgr/certificado-de-deuda-de-contribuciones/",
-        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}), version="2", preview=TGR_PREVIEW,
+        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}), version="3", preview=TGR_PREVIEW,
     ),
 }
 

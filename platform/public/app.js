@@ -940,14 +940,26 @@
   function agentResult(step) {
     if (!step) return "";
     const result = step.result;
-    return `${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
-      ${step.certificateReady ? button("Descargar certificado TGR", "conversation-certificate", false, step.id) : ""}
-      ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady
-        ? button("Obtener nueva copia TGR", "conversation-execute", false, step.id) : ""}
+    return `${step.tool === "tgr" && step.status === "ok" ? renderTgrDelivery(step) : ""}
       ${step.tool === "cbr" && step.status === "ok" ? "<p>El índice confirmó una coincidencia para la inscripción autorizada.</p>" : ""}
       ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
       ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
       ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
+  }
+
+  function renderTgrDelivery(step) {
+    if (step.certificateReady) {
+      return `<p>PDF recibido · Copia temporal disponible.</p>
+        ${button("Descargar certificado TGR", "conversation-certificate", false, step.id)}`;
+    }
+    const result = step.result;
+    if (result?.nextAction === "use_official_email" || result?.certificateEmailOffered === true) {
+      return `<p>Certificado visible en TGR. El portal ofrece enviarte una copia por correo.</p>
+        <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">Abrir TGR para solicitar la copia</a>`;
+    }
+    const label = result?.nextAction === "download_pdf" ? "La copia temporal venció o ya no está disponible."
+      : "El portal confirmó la disponibilidad del certificado.";
+    return `<p>${label}</p>${button("Obtener nueva copia TGR", "conversation-execute", false, step.id)}`;
   }
 
   function currentBrowser() {

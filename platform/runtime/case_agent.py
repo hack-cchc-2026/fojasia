@@ -49,6 +49,20 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
             return {"result": read_tgr(state["parcel"], state["progress"])}
         return {"result": read_tgr(state["parcel"])}
 
+    def tgr_next_action(state: AgentState):
+        result = state["result"]
+        if result.get("status") == "manual_required":
+            return {"result": result | {"nextAction": "review_official_portal"}}
+        if result.get("status") != "ok" or result.get("certificateAvailable") is not True:
+            return {}
+        if result.get("certificate"):
+            action = "download_pdf"
+        elif result.get("certificateEmailOffered") is True:
+            action = "use_official_email"
+        else:
+            action = "view_official_certificate"
+        return {"result": result | {"nextAction": action}}
+
     def cbr(state: AgentState):
         if read_cbr is None:
             raise ValueError("Consulta registral no configurada")
@@ -65,13 +79,15 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
     graph.add_node("source", source)
     graph.add_node("assessment", assessment)
     graph.add_node("tgr", tgr)
+    graph.add_node("tgr_next_action", tgr_next_action)
     graph.add_node("cbr", cbr)
     graph.add_conditional_edges(START, entry, {name: name for name in ("retrieve", "proposal", "source", "assessment", "tgr", "cbr")})
     graph.add_edge("retrieve", "proposal")
     graph.add_edge("proposal", END)
     graph.add_edge("source", END)
     graph.add_edge("assessment", END)
-    graph.add_edge("tgr", END)
+    graph.add_edge("tgr", "tgr_next_action")
+    graph.add_edge("tgr_next_action", END)
     graph.add_edge("cbr", END)
     compiled = graph.compile()
 

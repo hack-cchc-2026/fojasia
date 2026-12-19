@@ -269,7 +269,8 @@ class Workspace:
                     if status not in RESULT_STATUS:
                         status = "source_unavailable"
                     safe = {key: result[key] for key in (
-                        "observedAt", "sourceUrl", "flowVersion", "amountClp", "period", "certificateAvailable", "evidenceVersion",
+                        "observedAt", "sourceUrl", "flowVersion", "amountClp", "period", "certificateAvailable",
+                        "certificateEmailOffered", "nextAction", "evidenceVersion",
                     ) if key in result}
                     step.update(status=status, phase=None, result=safe | {"status": status})
                     self.event(step, status)
@@ -279,6 +280,12 @@ class Workspace:
                         "permission_required": "Faltan los datos autorizados de este trámite en el expediente.",
                         "not_found": "La fuente informó que no encontró una coincidencia con los antecedentes consultados.",
                     }.get(status, "La fuente no entregó una respuesta que se pudiera confirmar.")
+                    if step["tool"] == "tgr" and status == "ok":
+                        outcome = {
+                            "download_pdf": "FojasIA recibió una copia temporal. Puedes descargarla desde el panel central.",
+                            "use_official_email": "El certificado está visible en TGR. Puedes pedir una copia por correo en el portal oficial.",
+                            "view_official_certificate": "El certificado está visible en TGR. Abre el portal oficial para revisarlo.",
+                        }.get(safe.get("nextAction"), outcome)
                     add_message(state, "agent", f"{step['institution']} · {outcome}")
                     for index, step_id in enumerate(remaining):
                         queued = next((item for item in state["steps"] if item["id"] == step_id

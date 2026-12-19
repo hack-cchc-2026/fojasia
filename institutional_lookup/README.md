@@ -18,11 +18,17 @@ queda sin confirmar. `source_unavailable` indica fallo del navegador o del canal
 El servicio no conserva los campos consultados, nombres, archivos ni sesiones.
 SERVIU sigue pendiente. El envío, la firma y el pago están fuera de estas operaciones de lectura.
 
-El flujo TGR v2 reconoce el aviso de verificación que el portal entrega con
+El flujo TGR v3 conserva el aviso de verificación que el portal entrega con
 HTTP 202 antes del formulario. En ese caso finaliza con `manual_required`
 y deja `certificate_available` sin valor. El resultado se deriva al operador
 por el [canal oficial de TGR]. El certificado queda pendiente hasta obtener
 una respuesta confirmada para el predio autorizado.
+
+Cuando el resultado muestra el visor y la opción oficial de enviar una
+copia, el lector devuelve `certificate_email_offered`. El backend distingue
+esa opción de una copia temporal en PDF. El envío se realiza en TGR por
+el operador. El fixture de TGR usa el predio ficticio 9001-42 para el PDF,
+9001-44 para el visor con correo y 9001-43 para el rol ausente.
 
 [canal oficial de TGR]: https://portal-ayuda.tgr.cl/ayuda/obtener-certificados-y-comprobantes/certificados-de-contribuciones
 

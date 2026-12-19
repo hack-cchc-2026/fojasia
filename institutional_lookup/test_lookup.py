@@ -162,6 +162,31 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertTrue(document.rstrip().endswith(b"%%EOF"))
         self.assertNotIn("certificate", result.model_dump(mode="json"))
 
+    async def test_tgr_distinguishes_official_viewer_and_email_from_an_external_document(self):
+        key = ("tgr", "contribution-debt")
+        documents = []
+        requests = []
+
+        async def observe(stage, image):
+            pass
+
+        async def record(route, flow, mode):
+            requests.append((route.request.method, route.request.url))
+            await intercept(route, flow, mode)
+
+        with patch("institutional_lookup.flows.intercept", record):
+            found = await lookup(key, CATALOG[key].model.model_validate(PARCEL | {"region": 13, "lot": 44}),
+                                 "fixture", progress=observe, receive_certificate=documents.append)
+            rejected = await self.run_flow(*key, **(PARCEL | {"region": 13, "lot": 45}))
+        self.assertEqual(found.status, "ok")
+        self.assertTrue(found.certificate_available)
+        self.assertTrue(found.certificate_email_offered)
+        self.assertEqual(documents, [])
+        self.assertEqual(rejected.status, "not_found")
+        self.assertIsNone(rejected.certificate_email_offered)
+        self.assertTrue(all(method == "GET" for method, _ in requests))
+        self.assertNotIn("JVBERi0", json.dumps(found.model_dump(mode="json")))
+
     async def test_each_portal_emits_its_own_page_and_form_before_returning_the_result(self):
         portal_images = []
         for key, fields in ((('sii', 'assessment'), PARCEL), (('tgr', 'contribution-debt'), PARCEL | {'region': 13}),
