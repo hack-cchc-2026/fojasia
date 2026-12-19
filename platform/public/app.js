@@ -69,6 +69,12 @@
   let assessment = null;
   let assessmentNavigation = null;
   let browserSelection = null;
+  let liveBrowser = null;
+  let showPublicBrowser = false;
+  let publicDraft = "";
+  let publicParcel = {};
+  let publicMessages = [];
+  let awaitingParcel = false;
   let publicFuji = null;
   let fujiLoading = false;
   let serviceStatus = "Comprobando conexión…";
@@ -235,9 +241,9 @@
     return `
       <form id="assessment-form">
         <div class="rowflex wrap gap assessment-fields">
-          <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(assessmentQuery?.role)}"
+          <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(publicParcel.role)}"
             autocomplete="off" required pattern="[0-9]{1,6}-[0-9]{1,6}" maxlength="13" aria-describedby="case-role-help"></label>
-          <label class="field"><span>Comuna</span><input name="commune" value="${escape(assessmentQuery?.commune)}"
+          <label class="field"><span>Comuna</span><input name="commune" value="${escape(publicParcel.commune)}"
             autocomplete="off" required minlength="3" maxlength="80"></label>
         </div>
         <p id="case-role-help">Separa manzana y predio con un guion, por ejemplo, 123-45.</p>
@@ -303,6 +309,68 @@
     } finally {
       await reader.cancel().catch(() => {});
     }
+  }
+
+  function addPublicMessage(kind, text, link = false) {
+    publicMessages = [...publicMessages, {kind, text, citations: [], link}].slice(-24);
+  }
+
+  function startPublicAssessment(parcel) {
+    publicParcel = {...parcel};
+    assessmentQuery = parcel;
+    assessment = null;
+    awaitingParcel = false;
+    showPublicBrowser = true;
+    assessmentNavigation = {phase: "starting", frames: {}, stages: []};
+    browserSelection = null;
+    void perform(async () => {
+      try {
+        await consultAssessment();
+      } catch (error) {
+        addPublicMessage("agent", explain(error));
+        throw error;
+      }
+      if (assessment.status === "ok") {
+        addPublicMessage("agent", `El SII informó ${currency.format(assessment.amountClp)} CLP para el rol ${parcel.role} de ${parcel.commune}.`, true);
+      } else {
+        addPublicMessage("agent", "La consulta terminó. Revisa el estado y el próximo paso en el panel central.", true);
+      }
+    });
+  }
+
+  function answerPublicMessage(text) {
+    publicDraft = "";
+    addPublicMessage("user", text);
+    const phrase = text.replace(/[¿?!.]+$/u, "").trim();
+    const role = phrase.match(/\b[0-9]{1,6}\s*-\s*[0-9]{1,6}\b/u)?.[0].replace(/\s+/g, "");
+    const communePattern = /^[\p{L} .'-]{3,80}$/u;
+    const commune = phrase.match(/\b(?:comuna\s+(?:de\s+)?|en\s+)([\p{L} .'-]{3,80})$/iu)?.[1].trim();
+    const asksLookup = role || /\b(?:aval[uú]o|cons[uú]lta[\p{L}]*|busc[\p{L}]*)\b/iu.test(phrase);
+    const asksSource = /\b(?:fuente|enlace|portal|de d[oó]nde)\b/iu.test(phrase);
+    if (asksSource && !role && !commune) {
+      addPublicMessage("agent", "La fuente de la consulta pública es el Servicio de Impuestos Internos.", true);
+    } else if (assessment?.status === "ok" && !role && !commune &&
+        /\b(?:cu[aá]nto|monto|valor|resultado)\b/iu.test(phrase)) {
+      addPublicMessage("agent", `La última lectura confirmada informó ${currency.format(assessment.amountClp)} CLP.`, true);
+    } else if (asksLookup || awaitingParcel) {
+      const communeReply = awaitingParcel && !role && !asksLookup && communePattern.test(phrase);
+      const sameRole = !role || role === publicParcel.role;
+      const parcel = {
+        role: role || (awaitingParcel || !commune ? publicParcel.role : undefined),
+        commune: commune || (communeReply ? phrase : (sameRole || awaitingParcel ? publicParcel.commune : undefined)),
+      };
+      const validRole = /^[0-9]{1,6}-[0-9]{1,6}$/.test(parcel.role ?? "") && parcel.role.split("-").every(part => Number(part) > 0);
+      if (validRole && communePattern.test(parcel.commune ?? "")) {
+        startPublicAssessment(parcel);
+        return;
+      }
+      publicParcel = parcel;
+      awaitingParcel = true;
+      addPublicMessage("agent", validRole ? "¿En qué comuna está el predio?" : "Indica el rol predial con guion y la comuna.");
+    } else {
+      addPublicMessage("agent", "Aquí puedo consultar el avalúo público del SII y responder sobre su resultado o su fuente.");
+    }
+    render();
   }
 
   async function loadPublicFuji() {
@@ -763,11 +831,12 @@
     const hasCase = showingCaseConversation();
     return `<div class="conversation-grid">
         <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Conversación</h3>
-          ${hasCase ? `<div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite"></div>
-          <form id="conversation-form"><label class="field"><span>Mensaje al agente</span>
-            <textarea name="text" maxlength="256" required>${escape(conversationDraft)}</textarea></label>
-            <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form>`
-            : `<h4>Consultar avalúo fiscal</h4>${renderAssessmentForm()}`}</section>
+          <div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite">${hasCase ? "" :
+            renderConversationMessages(publicMessages, "Pide un avalúo indicando el rol predial y la comuna.")}</div>
+          <form id="conversation-form" data-workspace="${hasCase}"><label class="field"><span>Mensaje al agente</span>
+            <textarea name="text" maxlength="256" required${hasCase ? "" : ' placeholder="Consulta el avalúo del rol 123-45 en Buin"'}>${escape(hasCase ? conversationDraft : publicDraft)}</textarea></label>
+            <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form>
+          ${hasCase ? "" : `<div class="conversation-assessment"><h4>Consultar avalúo fiscal</h4>${renderAssessmentForm()}</div>`}</section>
         <section class="card agent-browser-panel" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
           <div id="conversation-interaction"></div>
           <nav class="conversation-portals" aria-labelledby="conversation-portals-title">
@@ -790,13 +859,14 @@
   }
 
   function currentBrowser() {
-    if (!showingCaseConversation()) {
+    if (!showingCaseConversation() || showPublicBrowser) {
       return {
         run: assessmentQuery, frames: assessmentNavigation?.frames ?? {},
         portal: assessmentNavigation ? officialPortals.sii : null,
         title: assessmentNavigation ? "SII · Consultar avalúo fiscal" : "",
         phase: assessment?.status ?? (assessmentNavigation ? busy ? assessmentNavigation.phase : "source_unavailable" : null),
         stages: assessmentNavigation?.stages ?? [], finished: Boolean(assessment),
+        running: Boolean(assessmentNavigation && !assessment && busy),
         result: renderAssessmentResult(),
       };
     }
@@ -813,23 +883,30 @@
       title: step ? `${step.institution} · ${step.title}` : "",
       phase: step?.phase ?? step?.status, simulation: step?.mode === "fixture",
       stages: step?.events.filter(event => !event.at || event.at >= step.startedAt).map(event => event.stage) ?? [],
-      finished: Boolean(step?.result),
+      finished: Boolean(step?.result), running: step?.status === "running",
       result: agentResult(step),
     };
   }
 
   function updateBrowserPane() {
     const pane = app.querySelector("#conversation-interaction");
-    if (!pane) return;
+    if (!pane) {
+      stopLiveBrowser();
+      return;
+    }
     const view = currentBrowser();
     const stages = Object.keys(browserStages).filter(stage => view.frames[stage]);
     const selected = browserSelection && browserSelection.run === view.run && stages.includes(browserSelection.stage)
       ? browserSelection.stage : stages.at(-1);
     const state = view.phase ? workspaceLabels[view.phase] ?? "Consulta en curso" : "Esperando una consulta";
-    const opening = view.phase === "starting" || Object.hasOwn(browserStages, view.phase);
     const placeholder = !view.portal ? "Al ejecutar una consulta, las pantallas del portal aparecen aquí."
-      : opening ? "Esperando una pantalla reconocida por Playwright."
-        : "Esta consulta no entregó una vista del portal.";
+      : "Esta consulta no entregó una vista del portal.";
+    if (view.running && pane.querySelector(".agent-live-screen") && liveBrowser?.run === view.run) {
+      updateLiveBrowser(pane, view, state, selected);
+      updatePublicPlan(view, state);
+      return;
+    }
+    if (!view.running) stopLiveBrowser();
     const focusStage = pane.contains(document.activeElement) ? document.activeElement.dataset.operation : null;
     pane.innerHTML = `<div class="agent-browser">
       <div class="agent-browser-toolbar">
@@ -838,7 +915,7 @@
       </div>
       <div class="agent-browser-screen">
         <p class="agent-browser-status" role="status">${escape(state)}${view.simulation ? " · Simulación · Portal de prueba" : ""}</p>
-        ${selected ? `<canvas class="agent-preview" width="460" height="222"
+        ${view.running ? '<div class="agent-live-screen"></div>' : selected ? `<canvas class="agent-preview" width="460" height="222"
           aria-label="Vista sanitizada de ${escape(workspaceLabels[selected])}"></canvas>`
           : `<p class="agent-browser-placeholder">${placeholder}</p>`}
       </div>
@@ -851,10 +928,10 @@
           ${canRecordBrowser ? '<button type="button" data-action="browser-record">Guardar video</button>' : ""}
         </div>` : ""}
       </div>${view.result}`;
-    if (!showingCaseConversation()) {
-      app.querySelector("#conversation-plan").innerHTML = assessmentNavigation ? `
-        <ol class="timeline-list"><li><strong>Avalúo fiscal · SII</strong><p>${escape(state)}</p></li></ol>`
-        : "<p>Aquí verás el avance de la consulta. Usa tu enlace personal del equipo para continuar un expediente.</p>";
+    updatePublicPlan(view, state);
+    if (view.running) {
+      updateLiveBrowser(pane, view, state, selected);
+      return;
     }
     if (focusStage) pane.querySelector(`[data-operation="${focusStage}"]`)?.focus({preventScroll: true});
     const canvas = pane.querySelector("canvas");
@@ -871,6 +948,80 @@
     return createImageBitmap(new Blob([bytes], {type: "image/png"}));
   }
 
+  function updatePublicPlan(view, state) {
+    if (showingCaseConversation()) return;
+    app.querySelector("#conversation-plan").innerHTML = assessmentNavigation ? `
+      <ol class="timeline-list"><li><strong>Avalúo fiscal · SII</strong><p>${escape(state)}</p>
+      ${view.stages.length ? `<ul>${view.stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}</li></ol>`
+      : "<p>Aquí verás el avance de la consulta. Usa tu enlace personal del equipo para continuar un expediente.</p>";
+  }
+
+  function stopLiveBrowser() {
+    if (!liveBrowser) return;
+    clearInterval(liveBrowser.timer);
+    liveBrowser.stream?.getTracks().forEach(track => track.stop());
+    liveBrowser.image?.close();
+    liveBrowser = null;
+  }
+
+  function paintBrowserScene(canvas, title, label, image, elapsed = "") {
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#eff4f9";
+    context.fillRect(0, 0, 640, 340);
+    context.fillStyle = "#12365a";
+    context.fillRect(0, 0, 640, 54);
+    context.fillStyle = "#fff";
+    context.font = "600 18px system-ui";
+    context.fillText(title, 20, 33, elapsed ? 470 : 600);
+    if (elapsed) context.fillText(elapsed, 510, 33, 110);
+    context.fillStyle = "#12365a";
+    context.fillText(label, 20, 85, 600);
+    if (image) {
+      const scale = Math.min(600 / image.width, 222 / image.height);
+      context.drawImage(image, 20, 102, image.width * scale, image.height * scale);
+    }
+  }
+
+  function updateLiveBrowser(pane, view, state, selected) {
+    const screen = pane.querySelector(".agent-live-screen");
+    pane.querySelector(".agent-browser-status").textContent = state + (view.simulation ? " · Simulación · Portal de prueba" : "");
+    if (!liveBrowser || liveBrowser.run !== view.run) {
+      stopLiveBrowser();
+      const canvas = Object.assign(document.createElement("canvas"), {width: 640, height: 340, className: "agent-preview"});
+      const stream = typeof canvas.captureStream === "function" ? canvas.captureStream(12) : null;
+      const player = stream ? Object.assign(document.createElement("video"), {
+        className: "agent-preview", autoplay: true, muted: true, playsInline: true, srcObject: stream,
+      }) : canvas;
+      const feed = {run: view.run, player, canvas, stream, started: performance.now()};
+      feed.draw = () => {
+        const seconds = Math.floor((performance.now() - feed.started) / 1000);
+        paintBrowserScene(canvas, feed.title, feed.state, feed.image, `En directo · ${seconds} s`);
+      };
+      feed.timer = setInterval(feed.draw, 250);
+      liveBrowser = feed;
+    }
+    const feed = liveBrowser;
+    feed.state = state;
+    feed.title = view.simulation ? `${view.title} · Simulación` : view.title;
+    if (!screen.contains(feed.player)) screen.append(feed.player);
+    feed.player.setAttribute("aria-label", selected
+      ? `Vista sanitizada de ${workspaceLabels[selected]}` : "Navegación de Playwright en directo");
+    const encoded = view.frames[selected];
+    if (feed.encoded !== encoded) {
+      feed.encoded = encoded;
+      void browserImage(encoded).then(image => {
+        if (liveBrowser !== feed || feed.encoded !== encoded) {
+          image.close();
+          return;
+        }
+        feed.image?.close();
+        feed.image = image;
+        feed.draw();
+      }).catch(() => {});
+    }
+    feed.draw();
+  }
+
   async function playBrowserReplay(recordVideo) {
     const view = currentBrowser();
     const visited = Object.keys(browserStages).filter(stage => view.stages.includes(stage));
@@ -882,7 +1033,6 @@
     screen.setAttribute("aria-busy", "true");
     const status = screen.querySelector("[role=status]");
     const canvas = screen.querySelector("canvas");
-    const context = canvas.getContext("2d");
     let image;
     let stream;
     let recorder;
@@ -908,19 +1058,7 @@
         }
         const label = workspaceLabels[stage] ?? "Consulta finalizada";
         status.textContent = label;
-        context.fillStyle = "#eff4f9";
-        context.fillRect(0, 0, 640, 340);
-        context.fillStyle = "#12365a";
-        context.fillRect(0, 0, 640, 54);
-        context.fillStyle = "#fff";
-        context.font = "600 18px system-ui";
-        context.fillText(view.simulation ? `${view.title} · Simulación` : view.title, 20, 33, 600);
-        context.fillStyle = "#12365a";
-        context.fillText(label, 20, 85, 600);
-        if (image) {
-          const scale = Math.min(600 / image.width, 222 / image.height);
-          context.drawImage(image, 20, 102, image.width * scale, image.height * scale);
-        }
+        paintBrowserScene(canvas, view.simulation ? `${view.title} · Simulación` : view.title, label, image);
         await new Promise(resolve => setTimeout(resolve, 850));
       }
     } catch {
@@ -938,6 +1076,14 @@
     }
   }
 
+  function renderConversationMessages(messages, guidance) {
+    return messages.length ? `<ol class="conversation-messages">${messages.map(item =>
+      `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
+       ${item.link ? `<a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Abrir portal del SII</a>` : ""}
+       ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
+      : `<p>${escape(guidance)}</p>`;
+  }
+
   function updateConversationPanels() {
     const left = app.querySelector("#conversation-messages");
     if (!left) return;
@@ -946,10 +1092,7 @@
       return;
     }
     const {messages, steps: tasks, planVersion} = conversationState;
-    left.innerHTML = messages.length ? `<ol class="conversation-messages">${messages.map(item =>
-      `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
-       ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
-      : "<p>Pregunta sobre el expediente o pide una consulta de TGR o SII.</p>";
+    left.innerHTML = renderConversationMessages(messages, "Pregunta sobre el expediente o pide una consulta de TGR o SII.");
     const active = tasks.find(item => item.status === "running");
     const applicable = tasks.filter(item => item.status !== "not_applicable");
     const completed = applicable.filter(item => item.status === "ok").length;
@@ -1176,6 +1319,9 @@
   }
 
   function render() {
+    const previousComposer = document.activeElement?.matches("#conversation-form textarea") ? document.activeElement : null;
+    const previousMode = previousComposer?.form.dataset.workspace;
+    const selectionRange = previousComposer ? [previousComposer.selectionStart, previousComposer.selectionEnd] : null;
     const current = inDossier();
     const activeMenu = scenario === "consulta" ? "llaves" : productMenu.some(([id]) => id === scenario) ? scenario : "agente";
     const showScenarios = Object.hasOwn(scenarios, scenario) || scenario === "roadmap";
@@ -1220,6 +1366,11 @@
     if (showingCaseConversation()) updateConversationPanels();
     updateBrowserPane();
     scheduleConversationPoll();
+    const composer = app.querySelector("#conversation-form textarea");
+    if (composer && selectionRange && composer.form.dataset.workspace === previousMode) {
+      composer.focus({preventScroll: true});
+      composer.setSelectionRange(...selectionRange);
+    }
   }
 
   function resetWorkspace() {
@@ -1236,6 +1387,7 @@
     conversationDraft = "";
     conversationRequest = null;
     conversationState = null;
+    showPublicBrowser = false;
     browserSelection = null;
     clearTimeout(conversationPoll);
     toolBlock = null;
@@ -1313,6 +1465,7 @@
     if (!action || busy) return;
     if (action === "conversation-execute" || action === "conversation-reject") {
       const stepId = target.dataset.operation;
+      showPublicBrowser = false;
       void perform(async () => {
         conversationState = await (await api(`${route}/conversacion/pasos/${stepId}`, {
           method: "POST", body: {action: action === "conversation-execute" ? "execute" : "reject", requestId: crypto.randomUUID()},
@@ -1485,24 +1638,33 @@
     const form = event.target;
     const fields = new FormData(form);
     if (form.id === "conversation-form") {
-      conversationDraft = String(fields.get("text")).trim();
-      if (!conversationDraft) return;
-      if (conversationRequest?.text !== conversationDraft) conversationRequest = {text: conversationDraft, id: crypto.randomUUID()};
+      const text = String(fields.get("text")).trim();
+      if (!text) return;
+      if (!showingCaseConversation()) {
+        answerPublicMessage(text);
+        return;
+      }
+      if (conversationRequest?.text !== text) conversationRequest = {text, id: crypto.randomUUID()};
+      const request = conversationRequest;
+      conversationDraft = "";
+      showPublicBrowser = false;
       void perform(async () => {
-        conversationState = await (await api(route + "/conversacion", {
-          method: "POST", body: {requestId: conversationRequest.id, text: conversationRequest.text},
-        })).json();
-        conversationDraft = "";
-        conversationRequest = null;
+        try {
+          conversationState = await (await api(route + "/conversacion", {
+            method: "POST", body: {requestId: request.id, text: request.text},
+          })).json();
+          conversationRequest = null;
+        } catch (error) {
+          conversationDraft ||= request.text;
+          throw error;
+        }
       });
       return;
     }
     if (form.id === "assessment-form") {
-      assessmentQuery = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
-      assessment = null;
-      assessmentNavigation = {phase: "starting", frames: {}, stages: []};
-      browserSelection = null;
-      void perform(consultAssessment);
+      const parcel = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
+      addPublicMessage("user", `Consulta el avalúo del rol ${parcel.role} en ${parcel.commune}.`);
+      startPublicAssessment(parcel);
       return;
     }
     if (form.id === "case-role-form") {
@@ -1544,7 +1706,11 @@
   });
 
   app.addEventListener("input", event => {
-    if (event.target.matches("#conversation-form textarea")) conversationDraft = event.target.value;
+    if (event.target.matches("#conversation-form textarea")) {
+      if (showingCaseConversation()) conversationDraft = event.target.value;
+      else publicDraft = event.target.value;
+    }
+    if (event.target.matches("#assessment-form input")) publicParcel[event.target.name] = event.target.value;
   });
 
   async function restoreWorkspace() {
