@@ -1,10 +1,9 @@
 # FIA-043 · Revisiones de partida para la integración
 
 Consulta técnica del viernes 18 de diciembre de 2026, durante la hackatón.
-Alejandro y Lorenzo pueden usarla para conciliar el baseline. El corte PRE del
-14/12 y la plantilla de evidencias se conservan en su publicación original.
-La actualización formal del check-in, la declaración de componentes y su acuse
-siguen pendientes de acreditación. [Issue de FIA-043] · [Baseline PRE] · [FIA-004].
+El [baseline PRE] del 14/12 y la [plantilla de evidencias] conservan su corte
+original. El [check-in técnico del 18/12] registra los deltas previos a la
+integración. Alejandro confirmó la finalización de [FIA-043] el 19/12/2026.
 
 ## Revisiones consultadas
 
@@ -27,7 +26,7 @@ a la plataforma `3c05bd8` y al agente `f1164c1`, con 136 pruebas registradas en 
 recibo del 14 de diciembre. La revisión instalada de la integración HACK se
 registrará con el smoke de FIA-014. [Recibo de Hetzner] · [FIA-014].
 
-## Candidatos y activos PRE
+## Candidatos y activos PRE al 18/12
 
 | Activo | Revisión o huella consultada | Evidencia |
 |---|---|---|
@@ -40,9 +39,28 @@ ejecución y el resultado en la [bitácora viva]. El recorrido P0 sigue el
 expediente ficticio CN-00/FJ-0001, sus ocho UC y el registro de evidencia
 sintética en DocumentRegistry en Fuji C-Chain (43113). [ADR-0002].
 
-[Issue de FIA-043]: https://github.com/Grupo-CChdC/cchdc-governance/issues/12
+## Cierre del registro
+
+| Evidencia | Referencia |
+| --- | --- |
+| Inventario y formato de trabajo PRE | [Corte del 14/12], [baseline PRE] y [plantilla de evidencias] de 17 campos. |
+| Revisiones consultadas al check-in del 18/12 | [Check-in técnico del 18/12], con los seis repositorios y los candidatos PRE registrados arriba. |
+| Declaración de componentes | [Registro de FIA-004], cerrado por confirmación de Alejandro y vinculado al inventario técnico. El registro público carece de un acuse verificable de la organización. |
+| Integración posterior al corte | [Entrega HACK de CN-00 en Hetzner] y [registro de decisiones HACK]. El resultado del piloto sintético con LangChain y el fallback extractivo se documenta en [FIA-028]. |
+
+Se verificaron los seis commits y árboles Git, las dos revisiones candidatas,
+los 17 campos de la plantilla y la huella del prototipo. La [bitácora viva]
+recoge el detalle de cada cambio posterior al corte.
+
+[FIA-043]: https://github.com/hack-cchc-2026/fojasia/issues/17
 [Baseline PRE]: https://github.com/Grupo-CChdC/cchdc-governance/blob/667000e95c8707e102b3273ca892df3757be53e7/docs/delivery/fia-043-baseline-2026-12-14.md
-[FIA-004]: https://github.com/Grupo-CChdC/cchdc-governance/issues/7
+[plantilla de evidencias]: https://github.com/Grupo-CChdC/cchdc-governance/blob/667000e95c8707e102b3273ca892df3757be53e7/docs/delivery/fia-043-evidence-log-template.csv
+[check-in técnico del 18/12]: https://github.com/hack-cchc-2026/fojasia/pull/2
+[Corte del 14/12]: https://github.com/Grupo-CChdC/cchdc-governance/pull/30
+[Registro de FIA-004]: https://github.com/hack-cchc-2026/fojasia/issues/10#issuecomment-7862447956
+[Entrega HACK de CN-00 en Hetzner]: https://github.com/hack-cchc-2026/fojasia/issues/24
+[registro de decisiones HACK]: decisiones-hack.md
+[FIA-028]: ../agent/README.md#fia-028--diez-consultas-del-piloto-sintético
 [FojasIA]: https://github.com/hack-cchc-2026/fojasia/tree/26a0f84d9b6ddc3265a61811c645393422c57db7
 [Gobernanza]: https://github.com/Grupo-CChdC/cchdc-governance/tree/0efce09592d818d7762e05569eaa71fd0e274bc3
 [Plataforma]: https://github.com/Grupo-CChdC/cchdc-platform/tree/ceb425b4c5b7ff697b9f475ba752d8e00ec5da6f
