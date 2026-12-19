@@ -17,6 +17,9 @@ El selector de escenarios y las ocho etapas son visibles desde el acceso.
 CN-00 y CN-01 comparten FJ-0001, también al cambiar de escenario tras entrar.
 CN-02, CN-03 y CN-04 abren su hoja de ruta. Cada etapa admite un enlace directo
 y solicita la credencial antes de mostrar el detalle del expediente.
+En Fuentes y solicitud figuran las observaciones asistidas de FIA-054 para
+SII, CBR de Buin y TGR. La solicitud de CN-00 sigue el canal simulado y su
+aprobación por rol.
 
 La verificación del manifiesto consulta la red de pruebas Fuji cuando existe un
 recibo confirmado para su huella. El firmante opera desde su equipo de custodia.
