@@ -20,14 +20,29 @@ class WorkspacePostgresTest(TestCase):
         route = "/v1/cn-00/conversacion"
         headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}
         outsider = {"Authorization": "Bearer " + server.load_secret("token-profesional")}
-        body = {"text": "Obtén los tres trámites", "requestId": str(uuid4()), "execute": True}
+        body = {"text": "Consulta los antecedentes iniciales", "requestId": str(uuid4()), "execute": True}
         with TestClient(server.create_demo_app()) as client:
-            response = client.post(route, json=body, headers=headers)
+            with patch.object(browser_lookup, "_CBR_FIXTURE", browser_lookup._CBR_FIXTURE | {"year": 2022}):
+                response = client.post(route, json=body, headers=headers)
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual([item["status"] for item in response.json()["steps"]], ["running", "planned", "planned"])
             complete = client.get(route, headers=headers).json()
             self.assertEqual([(step["tool"], step["status"]) for step in complete["steps"]],
-                             [("sii", "ok"), ("tgr", "ok"), ("cbr", "ok")])
+                             [("sii", "ok"), ("tgr", "ok"), ("cbr", "manual_required")])
+            summary = complete["messages"][-1]["initialAssessment"]
+            self.assertEqual([item["tool"] for item in summary], ["sii", "tgr", "cbr"])
+            self.assertTrue(all(item["mode"] == "fixture" for item in summary))
+            self.assertIn("12.345.678 CLP", summary[0]["detail"])
+            self.assertIn("certificado", summary[1]["detail"].lower())
+            self.assertIn("revisión asistida", summary[2]["detail"])
+            with patch.object(server, "recover_evidence", side_effect=AssertionError("Uses workspace observations")):
+                follow_up = client.post(route, headers=headers, json={
+                    "text": "¿Cuál es el estado de esta propiedad?", "requestId": str(uuid4()), "execute": True,
+                })
+            self.assertEqual(follow_up.status_code, 200, follow_up.text)
+            self.assertEqual(follow_up.json()["messages"][-1]["initialAssessment"], summary)
+            self.assertEqual(follow_up.json()["steps"], complete["steps"])
+            self.assertEqual(client.get(route, headers=outsider).json()["messages"], [])
             sii, tgr, cbr = complete["steps"]
             self.assertLessEqual(sii["events"][-1]["at"], tgr["startedAt"])
             self.assertLessEqual(tgr["events"][-1]["at"], cbr["startedAt"])

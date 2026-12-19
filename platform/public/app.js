@@ -1177,11 +1177,22 @@
     }
   }
 
+  function renderInitialAssessment(checks) {
+    return `<ul aria-label="Antecedentes iniciales">${checks.map(check => {
+      const portal = officialPortals[check.tool];
+      return `<li><p><a href="${portal.url}" target="_blank" rel="noopener noreferrer">${portal.label}</a>
+        ${check.mode === "fixture" ? " · Simulación" : ""}
+        ${check.observedAt ? ` · ${escape(eventDate.format(new Date(check.observedAt)))}` : ""}</p>
+        <p>${escape(check.detail)}</p></li>`;
+    }).join("")}</ul>`;
+  }
+
   function renderConversationMessages(messages, guidance) {
     return messages.length ? `<ol class="conversation-messages">${messages.map(item =>
       `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
        ${item.link ? `<a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Abrir portal del SII</a>` : ""}
        ${item.workspaceLink ? '<a href="#area-de-trabajo">Abrir área de trabajo</a>' : ""}
+       ${item.initialAssessment?.length ? renderInitialAssessment(item.initialAssessment) : ""}
        ${item.steps?.length ? `<ol class="conversation-strategy">${item.steps.map(step => {
          const official = /^https:\/\/www\.(?:sii\.cl|chileatiende\.gob\.cl)\//.test(step.officialUrl);
          return `<li><p>${escape(step.action)}</p>${official ? `<a href="${escape(step.officialUrl)}" target="_blank" rel="noopener noreferrer">${escape(step.source)}</a>` : ""}</li>`;
@@ -1219,18 +1230,19 @@
       return;
     }
     const {messages, steps: tasks, planVersion} = conversationState;
-    left.innerHTML = renderConversationMessages(messages, "Pregunta sobre el expediente o pide una consulta de TGR o SII.");
+    left.innerHTML = renderConversationMessages(messages, "Consulta los tres antecedentes iniciales o pregunta por el estado del predio.");
     const active = tasks.find(item => item.status === "running");
     const applicable = tasks.filter(item => item.status !== "not_applicable");
     const completed = applicable.filter(item => item.status === "ok").length;
-    app.querySelector("#conversation-plan").innerHTML = tasks.length ? `
+    const initial = button("Consultar SII, TGR y CBR", "conversation-initial-checks", busy || Boolean(active));
+    app.querySelector("#conversation-plan").innerHTML = initial + (tasks.length ? `
       <p>Plan ${escape(planVersion)} · ${completed} de ${applicable.length} completados</p>
       ${applicable.length ? `<progress class="agent-plan-progress" value="${completed}" max="${applicable.length}" aria-label="Lecturas completadas"></progress>` : ""}
       <ol class="timeline-list">${tasks.map(item => `<li><strong>${escape(item.title)}</strong>
          <p>${escape(workspaceLabels[item.status])}</p>
          ${item.events.length ? `<ul>${item.events.map(event => `<li>${escape(workspaceLabels[event.stage])}</li>`).join("")}</ul>` : ""}
          ${conversationStepControls(item, Boolean(active))}</li>`).join("")}</ol>`
-      : "<p>Las preguntas informativas aparecen en la conversación.</p>";
+      : "");
   }
 
   async function loadConversation() {
@@ -1618,6 +1630,24 @@
     verification = await (await api(route + "/verify", {method: "POST", body: {sha256}})).json();
   }
 
+  function sendCaseMessage(text, fromComposer = false) {
+    if (conversationRequest?.text !== text) conversationRequest = {text, id: crypto.randomUUID()};
+    const request = conversationRequest;
+    if (fromComposer) conversationDraft = "";
+    showPublicBrowser = false;
+    void perform(async () => {
+      try {
+        conversationState = await (await api(route + "/conversacion", {
+          method: "POST", body: {requestId: request.id, text: request.text, execute: true},
+        })).json();
+        conversationRequest = null;
+      } catch (error) {
+        if (fromComposer) conversationDraft ||= request.text;
+        throw error;
+      }
+    });
+  }
+
   app.addEventListener("click", event => {
     const target = event.target.closest("button");
     if (!target) return;
@@ -1632,6 +1662,10 @@
       return;
     }
     if (!action || busy) return;
+    if (action === "conversation-initial-checks") {
+      if (showingCaseConversation()) sendCaseMessage("Consulta los antecedentes iniciales");
+      return;
+    }
     if (action === "conversation-certificate") {
       void perform(() => download(`${route}/conversacion/pasos/${target.dataset.operation}/certificado`, "certificado-contribuciones.pdf"));
       return;
@@ -1822,21 +1856,7 @@
         answerPublicMessage(text);
         return;
       }
-      if (conversationRequest?.text !== text) conversationRequest = {text, id: crypto.randomUUID()};
-      const request = conversationRequest;
-      conversationDraft = "";
-      showPublicBrowser = false;
-      void perform(async () => {
-        try {
-          conversationState = await (await api(route + "/conversacion", {
-            method: "POST", body: {requestId: request.id, text: request.text, execute: true},
-          })).json();
-          conversationRequest = null;
-        } catch (error) {
-          conversationDraft ||= request.text;
-          throw error;
-        }
-      });
+      sendCaseMessage(text, true);
       return;
     }
     if (form.id === "assessment-form") {

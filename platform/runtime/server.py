@@ -28,7 +28,7 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
-from .agent_workspace import Workspace, tools_for
+from .agent_workspace import Workspace, asks_property_status, tools_for
 from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment,
                              authorized_cbr_record, authorized_parcel, authorized_tgr_parcel, cbr_with_progress,
                              fixture_assessment_progress, fixture_cbr_progress, fixture_lookup,
@@ -557,7 +557,7 @@ def create_demo_app():
                           response: Response, actor: Principal = Depends(principal)):
         case, scope = authorized_conversation(actor)
         info = None
-        if not tools_for(body.text):
+        if not tools_for(body.text) and not asks_property_status(body.text):
             info = recover_evidence(agent_scope(case), body.text, connect_reader=reader,
                                     embed_question=lexical_features, model_revision=MODEL,
                                     retrieve_evidence=retrieve_case_evidence)
