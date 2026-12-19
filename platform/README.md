@@ -13,6 +13,11 @@ registra cada decisión. La autorización solo permite avanzar la recepción de 
 evidencia sintética. El formulario SERVIU aparece pendiente en el checklist.
 [Integración FIA-040].
 
+El selector de escenarios y las ocho etapas son visibles desde el acceso.
+CN-00 y CN-01 comparten FJ-0001, también al cambiar de escenario tras entrar.
+CN-02, CN-03 y CN-04 abren su hoja de ruta. Cada etapa admite un enlace directo
+y solicita la credencial antes de mostrar el detalle del expediente.
+
 La verificación del manifiesto consulta la red de pruebas Fuji cuando existe un
 recibo confirmado para su huella. El firmante opera desde su equipo de custodia.
 Los datos, las solicitudes y la fuente documental corresponden al caso de prueba.
