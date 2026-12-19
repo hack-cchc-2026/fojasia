@@ -14,6 +14,7 @@ from property_tracking.source import DEMO_PARCEL
 MIGRATIONS = Path("/opt/components/platform/database/migrations")
 RAG_SCHEMA = Path("/opt/components/rag/sql/pre_rag.sql")
 TRACKING_SCHEMA = Path(__file__).resolve().parents[2] / "property_tracking/schema.sql"
+TGR_EVIDENCE_SCHEMA = Path(__file__).with_name("tgr_evidence.sql")
 
 
 def initialize():
@@ -59,6 +60,7 @@ def initialize():
             GRANT EXECUTE ON FUNCTION pre_rag.session_tenant(), pre_rag.session_case() TO cn00_reader;
             GRANT SELECT ON pre_rag.sources,pre_rag.chunks TO cn00_reader
         """)
+        conn.execute(TGR_EVIDENCE_SCHEMA.read_text())
         conn.execute("INSERT INTO fojas.organization (id) VALUES (%s) ON CONFLICT DO NOTHING", (ORG,))
         conn.execute("INSERT INTO fojas.expediente(id,organization_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (CASE, ORG))
         for role, actor in ROLES.items():

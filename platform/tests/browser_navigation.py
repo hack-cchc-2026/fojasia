@@ -168,7 +168,9 @@ class NavigationTest(unittest.TestCase):
         version = "d9559e571666580212495d473ff8c3ab9a0da270b42d61cc223b489404697385"
         quote = ("Certificado de prueba para CN-00. Revisar la inscripción y cotejar el rol "
                  "de la propiedad antes de solicitar el antecedente.")
-        questions = iter(("certificado", "astronomía"))
+        questions = iter(("certificado", "¿Está disponible el certificado de TGR?", "astronomía"))
+        tgr_quote = "La consulta oficial de TGR confirmó la disponibilidad del certificado de deuda de contribuciones."
+        tgr_url = "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"
 
         def evidence(route):
             question = next(questions)
@@ -178,6 +180,15 @@ class NavigationTest(unittest.TestCase):
                 route.fulfill(json={
                     "status": "review_required", "answer": "Fragmentos recuperados para revisión.",
                     "citations": [{"quote": quote, "source": "cn00-inscripcion", "page": 1, "version": version}],
+                })
+            elif "TGR" in question:
+                route.fulfill(json={
+                    "status": "review_required", "answer": "Fragmentos recuperados para revisión.",
+                    "citations": [{
+                        "quote": tgr_quote, "source": "Tesorería General de la República (TGR)",
+                        "officialUrl": tgr_url, "page": None, "version": version,
+                        "observedAt": "2026-12-19T08:47:26+00:00",
+                    }],
                 })
             else:
                 route.fulfill(json={"status": "abstained", "answer": "Sin evidencia suficiente.", "citations": []})
@@ -195,6 +206,15 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text(quote, exact=True)).to_be_visible()
         expect(self.page.get_by_text("cn00-inscripcion · pág. 1", exact=False)).to_be_visible()
         expect(self.page.get_by_text(version[:12], exact=True)).to_be_visible()
+        search.fill("¿Está disponible el certificado de TGR?")
+        submit.click()
+        expect(self.page.get_by_text(tgr_quote, exact=False)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Tesorería General de la República (TGR)")).to_have_attribute(
+            "href", tgr_url
+        )
+        expect(self.page.get_by_text("Recuperación extractiva · Evidencia institucional")).to_be_visible()
+        expect(self.page.get_by_text("Consulta oficial", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("pág.", exact=False)).to_have_count(0)
         search.fill("astronomía")
         submit.click()
         expect(self.page.get_by_text("Abstención", exact=True)).to_be_visible()

@@ -23,6 +23,7 @@ from fojasia_api.app import ApiError, FixtureIdentity, Service, canonical
 from fojasia_api.approvals import ApprovalRequest, Workflow
 from fojasia_api.policy import Principal, Role
 from fojasia_api.storage import PrivateStore
+from fojasia_rag.store import retrieve
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
@@ -30,6 +31,7 @@ from .browser_lookup import fixture_lookup
 from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
 from .reception import reception_state
+from .tgr_evidence import with_tgr_evidence
 from .workflow_plan import check_execution_tool
 
 CASE = UUID("10000000-0000-4000-8000-000000000001")
@@ -176,7 +178,7 @@ def create_demo_app():
     store = PrivateStore(Path(os.environ["FOJASIA_ORIGINALS"]), bytes.fromhex(load_secret("original-key")))
     service = Service(lambda: db("cn00_api"), store)
     app = create_hack_app(service, identity, connect_reader=reader, embed_question=lexical_features,
-                          model_revision=MODEL)
+                          model_revision=MODEL, retrieve_evidence=with_tgr_evidence(retrieve))
     tracking = TrackingStore(service.connect, interval=TRACKING_INTERVAL)
     install_tracking_routes(app, identity, tracking, prefix="/v1/cn-00/mis-propiedades")
     application_lifespan = app.router.lifespan_context

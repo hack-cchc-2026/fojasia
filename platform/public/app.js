@@ -299,6 +299,19 @@
       <p>Comprobación de integridad documental para el piloto.</p>`);
   }
 
+  function renderEvidenceCitation(citation) {
+    const version = `<code>${escape(citation.version.slice(0, 12))}</code>`;
+    if (citation.observedAt) {
+      const time = new Date(citation.observedAt).toLocaleString("es-CL", {timeZone: "America/Santiago"});
+      const tgr = "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/";
+      const source = citation.officialUrl === tgr
+        ? `<a href="${tgr}" rel="noreferrer">${escape(citation.source)}</a>`
+        : escape(citation.source);
+      return `<li>${escape(citation.quote)} · ${source} · Consulta oficial ${escape(time)} (Chile) · ${version}</li>`;
+    }
+    return `<li><q>${escape(citation.quote)}</q> · ${escape(citation.source)} · pág. ${escape(citation.page)} · ${version}</li>`;
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = dossier.receptionStatus === "received";
@@ -335,8 +348,8 @@
             <button class="btn primary" ${busy ? "disabled" : ""}>Consultar evidencia</button>
           </form>
           ${evidence ? `<p><strong>${evidence.status === "abstained" ? "Abstención" : "Revisión humana requerida"}</strong> · ${escape(evidence.answer)}</p>
-          <p>Recuperación extractiva · Corpus sintético</p>
-          <ul>${evidence.citations.map(citation => `<li><q>${escape(citation.quote)}</q> · ${escape(citation.source)} · pág. ${escape(citation.page)} · <code>${escape(citation.version.slice(0, 12))}</code></li>`).join("")}</ul>` : ""}`);
+          <p>Recuperación extractiva${evidence.citations.length ? (evidence.citations.some(citation => citation.observedAt) ? " · Evidencia institucional" : " · Corpus sintético") : ""}</p>
+          <ul>${evidence.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}`);
       case 6:
         return section("Revisión profesional", review?.manifest_sha256
           ? `<p>${escape(review.observation)}</p><p>Huella del manifiesto <code>${escape(review.manifest_sha256)}</code></p>`
