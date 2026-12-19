@@ -278,6 +278,14 @@ y del archivo descargado.
 [Evidencia de la prueba](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873049167) ·
 [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50527624255).
 
+El [PR #192](https://github.com/hack-cchc-2026/fojasia/pull/192) publicó
+el video en directo y el cuadro de conversación pública en la revisión
+`7aba48bffe893785953a089e18a9272b6f29ddfa`. Chromium verificó por HTTPS
+la reproducción antes del avalúo, el inicio por mensaje, la conservación
+del borrador y la respuesta con el enlace oficial del SII.
+[Ensayo en producción](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873226410) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50529080400).
+
 ### Avalúo del SII y comprobación asistida de CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
