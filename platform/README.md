@@ -444,8 +444,10 @@ con la evolución del asesor de CN-01. Las comprobaciones por portal quedan en
 
 ### Antecedentes iniciales del predio
 
-En **Agente → Consultar status**, ingresa rol y comuna y selecciona
-**Consultar con el agente**. Un expediente vinculado inicia las lecturas de
+En **Agente → Consultar status**, ingresa el rol, elige la región y selecciona
+una de sus comunas. Las opciones se basan en los [Códigos Únicos Territoriales de SUBDERE](https://www.subdere.gov.cl/documentacion/c%C3%B3digos-%C3%BAnicos-territoriales-actualizados-al-06-de-septiembre-2018).
+Al cambiar la región, vuelve a elegir la comuna. Pulsa **Consultar con el agente**.
+Un expediente vinculado inicia las lecturas de
 SII, TGR y del índice de propiedad del CBR Buin–Paine. El panel central
 muestra el avance y el resumen. La consulta pública muestra el avalúo del
 SII y mantiene las otras fuentes pendientes del vínculo autorizado.
