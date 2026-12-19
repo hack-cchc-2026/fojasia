@@ -45,6 +45,26 @@ class EvidenceResponse(BaseModel):
     externalExecutionAllowed: Literal[False]
 
 
+def recover_evidence(case, question, *, connect_reader, embed_question, model_revision):
+    query = Query(case["organizationId"], case["id"], question)
+    try:
+        query.validate()
+    except ValueError:
+        raise ApiError(422, "invalid_question") from None
+
+    def fetch(candidate):
+        if candidate != query.text:
+            raise RetrievalError("query_changed")
+        vector = embed_question(candidate)
+        with connect_reader(query.tenant, query.case) as connection:
+            return retrieve(connection, query, vector, model_revision=model_revision)
+
+    try:
+        return run_chain(query.text, fetch)
+    except (DatabaseError, OSError, ValueError, RuntimeError):
+        raise ApiError(503, "evidence_unavailable") from None
+
+
 def create_hack_app(
     service: Service,
     identity: FixtureIdentity,
@@ -65,24 +85,8 @@ def create_hack_app(
     ):
         principal = identity.authenticate(credentials.credentials if credentials else None)
         case = service.get_case(principal, case_id)
-        query = Query(case["organizationId"], case["id"], body.question)
-        try:
-            query.validate()
-        except ValueError:
-            raise ApiError(422, "invalid_question") from None
-
-        def fetch(question):
-            if question != query.text:
-                raise RetrievalError("query_changed")
-            vector = embed_question(question)
-            with connect_reader(query.tenant, query.case) as connection:
-                return retrieve(connection, query, vector, model_revision=model_revision)
-
-        try:
-            result = run_chain(query.text, fetch)
-        except (DatabaseError, OSError, ValueError, RuntimeError):
-            raise ApiError(503, "evidence_unavailable") from None
-
+        result = recover_evidence(case, body.question, connect_reader=connect_reader,
+                                  embed_question=embed_question, model_revision=model_revision)
         return EvidenceResponse(
             expedienteId=case_id,
             workflowVersion=case["workflowVersion"],

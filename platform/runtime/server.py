@@ -20,7 +20,7 @@ import psycopg
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent.expediente_rag import create_hack_app
+from agent.expediente_rag import create_hack_app, recover_evidence
 from fojasia_api.app import ApiError, FixtureIdentity, Service, canonical
 from fojasia_api.approvals import ApprovalRequest, Workflow
 from fojasia_api.policy import Principal, Role
@@ -28,6 +28,7 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
+from .workflow_plan import prepare_plan
 
 CASE = UUID("10000000-0000-4000-8000-000000000001")
 ORG = UUID("10000000-0000-4000-8000-000000000002")
@@ -203,6 +204,13 @@ def create_demo_app():
     def principal(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         return identity.authenticate(credentials.credentials if credentials else None)
 
+    def proposal_for(case, document):
+        scope = {"organizationId": str(case["organization_id"]), "id": str(case["id"]),
+                 "workflowVersion": case["workflow_version"]}
+        result = recover_evidence(scope, "certificado", connect_reader=reader,
+                                  embed_question=lexical_features, model_revision=MODEL) if document else None
+        return prepare_plan(scope, document, result)
+
     @app.get("/v1/cn-00/status")
     def status():
         with db("cn00_api") as conn:
@@ -242,6 +250,18 @@ def create_demo_app():
         receipt, _ = service.receive(actor, CASE, DOCUMENT_KEY, "cn00_inscripcion", original)
         return receipt
 
+    @app.get("/v1/cn-00/propuesta")
+    def read_proposal(actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+            document = latest_document(conn)
+            approval = latest_approval(conn, actor)
+        plan = proposal_for(case, document)
+        if approval and approval["versionId"] == plan["versionId"]:
+            plan["decision"] = {key: approval[key] for key in ("approvalId", "eventId", "status", "workflowVersion")}
+        return plan
+
     @app.post("/v1/cn-00/propuesta")
     def request_approval(idempotency_key: UUID = Header(), actor: Principal = Depends(principal)):
         service.permission(actor, "approval:request")
@@ -264,10 +284,13 @@ def create_demo_app():
             if approval and approval["status"] == "pending" and datetime.fromisoformat(approval["expiresAt"]) > datetime.now(timezone.utc):
                 raise ApiError(409, "approval_pending")
             case = service.access(conn, actor, CASE, upload=True)
+            plan = proposal_for(case, document)
+            if plan["status"] != "proposed":
+                raise ApiError(409, plan["reason"])
             body = ApprovalRequest(
                 synthetic=True, documentId=str(document["document_id"]), versionId=str(document["id"]),
                 workflowVersion=case["workflow_version"], action="simulate_document_request",
-                destination="synthetic:cn00-cbr", amountMinor=0, currency="TEST",
+                destination=plan["destination"], amountMinor=0, currency="TEST",
                 expiresAt=(datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
             )
             receipt, _ = workflow.request(actor, CASE, idempotency_key, body)
