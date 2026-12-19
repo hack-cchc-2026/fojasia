@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1.0.0",
+  "operationId": "00000000-0000-4000-8000-000000000201",
+  "idempotencyKey": "00000000-0000-4000-8000-000000000202",
+  "sourceEventId": "00000000-0000-4000-8000-000000000203",
+  "scope": {
+    "organizationId": "00000000-0000-4000-8000-000000000004",
+    "expedienteId": "00000000-0000-4000-8000-000000000005"
+  },
+  "correlationId": "00000000-0000-4000-8000-000000000206",
+  "evidence": {
+    "kind": "document_version",
+    "reference": "ev-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "version": 1,
+    "sha256": "d05117ddba41fd8adcec4ffe1ce2853c937da428a17d51fb39b2839344d95170",
+    "synthetic": true
+  }
+}
