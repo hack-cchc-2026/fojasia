@@ -178,6 +178,26 @@ pantallas reconocidas del SII mientras el lector avanza. El resultado y
 los enlaces oficiales quedan debajo. Una consulta en caché muestra el
 resultado sin abrir una nueva navegación.
 
+Tras una consulta nueva, **Reproducir recorrido** resume las etapas
+observadas en el panel central. **Guardar video** exporta ese resumen desde
+el navegador. Se incluyen las vistas reconstruidas, cuando existen, y
+los estados de las demás etapas. El video excluye los valores de los
+formularios, el monto del avalúo y la conversación del expediente.
+
+Para grabar un ensayo con datos sintéticos mediante Playwright y comparar la
+captura nativa con el video descargado desde el panel, ejecuta desde la raíz
+con Chromium y FFmpeg instalados por Playwright:
+
+```bash
+python -m playwright install chromium ffmpeg
+FOJASIA_PLAYWRIGHT_VIDEO=/tmp/fojasia-recorrido.webm \
+  python -B platform/tests/browser_navigation.py \
+  NavigationTest.test_public_assessment_shows_each_screen_before_the_result
+```
+
+Playwright guarda `fojasia-recorrido.webm` al detener la grabación.
+La descarga del panel queda en `fojasia-recorrido-descargado.webm`.
+
 Con una sesión autorizada de CN-00, abre **Agente** para continuar el expediente.
 Escribe «Consulta el certificado de TGR» y ejecuta la lectura desde el plan.
 **Interacción del agente** muestra el portal, el formulario y la espera de

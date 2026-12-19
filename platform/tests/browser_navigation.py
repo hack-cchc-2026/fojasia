@@ -1,5 +1,6 @@
 """Exercise the public CN-00 shell in Chromium against synthetic HTTP responses."""
 
+from base64 import b64encode
 from copy import deepcopy
 from functools import partial
 from hashlib import sha256
@@ -285,8 +286,22 @@ class NavigationTest(unittest.TestCase):
         requests = []
         release_form = Event()
         release_result = Event()
+        fixture_path = ASSETS.parents[1] / "institutional_lookup" / "fixtures" / "sii.html"
+        fixture = self.browser.new_page(viewport={"width": 460, "height": 222})
+        try:
+            fixture.set_content(fixture_path.read_text())
+            portal_preview = b64encode(fixture.get_by_role("heading", name="Consulta de avalúo fiscal").screenshot()).decode()
+            form_preview = b64encode(fixture.screenshot()).decode()
+        finally:
+            fixture.close()
 
         class StreamingHandler(Handler):
+            def end_headers(self):
+                caddyfile = ASSETS.parent / "deploy" / "Caddyfile"
+                policy = re.search(r'Content-Security-Policy "([^"]+)"', caddyfile.read_text())
+                self.send_header("Content-Security-Policy", policy[1])
+                super().end_headers()
+
             def do_POST(self):
                 requests.append((self.path, self.headers["Accept"], self.headers["Authorization"],
                                  json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
@@ -298,13 +313,17 @@ class NavigationTest(unittest.TestCase):
                     self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
                     self.wfile.flush()
 
-                send({"stage": "portal", "preview": PREVIEW})
+                send({"stage": "portal", "preview": portal_preview})
                 release_form.wait(8)
-                send({"stage": "form", "preview": PREVIEW})
+                send({"stage": "form", "preview": form_preview})
                 send({"stage": "waiting", "preview": None})
                 release_result.wait(8)
                 send({"result": {"mode": "live", "status": "ok", "amountClp": 12_345_678}})
 
+        video_path = environ.get("FOJASIA_PLAYWRIGHT_VIDEO")
+        if video_path:
+            self.page.screencast.start(path=video_path, size={"width": 1280, "height": 800})
+            self.addCleanup(self.page.screencast.stop)
         with ThreadingHTTPServer(("127.0.0.1", 0), partial(StreamingHandler, directory=ASSETS)) as server:
             Thread(target=server.serve_forever, daemon=True).start()
             try:
@@ -323,6 +342,19 @@ class NavigationTest(unittest.TestCase):
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
                 center.get_by_role("button", name="Portal", exact=True).click()
                 expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
+                center.get_by_role("button", name="Reproducir recorrido").click()
+                expect(center.get_by_label("Repetición del recorrido de Playwright")).to_be_visible()
+                expect(center.get_by_role("status").get_by_text("Lectura confirmada")).to_be_visible()
+                expect(center.locator(".agent-browser-screen")).not_to_have_attribute("aria-busy", "true")
+                with self.page.expect_download() as recording:
+                    center.get_by_role("button", name="Guardar video").click()
+                download = recording.value
+                self.assertEqual(download.suggested_filename, "recorrido-fojasia.webm")
+                payload = download.path().read_bytes()
+                self.assertTrue(payload.startswith(b"\x1a\x45\xdf\xa3"))
+                self.assertGreater(len(payload), 1024)
+                if video_path:
+                    download.save_as(Path(video_path).with_stem(Path(video_path).stem + "-descargado"))
                 self.assertEqual(requests, [("/v1/cn-00/avaluo-publico", "text/event-stream", None,
                                              {"role": "123-45", "commune": "Comuna de prueba"})])
             finally:
@@ -485,6 +517,7 @@ class NavigationTest(unittest.TestCase):
         state.update(revision=4, preview=None)
         expect(center.get_by_text("Revisión asistida", exact=False)).to_be_visible()
         expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
+        expect(center.get_by_role("button", name="Reproducir recorrido")).to_be_visible()
         center.get_by_role("button", name="Portal", exact=True).click()
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
         expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()

@@ -292,6 +292,7 @@
           }
           if (Object.hasOwn(browserStages, event.stage)) {
             assessmentNavigation.phase = event.stage;
+            assessmentNavigation.stages.push(event.stage);
             if (event.preview) assessmentNavigation.frames[event.stage] = event.preview;
             updateBrowserPane();
           }
@@ -746,6 +747,7 @@
     not_found: "Revisa los antecedentes autorizados del predio antes de repetir la lectura.",
   };
   const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
+  const canRecordBrowser = typeof MediaRecorder === "function" && typeof HTMLCanvasElement.prototype.captureStream === "function";
 
   function showingCaseConversation() {
     return (scenario === "agente" || scenario === "conversacion") && dossier?.conversationalWorkspace === true;
@@ -794,6 +796,7 @@
         portal: assessmentNavigation ? officialPortals.sii : null,
         title: assessmentNavigation ? "SII · Consultar avalúo fiscal" : "",
         phase: assessment?.status ?? (assessmentNavigation ? busy ? assessmentNavigation.phase : "source_unavailable" : null),
+        stages: assessmentNavigation?.stages ?? [], finished: Boolean(assessment),
         result: renderAssessmentResult(),
       };
     }
@@ -809,6 +812,8 @@
       portal: step ? officialPortals[step.tool] : null,
       title: step ? `${step.institution} · ${step.title}` : "",
       phase: step?.phase ?? step?.status, simulation: step?.mode === "fixture",
+      stages: step?.events.filter(event => !event.at || event.at >= step.startedAt).map(event => event.stage) ?? [],
+      finished: Boolean(step?.result),
       result: agentResult(step),
     };
   }
@@ -840,6 +845,11 @@
       ${stages.length > 1 ? `<div class="agent-browser-history" role="group" aria-label="Pantallas recorridas">
         ${stages.map(stage => `<button type="button" data-action="browser-frame" data-operation="${stage}"
           aria-pressed="${stage === selected}">${browserStages[stage]}</button>`).join("")}</div>` : ""}
+      ${view.finished && view.stages.some(stage => Object.hasOwn(browserStages, stage)) ? `
+        <div class="agent-browser-history">
+          <button type="button" data-action="browser-replay">Reproducir recorrido</button>
+          ${canRecordBrowser ? '<button type="button" data-action="browser-record">Guardar video</button>' : ""}
+        </div>` : ""}
       </div>${view.result}`;
     if (!showingCaseConversation()) {
       app.querySelector("#conversation-plan").innerHTML = assessmentNavigation ? `
@@ -849,11 +859,82 @@
     if (focusStage) pane.querySelector(`[data-operation="${focusStage}"]`)?.focus({preventScroll: true});
     const canvas = pane.querySelector("canvas");
     if (canvas) {
-      const bytes = Uint8Array.from(atob(view.frames[selected]), character => character.charCodeAt(0));
-      void createImageBitmap(new Blob([bytes], {type: "image/png"})).then(image => {
+      void browserImage(view.frames[selected]).then(image => {
         canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
         image.close();
       }).catch(() => canvas.remove());
+    }
+  }
+
+  async function browserImage(encoded) {
+    const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+    return createImageBitmap(new Blob([bytes], {type: "image/png"}));
+  }
+
+  async function playBrowserReplay(recordVideo) {
+    const view = currentBrowser();
+    const visited = Object.keys(browserStages).filter(stage => view.stages.includes(stage));
+    const stages = ["starting", ...visited, view.phase];
+    const screen = app.querySelector(".agent-browser-screen");
+    if (screen.getAttribute("aria-busy") === "true") return;
+    screen.innerHTML = `<p class="agent-browser-status" role="status"></p>
+      <canvas class="agent-preview" width="640" height="340" aria-label="Repetición del recorrido de Playwright"></canvas>`;
+    screen.setAttribute("aria-busy", "true");
+    const status = screen.querySelector("[role=status]");
+    const canvas = screen.querySelector("canvas");
+    const context = canvas.getContext("2d");
+    let image;
+    let stream;
+    let recorder;
+    let video;
+    try {
+      if (recordVideo) {
+        stream = canvas.captureStream(12);
+        recorder = new MediaRecorder(stream);
+        const chunks = [];
+        recorder.addEventListener("dataavailable", event => {
+          if (event.data.size) chunks.push(event.data);
+        });
+        video = new Promise(resolve => recorder.addEventListener("stop", () => {
+          resolve(new Blob(chunks, {type: chunks[0]?.type || recorder.mimeType}));
+        }, {once: true}));
+        recorder.start();
+      }
+      for (const stage of stages) {
+        if (!canvas.isConnected) break;
+        if (view.frames[stage]) {
+          image?.close();
+          image = await browserImage(view.frames[stage]).catch(() => null);
+        }
+        const label = workspaceLabels[stage] ?? "Consulta finalizada";
+        status.textContent = label;
+        context.fillStyle = "#eff4f9";
+        context.fillRect(0, 0, 640, 340);
+        context.fillStyle = "#12365a";
+        context.fillRect(0, 0, 640, 54);
+        context.fillStyle = "#fff";
+        context.font = "600 18px system-ui";
+        context.fillText(view.simulation ? `${view.title} · Simulación` : view.title, 20, 33, 600);
+        context.fillStyle = "#12365a";
+        context.fillText(label, 20, 85, 600);
+        if (image) {
+          const scale = Math.min(600 / image.width, 222 / image.height);
+          context.drawImage(image, 20, 102, image.width * scale, image.height * scale);
+        }
+        await new Promise(resolve => setTimeout(resolve, 850));
+      }
+    } catch {
+      status.textContent = "No se pudo generar el video. Puedes volver a reproducir el recorrido.";
+      return;
+    } finally {
+      image?.close();
+      if (recorder?.state === "recording") recorder.stop();
+      stream?.getTracks().forEach(track => track.stop());
+      screen.removeAttribute("aria-busy");
+    }
+    if (video && canvas.isConnected) {
+      const clip = await video;
+      if (clip.size && canvas.isConnected) saveDownload(clip, `recorrido-fojasia.${clip.type.includes("mp4") ? "mp4" : "webm"}`);
     }
   }
 
@@ -1202,7 +1283,11 @@
 
   async function download(path, filename) {
     const result = await api(path);
-    const url = URL.createObjectURL(await result.blob());
+    saveDownload(await result.blob(), filename);
+  }
+
+  function saveDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
     Object.assign(document.createElement("a"), {href: url, download: filename}).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -1219,6 +1304,10 @@
     if (action === "browser-frame") {
       browserSelection = {run: currentBrowser().run, stage: target.dataset.operation};
       updateBrowserPane();
+      return;
+    }
+    if (action === "browser-replay" || action === "browser-record") {
+      void playBrowserReplay(action === "browser-record");
       return;
     }
     if (!action || busy) return;
@@ -1411,7 +1500,7 @@
     if (form.id === "assessment-form") {
       assessmentQuery = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
       assessment = null;
-      assessmentNavigation = {phase: "starting", frames: {}};
+      assessmentNavigation = {phase: "starting", frames: {}, stages: []};
       browserSelection = null;
       void perform(consultAssessment);
       return;
