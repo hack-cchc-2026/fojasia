@@ -7,9 +7,12 @@ FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1
 COPY --from=gateway /usr/local/bin/node /usr/local/bin/node
 COPY --from=gateway /gateway/node_modules /opt/app/blockchain/node_modules
 COPY components/ /opt/components/
-RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
-      -r /opt/components/platform/requirements-api.txt -r /opt/components/rag/requirements-rag.txt \
-    && python -m pip check
+# The RAG lock provides the newer idna pin for this joint environment.
+RUN awk '/^idna==3\.20 / { skip=1; next } skip && /^[[:space:]]/ { next } { skip=0; print }' \
+      /opt/components/platform/requirements-api.txt > /tmp/platform-lock.txt \
+    && python -m pip install --no-cache-dir --require-hashes --only-binary=:all: \
+      -r /tmp/platform-lock.txt -r /opt/components/rag/requirements-rag.txt \
+    && python -m pip check && rm /tmp/platform-lock.txt
 WORKDIR /opt/app
 COPY platform/runtime/ platform/runtime/
 COPY platform/public/copia-sintetica.pdf platform/public/copia-sintetica.pdf
