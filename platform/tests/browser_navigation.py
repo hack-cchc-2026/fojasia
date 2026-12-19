@@ -308,6 +308,52 @@ class NavigationTest(unittest.TestCase):
         expect(composer).to_be_editable()
         self.assertEqual(self.opened, [])
 
+    def test_public_conversation_uses_rag_for_purchase_guidance(self):
+        assessments = []
+        questions = []
+
+        def assess(route):
+            assessments.append(route.request.post_data_json)
+            route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12345678})
+
+        def guidance(route):
+            self.assertIsNone(route.request.headers.get("authorization"))
+            questions.append(route.request.post_data_json)
+            route.fulfill(json={
+                "status": "review_required",
+                "answer": "La compra queda por evaluar con un estudio de títulos.",
+                "citations": [
+                    {"source": "ChileAtiende · Dominio vigente", "action": "Pide al vendedor la foja, el número y el año.",
+                     "officialUrl": "https://www.chileatiende.gob.cl/fichas/436/1/pdf"},
+                    {"source": "ChileAtiende · Hipotecas y gravámenes", "action": "Solicita el certificado de gravámenes.",
+                     "officialUrl": "https://www.chileatiende.gob.cl/fichas/457/1/pdf"},
+                ],
+            })
+
+        self.page.route("**/v1/cn-00/avaluo-publico", assess)
+        self.page.route("**/v1/cn-00/orientacion-publica", guidance)
+        self.page.goto(self.base + "#agente")
+        self.page.get_by_label("Rol predial").fill("123-45")
+        self.page.get_by_label("Comuna").fill("Buin")
+        self.page.get_by_role("button", name="Consultar con el agente").click()
+        center = self.page.get_by_role("region", name="Interacción del agente")
+        expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        composer = self.page.get_by_label("Mensaje al agente")
+        composer.fill("¿Puedo comprar esta propiedad?")
+        self.page.get_by_role("button", name="Enviar mensaje").click()
+        log = self.page.get_by_role("log", name="Historial de conversación")
+        expect(log.get_by_text("La compra queda por evaluar con un estudio de títulos.")).to_be_visible()
+        expect(log.get_by_text("Pide al vendedor la foja, el número y el año.")).to_be_visible()
+        expect(log.get_by_role("link", name="ChileAtiende · Dominio vigente")).to_have_attribute(
+            "href", "https://www.chileatiende.gob.cl/fichas/436/1/pdf"
+        )
+        expect(composer).to_be_editable()
+        expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        parcel = {"role": "123-45", "commune": "Buin"}
+        self.assertEqual(assessments, [parcel])
+        self.assertEqual(questions, [{"question": "¿Puedo comprar esta propiedad?", "parcel": parcel}])
+        self.assertEqual(self.opened, [])
+
     def test_public_assessment_shows_each_screen_before_the_result(self):
         requests = []
         release_form = Event()

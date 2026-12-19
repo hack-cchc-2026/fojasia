@@ -176,8 +176,17 @@ columna más ancha. En móvil los paneles se apilan. En la conversación
 pública puedes escribir «Consulta el avalúo del rol 123-45 en Buin» o usar
 el formulario de rol y comuna. El campo de mensaje sigue disponible para
 escribir durante la consulta y conserva el borrador al terminar. También
-puedes preguntar por el resultado y su fuente. El resto de las consultas
-del expediente está disponible con la sesión del área de trabajo.
+puedes preguntar por el resultado y su fuente.
+
+Al preguntar «¿Puedo comprar esta propiedad?», la conversación usa el rol
+y la comuna de la consulta pública de la pestaña. El endpoint
+`POST /v1/cn-00/orientacion-publica` recupera guías del SII, el Conservador
+y la TGR con pgvector y LangChain. La respuesta organiza los pasos de
+revisión y enlaza cada fuente. El índice de guías públicas se carga con la
+versión instalada y está separado del corpus del expediente y del banco
+jurídico FIA-028. La aptitud de compra se evalúa a partir de los documentos
+del inmueble en el estudio de títulos. Las consultas del expediente
+requieren la sesión autorizada del área de trabajo.
 
 El navegador central reproduce una señal de video durante la consulta,
 con las vistas sanitizadas y estados que emite el lector Playwright.
