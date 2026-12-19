@@ -83,6 +83,9 @@ class NavigationTest(unittest.TestCase):
         self.page.route("**/v1/cn-00", dossier)
 
     def open_case(self, properties=False):
+        pilot = self.page.get_by_role("button", name="Usar rol de prueba", exact=False)
+        if not properties and pilot.is_visible():
+            pilot.click()
         self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
         self.page.get_by_role("button", name="Entrar a Mis propiedades" if properties else "Abrir expediente").click()
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
@@ -132,7 +135,8 @@ class NavigationTest(unittest.TestCase):
         shortcuts = self.page.get_by_role("navigation", name="Accesos al expediente")
         shortcuts.get_by_role("link", name="Integridad del manifiesto", exact=False).click()
         expect(self.page.get_by_role("heading", name="Verificar en Fuji", exact=True)).to_be_visible()
-        expect(self.page.get_by_label("Credencial de acceso")).to_be_visible()
+        expect(self.page.get_by_label("Rol predial")).to_be_visible()
+        expect(self.page.get_by_label("Credencial de acceso")).to_have_count(0)
         self.assertEqual(self.opened, [])
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
@@ -141,7 +145,7 @@ class NavigationTest(unittest.TestCase):
         expect(nav.get_by_role("link")).to_have_count(8)
         nav.get_by_role("link", name="Checklist").click()
         expect(self.page.get_by_role("heading", name="Checklist", exact=True)).to_be_visible()
-        expect(self.page.get_by_role("heading", name="Acceso al expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Buscar expediente")).to_be_visible()
         self.assertEqual(self.opened, [])
         self.open_case()
         expect(self.page.get_by_role("heading", name="Antecedentes del expediente")).to_be_visible()
@@ -155,14 +159,14 @@ class NavigationTest(unittest.TestCase):
         self.page.emulate_media(color_scheme="dark")
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.page.goto(self.base)
-        credential = self.page.get_by_label("Credencial de acceso")
+        role = self.page.get_by_label("Rol predial")
         for _ in range(20):
             self.page.keyboard.press("Tab")
-            if credential.evaluate("input => input === document.activeElement"):
+            if role.evaluate("input => input === document.activeElement"):
                 break
-        expect(credential).to_be_focused()
-        expect(credential).to_have_css("outline-style", "solid")
-        expect(credential).to_have_css("outline-width", "3px")
+        expect(role).to_be_focused()
+        expect(role).to_have_css("outline-style", "solid")
+        expect(role).to_have_css("outline-width", "3px")
         expect(self.page.locator("html")).to_have_css("color-scheme", "light")
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
@@ -209,6 +213,7 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00", hold_case)
         self.page.goto(self.base)
+        self.page.get_by_role("button", name="Usar rol de prueba", exact=False).click()
         self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
         with self.page.expect_request("**/v1/cn-00"):
             self.page.get_by_role("button", name="Abrir expediente").click()
@@ -221,6 +226,34 @@ class NavigationTest(unittest.TestCase):
         self.open_case()
         expect(self.page.get_by_text("Asocia el documento sintético de Buin al expediente.")).to_be_visible()
         expect(self.page.get_by_role("button", name="Registrar inscripción")).to_be_enabled()
+
+    def test_dossier_selects_parcel_before_requesting_access(self):
+        self.page.goto(self.base + "#cn-00/checklist")
+        role = self.page.get_by_label("Rol predial")
+        login = self.page.get_by_label("Credencial de acceso")
+        expect(role).to_have_attribute("type", "text")
+        expect(login).to_have_count(0)
+        unregistered = environ.get("FOJASIA_E2E_PARCEL_ROLE", "223-554").replace("-", "")
+        role.fill(unregistered)
+        role.press("Enter")
+        expect(self.page.get_by_text(f"El piloto no tiene un expediente para el rol {unregistered}.")).to_be_visible()
+        expect(login).to_have_count(0)
+        self.assertEqual(self.opened, [])
+
+        for value in ("12345", "123-45"):
+            role.fill(value)
+            self.page.get_by_role("button", name="Buscar expediente").click()
+            expect(login).to_be_focused()
+            expect(login).to_have_attribute("type", "password")
+            expect(self.page.get_by_text("Rol predial 123-45 · Buin · Expediente de prueba")).to_be_visible()
+            self.assertEqual(self.opened, [])
+            if value == "12345":
+                self.page.get_by_role("button", name="Cambiar rol predial").click()
+                expect(role).to_be_focused()
+
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Antecedentes del expediente")).to_be_visible()
+        self.assertEqual(len(self.opened), 1)
 
     def test_review_proposal_shows_the_citation_and_pauses_when_unavailable(self):
         self.case["document"] = {"version": 1, "sha256": "a" * 64}
@@ -264,7 +297,7 @@ class NavigationTest(unittest.TestCase):
         endpoint = f"**/v1/expedientes/{self.case['id']}/evidence-query"
         self.page.route(endpoint, evidence)
         self.page.goto(self.base + "#cn-00/evidencia")
-        expect(self.page.get_by_role("heading", name="Acceso al expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Buscar expediente")).to_be_visible()
         self.open_case()
         search = self.page.get_by_label("Pregunta sobre el expediente")
         submit = self.page.get_by_role("button", name="Consultar evidencia")

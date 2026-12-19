@@ -15,8 +15,11 @@ evidencia sintética. El formulario SERVIU aparece pendiente en el checklist.
 
 El selector de escenarios y las ocho etapas son visibles desde el acceso.
 CN-00 y CN-01 comparten FJ-0001, también al cambiar de escenario tras entrar.
-CN-02, CN-03 y CN-04 abren su hoja de ruta. Cada etapa admite un enlace directo
-y solicita la credencial antes de mostrar el detalle del expediente.
+CN-02, CN-03 y CN-04 abren su hoja de ruta. Cada etapa admite un enlace directo.
+Desde la portada o un enlace directo, busca por rol predial con o sin guion.
+El piloto ofrece el expediente sintético de Buin, rol `123-45`. Al seleccionarlo,
+se solicita la credencial para abrir FJ-0001. Para otros roles se informa que el
+piloto carece de un expediente asociado.
 En Fuentes y solicitud figuran las observaciones asistidas de FIA-054 para
 SII, CBR de Buin y TGR. La solicitud de CN-00 sigue el canal simulado y su
 aprobación por rol.
