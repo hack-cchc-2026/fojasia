@@ -20,6 +20,25 @@ npm ci
 npm test
 ```
 
+## Consulta de postas en Anvil
+
+Desde `blockchain`, ejecutar `npm run deploy:flow`. El ensayo abre
+expedientes sintéticos, registra las postas y consulta CaseRegistry,
+HandoffRegistry y ApprovalRegistry con los ABI compilados. La consulta
+contrastada usa el mismo bloque para comprobar los vínculos entre contratos,
+el expediente, la posta y la versión esperados. Distingue decisiones
+pendientes, rechazadas, expiradas, inactivas por revocación y aprobadas.
+La observación queda en `rehearsal[].observation` de
+`.fojasia/flow/deployment-anvil.json`, junto con sus contratos y la huella
+del bloque consultado.
+
+El lector admite el descriptor local de Anvil y solo envía operaciones de
+lectura. El ensayo prueba que una posta de otro expediente, una versión
+distinta o un descriptor con registros cruzados producen un error de
+alcance. Las transacciones de preparación del ensayo usan cuentas
+efímeras locales. La consulta del expediente publicado en Hetzner
+continúa en el gateway histórico de DocumentRegistry.
+
 Para acreditar la integración ampliada, [FIA-025] requiere comprobar el
 adaptador de CaseRegistry y el de ApprovalRegistry desde la API del
 expediente, con correlación de evento, expediente, versión, destino y
