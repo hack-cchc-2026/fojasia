@@ -295,6 +295,15 @@ del borrador y la respuesta con el enlace oficial del SII.
 [Ensayo en producción](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873226410) ·
 [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50529080400).
 
+El [PR #194](https://github.com/hack-cchc-2026/fojasia/pull/194) publicó el
+RAG público de orientación predial en el frontend, API y agente de Hetzner
+con la revisión `c31bc05f7011f43226ba389728ba8fffdd5e7b64`. Una prueba
+por HTTPS verificó el seguimiento de compra después de un avalúo del SII,
+los cuatro pasos con sus fuentes, el aislamiento del expediente y la
+abstención frente a una consulta ajena a las guías.
+[Ensayo de producción](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873407062) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50530263237).
+
 ### Avalúo del SII y comprobación asistida de CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
