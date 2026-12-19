@@ -218,3 +218,33 @@ que ya estaban en la evidencia autorizada. Conserva las afirmaciones
 anteriores y su vínculo con los pasajes. La llamada adicional no se usa
 cuando el backend o el modelo se abstienen. Si la fuente omitida no aporta
 una afirmación verificable, la respuesta queda parcial.
+
+### Comparación final en Hetzner
+
+| Medida | Perfil anterior | Perfil candidato |
+| --- | ---: | ---: |
+| Positivos con todas las fuentes en la recuperación | 5/8 | 8/8 |
+| Positivos con todas las fuentes en la respuesta | 3/8 | 7/8 |
+| Abstenciones correctas del banco original | 1/2 | 2/2 |
+| Reformulaciones con resultado y cobertura esperados | Sin medición | 6/6 |
+
+Las 8 llamadas del banco original produjeron
+8 salidas estructuradas que pasaron los controles.
+Las dos abstenciones originales fueron decisiones del backend. La segunda
+pasada se activó en RAG-04.
+Pasaron los 26 controles de alteración de citas y el rechazo de acceso a
+otro expediente. Se verificó la misma revisión pública de CN-00 antes y
+después, y el ensayo mantuvo el modelo en una red privada sin puerto público.
+
+El control automático halló todas las señales de contenido en
+3/8 respuestas positivas.
+Quedaron señales por revisar en RAG-02, RAG-04, RAG-06, RAG-07, RAG-08.
+La respuesta quedó con fuentes incompletas en RAG-04.
+Las señales detectan conceptos esperados y sirven para dirigir la revisión
+profesional. La comprobación literal del extracto identifica el texto que
+el modelo eligió para apoyar cada afirmación. La confirmación de que ese
+texto sostiene jurídicamente cada afirmación queda pendiente.
+
+El [registro sanitizado final](results-grounded-final-2026-12-19.json)
+conserva las métricas por caso. El perfil permanece limitado al banco de
+ensayo en la VM. La integración al recorrido público sigue pendiente en #112.
