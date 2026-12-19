@@ -1,0 +1,9 @@
+node_modules/
+.fojasia/
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+keystore*.json
+*.key
+*.pem
