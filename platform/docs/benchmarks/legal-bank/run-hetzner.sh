@@ -32,7 +32,7 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$bundle" -cf - . |
     set -eu
     umask 077
     stage=$(mktemp -d /tmp/fojasia-legal-hetzner.XXXXXX)
-    tar -xf - -C "$stage"
+    tar --no-overwrite-dir -xf - -C "$stage"
     nohup bash -c '\''bash "$1/run.sh" "$1" "$2"; status=$?; printf "%s
 " "$status" > "$1/exit"; exit "$status"'\'' \
       -- "$stage" "$profile" </dev/null >"$stage/run.log" 2>&1 &
