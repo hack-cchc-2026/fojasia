@@ -9,7 +9,7 @@ el acceso del usuario al expediente y al predio antes de solicitar una consulta 
 | --- | --- | --- |
 | `sii/assessment` | `commune`, `block`, `lot` | Avalúo fiscal vigente en CLP y período fiscal si el canal lo informa. El listado simple consultado deja `period` en `null`. |
 | `cbr-buin/property-index` | `foja`, `number`, `year` | Coincidencia exacta o ausencia explícita. Si aparece el control interactivo, devuelve `manual_required`. |
-| `tgr/contribution-debt` | `region`, `commune`, `block`, `lot` | Disponibilidad del certificado. Este flujo no extrae el monto de deuda ni determina si existen contribuciones impagas. |
+| `tgr/contribution-debt` | `region`, `commune`, `block`, `lot` | Disponibilidad del certificado o revisión asistida si el portal exige verificar el acceso. Este flujo no extrae el monto de deuda ni determina si existen contribuciones impagas. |
 
 La respuesta conserva el modo `fixture` o `live` y la versión del flujo. `not_found` requiere
 un mensaje explícito del portal. `layout_changed` deriva a revisión cuando la respuesta
@@ -17,6 +17,14 @@ queda sin confirmar. `source_unavailable` indica fallo del navegador o del canal
 `manual_required` indica que el operador debe completar la consulta en la fuente oficial.
 El servicio no conserva los campos consultados, nombres, archivos ni sesiones.
 SERVIU sigue pendiente. El envío, la firma y el pago están fuera de estas operaciones de lectura.
+
+El flujo TGR v2 reconoce el aviso de verificación que el portal entrega con
+HTTP 202 antes del formulario. En ese caso finaliza con `manual_required`
+y deja `certificate_available` sin valor. El resultado se deriva al operador
+por el [canal oficial de TGR]. El certificado queda pendiente hasta obtener
+una respuesta confirmada para el predio autorizado.
+
+[canal oficial de TGR]: https://portal-ayuda.tgr.cl/ayuda/obtener-certificados-y-comprobantes/certificados-de-contribuciones
 
 ## Arranque y prueba reproducible
 

@@ -133,3 +133,20 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertEqual(found.status, "ok")
         self.assertEqual(missing.status, "not_found")
         self.assertNotIn("JVBERi0", json.dumps(found.model_dump(mode="json")))
+
+    async def test_tgr_stops_before_the_form_when_the_portal_requires_verification(self):
+        requests = []
+
+        async def serve_access_check(route, flow, mode):
+            requests.append((route.request.method, route.request.url))
+            await route.fulfill(
+                status=202,
+                content_type="text/html",
+                body="<noscript>To continue, verify that you're not a robot.</noscript>",
+            )
+
+        with patch("institutional_lookup.flows.intercept", serve_access_check):
+            result = await self.run_flow("tgr", "contribution-debt", region=13, **PARCEL)
+        self.assertEqual(requests, [("GET", CATALOG["tgr", "contribution-debt"].url)])
+        self.assertEqual(result.status, "manual_required")
+        self.assertIsNone(result.certificate_available)
