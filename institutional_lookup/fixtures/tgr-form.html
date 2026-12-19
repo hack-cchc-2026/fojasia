@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Fixture certificado TGR</title>
+<select id="region" aria-label="Región"><option></option><option value="13">Metropolitana</option></select>
+<select id="comuna" aria-label="Comuna"><option></option></select>
+<input id="rol" aria-label="Rol">
+<input id="subRol" aria-label="Subrol">
+<button id="buscar" type="button">Buscar</button>
+<div id="results"></div>
+<script>
+document.querySelector('#region').onchange = () => {
+  document.querySelector('#comuna').append(new Option('EL BOSQUE (999)', '999'));
+};
+document.querySelector('#buscar').onclick = () => {
+  const result = document.querySelector('#results');
+  if (document.querySelector('#comuna').value === '999' &&
+      document.querySelector('#rol').value === '9001' &&
+      document.querySelector('#subRol').value === '42') {
+    // Encodes only the synthetic PDF magic marker, with no document payload.
+    const marker = document.createElement('object');
+    marker.data = 'data:application/pdf;base64,JVBERi0=';
+    result.append(marker);
+  } else {
+    result.textContent = 'No se encontró el rol';
+  }
+};
+</script>
+</html>

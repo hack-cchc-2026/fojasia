@@ -1,0 +1,311 @@
+"""FIA-054 read-only workflows, shared by every calling scenario."""
+
+import asyncio
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+import re
+from typing import Annotated, Awaitable, Callable, Literal
+from urllib.parse import urlsplit
+
+from playwright.async_api import (
+    Error as BrowserError,
+    Locator,
+    Page,
+    Route,
+    TimeoutError as BrowserTimeout,
+    async_playwright,
+)
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+Mode = Literal["fixture", "live"]
+Status = Literal["ok", "not_found", "manual_required", "source_unavailable", "layout_changed"]
+Positive = Annotated[int, Field(strict=True, gt=0, le=999_999)]
+Commune = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=3, max_length=80,
+                      pattern=r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]+$"),
+]
+PDF_FRAME = 'iframe[src*="CertDeudasRolCutAixWeb"]'
+CHALLENGE = 'iframe[title*="recaptcha challenge" i], iframe[src*="/recaptcha/api2/bframe"]'
+SII_HOST = "www2.sii.cl"
+CBR_HOST = "www.cbrbuin.cl"
+TGR_HOST = "tgr.gob.cl"
+TIMEOUT_MS = 9_000
+FIXTURES = Path(__file__).with_name("fixtures")
+
+
+class Form(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SiiForm(Form):
+    commune: Commune
+    block: Positive
+    lot: Positive
+
+
+class CbrForm(Form):
+    foja: Positive
+    number: Positive
+    year: Annotated[int, Field(strict=True, ge=1857, le=2100)]
+
+
+class TgrForm(SiiForm):
+    region: Annotated[int, Field(strict=True, ge=1, le=16)]
+
+
+class Result(Form):
+    institution: str
+    operation: str
+    flow_version: str
+    mode: Mode
+    status: Status
+    source_url: str
+    observed_at: datetime
+    amount_clp: int | None = None
+    period: str | None = None
+    certificate_available: bool | None = None
+
+
+class LookupStopped(Exception):
+    def __init__(self, status: Status):
+        self.status = status
+
+
+def compact(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def numbers(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"[0-9]+", text))
+
+
+async def visible(locator: Locator) -> bool:
+    return bool(await locator.evaluate_all(
+        "(nodes) => nodes.some(node => node.checkVisibility())"
+    ))
+
+
+async def wait_for_outcome(checks: Callable[[], Awaitable[dict | None]]) -> dict:
+    deadline = asyncio.get_running_loop().time() + TIMEOUT_MS / 1000
+    while asyncio.get_running_loop().time() < deadline:
+        outcome = await checks()
+        if outcome is not None:
+            return outcome
+        await asyncio.sleep(0.2)
+    raise LookupStopped("layout_changed")
+
+
+async def read_sii(page: Page, form: SiiForm) -> dict:
+    close = page.get_by_text("CERRAR", exact=True)
+    await page.locator("#comunaR").wait_for(state="visible")
+    if await visible(close):
+        await close.first.click()
+
+    commune = page.locator("#comunaR")
+    await commune.fill("")
+    await commune.press_sequentially(form.commune[:3].upper(), delay=100)
+    choices = page.get_by_text(form.commune.upper(), exact=True)
+    await choices.filter(visible=True).first.click()
+    await page.locator("#rolR").fill(str(form.block))
+    await page.locator("#nroR").fill(str(form.lot))
+
+    certificate = page.get_by_role("row").filter(has_text="Certificado de Avalúo Fiscal Simple")
+    control = certificate.locator('input[type="checkbox"]')
+    await control.wait_for(state="attached")
+    if not await control.is_checked():
+        await certificate.locator(".easy-checkbox").click()
+    if not await control.is_checked():
+        raise LookupStopped("layout_changed")
+
+    await page.locator("#Rol").click()
+
+    async def result() -> dict | None:
+        if await visible(page.locator(CHALLENGE)):
+            raise LookupStopped("manual_required")
+        table = page.get_by_role("table").filter(has_text="Avalúo fiscal vigente")
+        if await visible(page.get_by_text(
+            re.compile(r"^(No se (encontraron|han encontrado) (registros|resultados)|"
+                       r"No hay datos disponibles en la tabla)\.?$", re.I)
+        )):
+            raise LookupStopped("not_found")
+        for current in await table.all():
+            for row in await current.locator("tbody tr:visible").all():
+                cells = await row.locator("td").all_inner_texts()
+                for index, cell in enumerate(cells):
+                    if (compact(cell) == compact(form.commune) and index + 4 < len(cells)
+                            and numbers(cells[index + 1]) == (form.block, form.lot)):
+                        amount = cells[index + 4].strip()
+                        if not re.fullmatch(r"\$?\s*(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)", amount):
+                            raise LookupStopped("layout_changed")
+                        # The published listing does not identify a fiscal period.
+                        return {"amount_clp": int(re.sub(r"[^0-9]", "", amount))}
+        return None
+
+    return await wait_for_outcome(result)
+
+
+async def read_cbr(page: Page, form: CbrForm) -> dict:
+    panel = page.locator("#foja-tab-pane")
+    if not await visible(panel):
+        await page.get_by_role("tab", name=re.compile("foja", re.I)).click()
+    await panel.locator('input[name="foja"], input[id="foja"]').fill(str(form.foja))
+    await panel.locator('input[name="numero"], input[id="numero"]').fill(str(form.number))
+    await panel.locator('input[name="anho"], input[id="anho"]').fill(str(form.year))
+    if await visible(panel.locator(
+        '.g-recaptcha, iframe[title*="reCAPTCHA" i], [aria-label="reCAPTCHA"]'
+    )) or await panel.locator("[data-sitekey]").count() or await visible(page.locator(CHALLENGE)):
+        raise LookupStopped("manual_required")
+    await panel.get_by_role("button", name="Buscar", exact=True).click()
+
+    async def result() -> dict | None:
+        if await visible(page.locator(CHALLENGE)):
+            raise LookupStopped("manual_required")
+        if await visible(page.get_by_text(re.compile(
+            r"^(Sin coincidencias|No se encontraron (registros|resultados))\.?$", re.I
+        ))):
+            raise LookupStopped("not_found")
+        for table in await page.get_by_role("table").all():
+            headers = [compact(cell) for cell in await table.locator("thead th").all_inner_texts()]
+            if not {"foja", "número", "año"} <= set(headers):
+                continue
+            indices = [headers.index(label) for label in ("foja", "número", "año")]
+            for row in await table.locator("tbody tr:visible").all():
+                cells = await row.locator("td").all_inner_texts()
+                if len(cells) > max(indices) and all(
+                    numbers(cells[index]) == (expected,)
+                    for index, expected in zip(indices, (form.foja, form.number, form.year))
+                ):
+                    return {}
+        return None
+
+    return await wait_for_outcome(result)
+
+
+async def read_tgr(page: Page, form: TgrForm) -> dict:
+    frame = page.frame_locator(PDF_FRAME)
+    await frame.locator("#region").select_option(value=str(form.region))
+    commune_format = re.compile(rf"^\s*{re.escape(form.commune)}\s*\([0-9]+\)\s*$", re.I)
+    options = frame.locator("#comuna option").filter(has_text=commune_format)
+    await options.first.wait_for(state="attached")
+    values = await options.evaluate_all("(nodes) => nodes.map(node => node.value)")
+    if len(values) != 1:
+        raise LookupStopped("layout_changed")
+    await frame.locator("#comuna").select_option(value=values[0])
+    await frame.locator("#rol").fill(str(form.block))
+    await frame.locator("#subRol").fill(str(form.lot))
+    await frame.locator("#buscar").click()
+
+    async def result() -> dict | None:
+        if await visible(page.locator(CHALLENGE)) or await visible(frame.locator(CHALLENGE)):
+            raise LookupStopped("manual_required")
+        # Confirm the marker in the official iframe. The browser never returns the PDF bytes.
+        if await frame.locator("iframe, object, embed").evaluate_all(
+            """(nodes) => nodes.some(node => (node.getAttribute('src') ||
+            node.getAttribute('data') || '').startsWith('data:application/pdf;base64,JVBERi0'))"""
+        ):
+            return {"certificate_available": True}
+        if await visible(frame.get_by_text(re.compile(
+            r"^(No se encontr[óo] (el rol|la propiedad)|No se encontraron resultados)\.?$", re.I
+        ))):
+            raise LookupStopped("not_found")
+        return None
+
+    return await wait_for_outcome(result)
+
+
+@dataclass(frozen=True)
+class Flow:
+    model: type[Form]
+    read: Callable[..., Awaitable[dict]]
+    url: str
+    fixture: str
+    navigation_hosts: frozenset[str]
+    version: str = "1"
+
+
+CATALOG = {
+    ("sii", "assessment"): Flow(
+        SiiForm, read_sii, f"https://{SII_HOST}/vicana/Menu/ConsultarAntecedentesSC",
+        "sii.html", frozenset({SII_HOST}),
+    ),
+    ("cbr-buin", "property-index"): Flow(
+        CbrForm, read_cbr, f"https://{CBR_HOST}/solicitudes/indices/indices_propiedad.php",
+        "cbr.html", frozenset({CBR_HOST}),
+    ),
+    ("tgr", "contribution-debt"): Flow(
+        TgrForm, read_tgr, f"https://{TGR_HOST}/tramites-tgr/certificado-de-deuda-de-contribuciones/",
+        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}),
+    ),
+}
+
+
+async def intercept(route: Route, flow: Flow, mode: Mode) -> None:
+    url = urlsplit(route.request.url)
+    if mode == "fixture":
+        body = flow.fixture if route.request.url == flow.url else None
+        if flow.read is read_tgr and route.request.url == "https://www.tesoreria.cl/CertDeudasRolCutAixWeb":
+            body = "tgr-form.html"
+        if body is not None:
+            await route.fulfill(path=FIXTURES / body, content_type="text/html; charset=utf-8")
+        else:
+            await route.abort()
+        return
+
+    # Normal portal resources and challenge frames can load. Top-level
+    # navigation and form targets remain on the institutional channel.
+    if url.scheme != "https":
+        await route.abort()
+    elif (
+        (route.request.is_navigation_request() or route.request.method not in {"GET", "HEAD"})
+        and url.hostname not in flow.navigation_hosts
+        and not (url.hostname in {"www.google.com", "www.recaptcha.net"}
+                 and url.path.startswith("/recaptcha/"))
+    ):
+        await route.abort()
+    else:
+        await route.continue_()
+
+
+async def lookup(key: tuple[str, str], form: Form, mode: Mode) -> Result:
+    flow = CATALOG[key]
+    status: Status = "source_unavailable"
+    data = {}
+    try:
+        async with asyncio.timeout(40):
+            async with async_playwright() as playwright:
+                browser = await playwright.chromium.launch(
+                    chromium_sandbox=mode == "live", args=["--disable-extensions"]
+                )
+                try:
+                    context = await browser.new_context(accept_downloads=False, service_workers="block")
+
+                    async def handle(route: Route) -> None:
+                        await intercept(route, flow, mode)
+
+                    await context.route("**/*", handle)
+                    page = await context.new_page()
+                    page.set_default_timeout(TIMEOUT_MS)
+                    response = await page.goto(flow.url, wait_until="domcontentloaded")
+                    final_url = urlsplit(page.url)
+                    if (not response or not response.ok or final_url.scheme != "https"
+                            or final_url.hostname not in flow.navigation_hosts):
+                        raise LookupStopped("source_unavailable")
+                    try:
+                        data = await flow.read(page, form)
+                    except BrowserTimeout as exc:
+                        raise LookupStopped("layout_changed") from exc
+                    status = "ok"
+                finally:
+                    await browser.close()
+    except LookupStopped as exc:
+        status = exc.status
+    except (BrowserError, TimeoutError):
+        # Playwright errors may contain the submitted fields.
+        status = "source_unavailable"
+    return Result(
+        institution=key[0], operation=key[1], flow_version=flow.version,
+        source_url=flow.url, mode=mode, status=status, observed_at=datetime.now(UTC),
+        **(data if status == "ok" else {}),
+    )
