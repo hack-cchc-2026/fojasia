@@ -9,9 +9,10 @@ import os
 from pathlib import Path
 import re
 from threading import Event, Thread
+from typing import Literal
 from uuid import UUID, uuid5
 
-from fastapi import Depends, Header
+from fastapi import BackgroundTasks, Depends, Header
 from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import psycopg
@@ -26,9 +27,10 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
+from .agent_workspace import Workspace, tools_for
 from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_case_assessment, authorized_parcel,
-                             authorized_tgr_parcel, fixture_lookup, live_assessment,
-                             live_tgr_certificate, public_parcel)
+                             authorized_tgr_parcel, fixture_lookup, fixture_tgr_progress, live_assessment,
+                             live_tgr_certificate, public_parcel, tgr_with_progress)
 from .case_agent import build_agent
 from .case_source_evidence import Observation, register as record_source_observation, with_case_sources
 from .deployments import load_catalog, verify_proof
@@ -167,6 +169,20 @@ class WorkspaceInvite(BaseModel):
     invite: str = Field(pattern=TOKEN_PATTERN)
 
 
+class ConversationMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    requestId: UUID
+    text: str = Field(min_length=1, max_length=256)
+
+
+class ConversationStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["execute", "reject"]
+    requestId: UUID
+
+
 def latest_document(conn):
     return conn.execute(
         """SELECT v.id, v.document_id, v.version, v.sha256, d.document_type
@@ -251,8 +267,10 @@ def create_demo_app():
     identity = WorkspaceIdentity(workspace, roles, FixtureIdentity(principals))
     store = PrivateStore(Path(os.environ["FOJASIA_ORIGINALS"]), bytes.fromhex(load_secret("original-key")))
     service = Service(lambda: db("cn00_api"), store)
+    conversation = Workspace(service.connect)
+    retrieve_case_evidence = with_tgr_evidence(with_case_sources(retrieve_document))
     app = create_hack_app(service, identity, connect_reader=reader, embed_question=lexical_features,
-                          model_revision=MODEL, retrieve_evidence=with_tgr_evidence(with_case_sources(retrieve_document)))
+                          model_revision=MODEL, retrieve_evidence=retrieve_case_evidence)
     tracking = TrackingStore(service.connect, interval=TRACKING_INTERVAL)
     install_tracking_routes(app, identity, tracking, prefix="/v1/cn-00/mis-propiedades")
     application_lifespan = app.router.lifespan_context
@@ -295,11 +313,15 @@ def create_demo_app():
             raise ApiError(503, "assessment_unavailable") from None
         return live_assessment(token, parcel)
 
-    def read_live_tgr(parcel):
+    def read_live_tgr(parcel, progress=None):
+        if progress is not None and browser_enabled:
+            return fixture_tgr_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
         try:
             token = load_secret("sii-assessment-token")
         except OSError:
             raise ApiError(503, "tgr_unavailable") from None
+        if progress is not None:
+            return tgr_with_progress(token, parcel, progress)
         return live_tgr_certificate(token, parcel)
 
     def tgr_parcel_for(case, actor):
@@ -369,6 +391,7 @@ def create_demo_app():
             "approval": approval, "review": review, "timeline": timeline, "browserLookup": browser_enabled,
             "tgrLookup": tgr_parcel_for(case, actor) is not None,
             "siiEvidenceLookup": assessment_parcel_for(case, actor) is not None,
+            "conversationalWorkspace": True,
             "receptionStatus": reception_state(case, document, approval, review),
             "institutional": read_institutional(binding=load_binding("FJ-0001")),
             "checklist": [
@@ -413,6 +436,61 @@ def create_demo_app():
             case = service.access(conn, actor, CASE)
         return run_agent("source", case=agent_scope(case))
 
+    def authorized_conversation(actor):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+        return case, (case["organization_id"], case["id"], actor.actor_id)
+
+    def run_conversation_step(actor, tool, attempt, scope):
+        result = {"status": "source_unavailable"}
+        try:
+            case, _ = authorized_conversation(actor)
+            if tool == "tgr":
+                parcel = {} if browser_enabled else tgr_parcel_for(case, actor)
+                if parcel is None:
+                    result = {"status": "permission_required"}
+                else:
+                    result = run_agent("tgr", case=agent_scope(case), parcel=parcel,
+                                       progress=lambda stage, preview: conversation.progress(scope, attempt, stage, preview))
+            else:
+                result = assessment_for_case(case, actor)
+        except ApiError as error:
+            if error.status in {401, 403, 404}:
+                result = {"status": "permission_required"}
+        except (OSError, psycopg.Error, ValueError, RuntimeError):
+            pass
+        conversation.finish(scope, attempt, result)
+
+    @app.get("/v1/cn-00/conversacion")
+    def get_conversation(response: Response, actor: Principal = Depends(principal)):
+        _, scope = authorized_conversation(actor)
+        response.headers["Cache-Control"] = "no-store"
+        return conversation.snapshot(scope)
+
+    @app.post("/v1/cn-00/conversacion")
+    def send_conversation(body: ConversationMessage, response: Response, actor: Principal = Depends(principal)):
+        case, scope = authorized_conversation(actor)
+        info = None
+        if not tools_for(body.text):
+            info = recover_evidence(agent_scope(case), body.text, connect_reader=reader,
+                                    embed_question=lexical_features, model_revision=MODEL,
+                                    retrieve_evidence=retrieve_case_evidence)
+        conversation.submit(scope, str(body.requestId), body.text, info)
+        response.headers["Cache-Control"] = "no-store"
+        return conversation.snapshot(scope)
+
+    @app.post("/v1/cn-00/conversacion/pasos/{step_id}")
+    def update_conversation_step(step_id: UUID, body: ConversationStep, background: BackgroundTasks,
+                                 response: Response, actor: Principal = Depends(principal)):
+        _, scope = authorized_conversation(actor)
+        scheduled = conversation.step_action(scope, str(step_id), body.action, "fixture" if browser_enabled else "live",
+                                             str(body.requestId))
+        if scheduled:
+            background.add_task(run_conversation_step, actor, *scheduled, scope)
+        response.headers["Cache-Control"] = "no-store"
+        return conversation.snapshot(scope)
+
     @app.post("/v1/cn-00/fuentes/tgr")
     def read_case_tgr(response: Response, actor: Principal = Depends(principal)):
         service.permission(actor, "case:read")
@@ -424,11 +502,7 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("tgr", case=agent_scope(case), parcel=parcel)
 
-    @app.post("/v1/cn-00/fuentes/sii")
-    def read_case_assessment(response: Response, actor: Principal = Depends(principal)):
-        service.permission(actor, "case:read")
-        with service.connect() as conn:
-            case = service.access(conn, actor, CASE)
+    def assessment_for_case(case, actor):
         parcel = assessment_parcel_for(case, actor)
         if parcel is None:
             raise ApiError(403, "assessment_forbidden")
@@ -443,8 +517,13 @@ def create_demo_app():
                 version = record_source_observation(conn, current["organization_id"], current["id"], observed)
         except (psycopg.Error, ValueError, OverflowError):
             raise ApiError(503, "assessment_unavailable") from None
-        response.headers["Cache-Control"] = "no-store"
         return result | {"evidenceVersion": version}
+
+    @app.post("/v1/cn-00/fuentes/sii")
+    def read_case_assessment(response: Response, actor: Principal = Depends(principal)):
+        case, _ = authorized_conversation(actor)
+        response.headers["Cache-Control"] = "no-store"
+        return assessment_for_case(case, actor)
 
     @app.post("/v1/cn-00/avaluo")
     def assess_property(query: AssessmentQuery, response: Response, actor: Principal = Depends(principal)):

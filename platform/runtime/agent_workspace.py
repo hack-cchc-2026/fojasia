@@ -1,0 +1,191 @@
+"""Persist the case conversation and plan. Keep browser previews in memory."""
+
+from datetime import datetime, timedelta, timezone
+import re
+from threading import Lock
+from uuid import uuid4
+
+from psycopg.types.json import Jsonb
+
+from fojasia_api.app import ApiError
+
+
+TOOLS = {
+    "tgr": {"title": "Consultar certificado de contribuciones", "institution": "TGR", "operation": "contribution-debt"},
+    "sii": {"title": "Consultar avalúo fiscal", "institution": "SII", "operation": "assessment"},
+}
+RESULT_STATUS = {"ok", "not_found", "manual_required", "source_unavailable", "layout_changed", "permission_required"}
+PHASES = ("portal", "form", "waiting")
+READ_INTENT = re.compile(r"\b(?:consult\w*|verific\w*|revis\w*|obten\w*|busc\w*|solicit\w*)\b", re.I)
+SII = re.compile(r"\b(?:sii|aval[uú]o fiscal)\b", re.I)
+TGR = re.compile(r"\b(?:tgr|tesorer[ií]a|contribuciones)\b", re.I)
+CHANGE = re.compile(r"\b(?:en vez de|en lugar de|cambia(?:r)? el objetivo|solo quiero)\b", re.I)
+SAVE = "UPDATE fojas.agent_workspace SET state=%s WHERE (organization_id,expediente_id,actor_ref)=(%s,%s,%s)"
+READ = "SELECT state FROM fojas.agent_workspace WHERE (organization_id,expediente_id,actor_ref)=(%s,%s,%s)"
+SET_ACTOR = "SELECT set_config('fojas.workspace_actor', %s, true)"
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def tools_for(text):
+    if not READ_INTENT.search(text):
+        return []
+    # A change expressed as “consulta X en vez de Y” proposes only X.
+    target = re.split(r"\b(?:en vez de|en lugar de)\b", text, maxsplit=1, flags=re.I)[0]
+    return [tool for tool, pattern in (("tgr", TGR), ("sii", SII)) if pattern.search(target)]
+
+
+def new_state():
+    return {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "requests": []}
+
+
+def add_message(state, kind, text, *, citations=()):
+    state["messages"] = (state["messages"] + [{"id": str(uuid4()), "kind": kind, "text": text,
+                                               "at": now().isoformat(), "citations": list(citations)}])[-30:]
+
+
+def stale_step(state):
+    return next((step for step in state["steps"] if step["status"] == "running"
+                 and now() - datetime.fromisoformat(step["startedAt"]) > timedelta(seconds=75)), None)
+
+
+class Workspace:
+    def __init__(self, connect):
+        self.connect = connect
+        self.previews = {}
+        self.preview_lock = Lock()
+
+    def change(self, scope, apply):
+        with self.connect() as connection:
+            connection.execute(SET_ACTOR, (str(scope[2]),))
+            connection.execute("""
+                INSERT INTO fojas.agent_workspace (organization_id,expediente_id,actor_ref)
+                VALUES (%s,%s,%s) ON CONFLICT DO NOTHING
+            """, scope)
+            row = connection.execute(READ + " FOR UPDATE", scope).fetchone()
+            state = row["state"] or new_state()
+            stale = stale_step(state)
+            if stale:
+                stale.update(status="source_unavailable", phase=None, result={"status": "source_unavailable"})
+                self.event(stale, "source_unavailable")
+            value = apply(state)
+            state["revision"] = state.get("revision", 0) + 1
+            connection.execute(SAVE, (Jsonb(state), *scope))
+        return value
+
+    def snapshot(self, scope):
+        with self.connect() as connection:
+            connection.execute(SET_ACTOR, (str(scope[2]),))
+            row = connection.execute(READ, scope).fetchone()
+        state = row["state"] if row else new_state()
+        if stale_step(state):
+            self.change(scope, lambda _: None)
+            with self.connect() as connection:
+                connection.execute(SET_ACTOR, (str(scope[2]),))
+                state = connection.execute(READ, scope).fetchone()["state"]
+        active = next((step for step in state["steps"] if step["status"] == "running"), None)
+        with self.preview_lock:
+            value = self.previews.get(active["attempt"]) if active else None
+        preview = value[2] if value and value[0] > now() and value[1] == active["phase"] else None
+        return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {"preview": preview}
+
+    def submit(self, scope, request_id, text, informational):
+        selected = tools_for(text)
+
+        def update(state):
+            if request_id in state["requests"]:
+                return
+            add_message(state, "user", text)
+            changed = False
+            if selected:
+                active = {step["tool"] for step in state["steps"] if step["status"] != "not_applicable"}
+                if CHANGE.search(text):
+                    if any(step["status"] == "running" and step["tool"] not in selected for step in state["steps"]):
+                        raise ApiError(409, "workspace_step_running")
+                    for step in state["steps"]:
+                        if step["tool"] not in selected and step["status"] != "not_applicable":
+                            step.update(previousStatus=step["status"], status="not_applicable")
+                            changed = True
+                for tool in selected:
+                    if tool not in active:
+                        previous = next((step for step in state["steps"] if step["tool"] == tool), None)
+                        if previous:
+                            previous["status"] = previous.pop("previousStatus")
+                        else:
+                            state["steps"].append({"id": str(uuid4()), "tool": tool, **TOOLS[tool], "status": "planned",
+                                                   "phase": None, "result": None, "events": []})
+                        changed = True
+                if changed:
+                    state["planVersion"] += 1
+                add_message(state, "agent", "Revisa el plan y autoriza la lectura que quieres ejecutar.")
+            else:
+                add_message(state, "agent", informational["answer"], citations=informational["citations"])
+            state["requests"] = (state["requests"] + [request_id])[-50:]
+
+        self.change(scope, update)
+
+    def step_action(self, scope, step_id, action, mode, request_id):
+        def update(state):
+            step = next((step for step in state["steps"] if step["id"] == step_id), None)
+            if step is None:
+                raise ApiError(404, "workspace_step_missing")
+            if request_id in state["requests"]:
+                return None
+            if step["status"] == "running" and action == "execute":
+                return None
+            if step["status"] not in {"planned", "manual_required", "source_unavailable", "layout_changed", "not_found", "permission_required"}:
+                raise ApiError(409, "workspace_step_unchanged")
+            if action == "reject":
+                step.update(status="rejected", phase=None)
+                self.event(step, "rejected")
+                state["requests"] = (state["requests"] + [request_id])[-50:]
+                return None
+            if any(other["status"] == "running" for other in state["steps"]):
+                raise ApiError(409, "workspace_step_running")
+            step.update(attempt=str(uuid4()), startedAt=now().isoformat(), mode=mode, status="running",
+                        phase="starting", result=None)
+            self.event(step, "starting")
+            state["requests"] = (state["requests"] + [request_id])[-50:]
+            return step["tool"], step["attempt"]
+
+        return self.change(scope, update)
+
+    @staticmethod
+    def event(step, stage):
+        step["events"] = (step["events"] + [{"id": str(uuid4()), "stage": stage, "at": now().isoformat()}])[-20:]
+
+    def progress(self, scope, attempt, stage, preview):
+        if stage not in PHASES:
+            return
+        with self.preview_lock:
+            self.previews = {key: value for key, value in self.previews.items() if value[0] > now() and key != attempt}
+            if preview:
+                self.previews[attempt] = (now() + timedelta(seconds=45), stage, preview)
+
+        def update(state):
+            for step in state["steps"]:
+                if step.get("attempt") == attempt and step["status"] == "running":
+                    step["phase"] = stage
+                    self.event(step, stage)
+
+        self.change(scope, update)
+
+    def finish(self, scope, attempt, result):
+        with self.preview_lock:
+            self.previews.pop(attempt, None)
+
+        def update(state):
+            for step in state["steps"]:
+                if step.get("attempt") == attempt and step["status"] == "running":
+                    status = result.get("status")
+                    if status not in RESULT_STATUS:
+                        status = "source_unavailable"
+                    safe = {key: result[key] for key in (
+                        "observedAt", "sourceUrl", "flowVersion", "amountClp", "period", "certificateAvailable", "evidenceVersion",
+                    ) if key in result}
+                    step.update(status=status, phase=None, result=safe | {"status": status})
+                    self.event(step, status)
+
+        self.change(scope, update)

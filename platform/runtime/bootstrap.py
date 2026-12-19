@@ -62,6 +62,7 @@ def initialize():
         """)
         conn.execute(TGR_EVIDENCE_SCHEMA.read_text())
         conn.execute(Path(__file__).with_name("case_source_evidence.sql").read_text())
+        conn.execute(Path(__file__).with_name("agent_workspace.sql").read_text())
         conn.execute("INSERT INTO fojas.organization (id) VALUES (%s) ON CONFLICT DO NOTHING", (ORG,))
         conn.execute("INSERT INTO fojas.expediente(id,organization_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (CASE, ORG))
         for role, actor in ROLES.items():

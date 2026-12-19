@@ -20,6 +20,7 @@ class AgentState(TypedDict, total=False):
     at: datetime
     evidence: dict | None
     result: dict
+    progress: Callable
 
 
 def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Callable | None = None, *,
@@ -41,6 +42,8 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
     def tgr(state: AgentState):
         if read_tgr is None:
             raise ValueError("Consulta de TGR no configurada")
+        if "progress" in state:
+            return {"result": read_tgr(state["parcel"], state["progress"])}
         return {"result": read_tgr(state["parcel"])}
 
     def entry(state: AgentState):
@@ -63,12 +66,14 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
     compiled = graph.compile()
 
     def run(task: Task, *, case: dict, document: dict | None = None, at: datetime | None = None,
-            parcel: dict | None = None) -> dict:
+            parcel: dict | None = None, progress: Callable | None = None) -> dict:
         state = {"task": task, "case": case, "document": document}
         if parcel is not None:
             state["parcel"] = parcel
         if at is not None:
             state["at"] = at
+        if progress is not None:
+            state["progress"] = progress
         return compiled.invoke(state)["result"]
 
     return run

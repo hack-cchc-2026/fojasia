@@ -1,6 +1,7 @@
 """Constrained client for the private institutional lookup service."""
 
 from contextlib import closing
+from base64 import b64decode
 from datetime import datetime
 from http.client import HTTPConnection, HTTPException
 import json
@@ -182,6 +183,27 @@ def live_assessment(token: str, fields: dict, *, connect=_connect_live):
     return _read_assessment(token, "live", fields, connect)
 
 
+def parse_tgr_certificate(result: dict, mode="live"):
+    validation = result | {"mode": "live"} if mode == "fixture" and result.get("mode") == mode else result
+    if result.get("mode") != mode:
+        raise ValueError("invalid_tgr_result_mode")
+    observed = TgrRead.from_receipt({
+        "institution": validation.get("institution"),
+        "operation": validation.get("operation"),
+        "mode": validation.get("mode"),
+        "status": validation.get("status"),
+        "source_url": validation.get("source_url"),
+        "observed_at": validation.get("observed_at"),
+        "flow_version": validation.get("flow_version"),
+        "amount_present": validation.get("amount_clp") is not None,
+        "period_present": validation.get("period") is not None,
+        "certificate_available": validation.get("certificate_available"),
+    })
+    return {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": observed.status,
+            "observedAt": observed.observed_at.isoformat(), "flowVersion": observed.flow_version,
+            "certificateAvailable": result.get("certificate_available")}
+
+
 def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):
     base = {"mode": "live", "sourceUrl": OFFICIAL_URL}
     unavailable = base | {"status": "source_unavailable", "certificateAvailable": None}
@@ -199,21 +221,50 @@ def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):
         result = json.loads(payload) if len(payload) <= 4096 else None
         if not isinstance(result, dict):
             return unavailable
-        observed = TgrRead.from_receipt({
-            "institution": result.get("institution"),
-            "operation": result.get("operation"),
-            "mode": result.get("mode"),
-            "status": result.get("status"),
-            "source_url": result.get("source_url"),
-            "observed_at": result.get("observed_at"),
-            "flow_version": result.get("flow_version"),
-            "amount_present": result.get("amount_clp") is not None,
-            "period_present": result.get("period") is not None,
-            "certificate_available": result.get("certificate_available"),
-        })
+        return parse_tgr_certificate(result)
     except (HTTPException, OSError, ValueError, OverflowError):
         return unavailable
-    return base | {
-        "status": observed.status, "observedAt": observed.observed_at.isoformat(),
-        "flowVersion": observed.flow_version, "certificateAvailable": result.get("certificate_available"),
-    }
+
+
+def tgr_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
+    unavailable = {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": "source_unavailable", "certificateAvailable": None}
+    try:
+        with closing(connect()) as connection:
+            request = json.dumps({"mode": mode, "fields": parcel}).encode()
+            connection.request("POST", f"/v1/lookups/tgr/{OPERATION}/progress", request, {
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json",
+            })
+            response = connection.getresponse()
+            if response.status != 200 or "application/x-ndjson" not in (response.getheader("Content-Type") or ""):
+                return unavailable
+            stages = ("portal", "form", "waiting")
+            seen = -1
+            for _ in range(4):
+                line = response.readline(70_000)
+                if not line.endswith(b"\n"):
+                    break
+                event = json.loads(line)
+                if not isinstance(event, dict):
+                    break
+                if set(event) == {"result"} and isinstance(event["result"], dict):
+                    return parse_tgr_certificate(event["result"], mode)
+                if set(event) != {"stage", "preview"} or event["stage"] not in stages:
+                    break
+                position = stages.index(event["stage"])
+                if position <= seen:
+                    break
+                seen = position
+                preview = event["preview"]
+                if (type(preview) is not str or len(preview) > 65_536
+                        or not b64decode(preview, validate=True).startswith(b"\x89PNG\r\n\x1a\n")):
+                    preview = None
+                progress(event["stage"], preview)
+    except (HTTPException, OSError, ValueError, OverflowError):
+        pass
+    return unavailable
+
+
+def fixture_tgr_progress(token, progress, *, connect=_connect):
+    parcel = _FIXTURE | {"region": 13}
+    return tgr_with_progress(token, parcel, progress, mode="fixture", connect=connect)
