@@ -207,6 +207,11 @@ del portal ficticio de TGR con dos vistas sanitizadas y el resultado simulado.
 La prueba de un recorrido oficial requiere el vínculo pendiente de #178.
 [Evidencia de la instalación](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872028798).
 
+La revisión `cb0170f6b58f3d24a4bfb948293dd9518ad39113` incorporó la vista del
+SII a la misma columna. Las pruebas en Chromium y Lima comprobaron el cambio de
+TGR a SII dentro de la conversación. En Hetzner, el lector verificó etapas,
+vistas distintas y resultados simulados de ambas fuentes. [Validación del lector y de HTTPS](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872376946).
+
 ### Avalúo del SII y comprobación asistida de CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
