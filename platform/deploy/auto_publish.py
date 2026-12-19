@@ -19,7 +19,7 @@ API = f"https://api.github.com/repos/{REPOSITORY}"
 SITE = "fojasia.layontronic.com"
 FRONTEND = Path("/var/lib/fojasia/frontend")
 LOCK = Path("/run/lock/fojasia-frontend-publish.lock")
-ASSETS = ("index.html", "app.js", "delivery.js", "styles.css", "copia-sintetica.pdf")
+ASSETS = ("index.html", "app.js", "delivery.js", "styles.css", "copia-sintetica.pdf", "portada-predial.jpg")
 LIMIT = 2 * 1024 * 1024
 MARKER = b"<!-- FOJASIA_RELEASE -->Vista local<!-- /FOJASIA_RELEASE -->"
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -82,6 +82,8 @@ def validate_assets(assets):
         raise ValueError("El HTML debe contener un único marcador de versión")
     if not assets["copia-sintetica.pdf"].startswith(b"%PDF-"):
         raise ValueError("PDF sintético inválido")
+    if not assets["portada-predial.jpg"].startswith(b"\xff\xd8\xff"):
+        raise ValueError("Portada predial JPEG inválida")
 
 
 def check_sources(directory):

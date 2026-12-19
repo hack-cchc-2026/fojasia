@@ -53,6 +53,7 @@ class DeliveryTest(unittest.TestCase):
         for name in cd.frontend.ASSETS:
             (assets / name).write_bytes(b"%PDF-fixture")
         (assets / "index.html").write_bytes(cd.frontend.MARKER)
+        (assets / "portada-predial.jpg").write_bytes(b"\xff\xd8\xff-fixture")
 
     def test_backend_agent_and_frontend_promote_together(self):
         cd.deploy_latest()
@@ -151,4 +152,24 @@ class ArchiveTest(unittest.TestCase):
                     file.write_text("baseline")
             (candidate / "platform/runtime/bootstrap.py").write_text("changed")
             with self.assertRaisesRegex(ValueError, "bootstrap.py"):
+                cd.check_contract(candidate, baseline)
+
+    def test_frontend_contract_uses_the_configuration_installed_in_caddy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, candidate, edge = (root / name for name in ("baseline", "candidate", "edge"))
+            edge.mkdir()
+            for path in cd.FROZEN:
+                for checkout in (baseline, candidate):
+                    file = checkout / path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text("previous")
+            for path in cd.EDGE_FILES:
+                (edge / Path(path).name).write_text("previous")
+            caddyfile = cd.EDGE_FILES[0]
+            (candidate / caddyfile).write_text("new frontend route")
+            with patch.object(cd, "EDGE", edge):
+                with self.assertRaisesRegex(ValueError, "Caddyfile"):
+                    cd.check_contract(candidate, baseline)
+                (edge / "Caddyfile").write_text("new frontend route")
                 cd.check_contract(candidate, baseline)

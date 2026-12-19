@@ -121,6 +121,18 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="Inscripción de prueba")).to_be_visible()
         expect(self.page.get_by_text("No verificable", exact=False)).to_have_count(2)
 
+    def test_public_landing_loads_the_cover_and_keeps_accessible_shortcuts(self):
+        with self.page.expect_response("**/portada-predial.jpg") as image:
+            self.page.goto(self.base)
+        self.assertTrue(image.value.ok)
+        self.assertIn("image/jpeg", image.value.headers["content-type"])
+        expect(self.page.get_by_role("heading", name="Estudio de títulos con evidencia verificable")).to_be_visible()
+        shortcuts = self.page.get_by_role("navigation", name="Accesos al expediente")
+        shortcuts.get_by_role("link", name="Integridad del manifiesto", exact=False).click()
+        expect(self.page.get_by_role("heading", name="Verificar en Fuji", exact=True)).to_be_visible()
+        expect(self.page.get_by_label("Credencial de tu rol")).to_be_visible()
+        self.assertEqual(self.opened, [])
+
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
         self.page.goto(self.base)
         nav = self.page.get_by_role("navigation", name="Etapas del expediente")
