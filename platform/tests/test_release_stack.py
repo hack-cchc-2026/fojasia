@@ -154,7 +154,7 @@ class ArchiveTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "bootstrap.py"):
                 cd.check_contract(candidate, baseline)
 
-    def test_frontend_contract_uses_the_configuration_installed_in_caddy(self):
+    def test_frontend_contract_uses_the_read_only_baseline_of_the_installed_edge(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             baseline, candidate, edge = (root / name for name in ("baseline", "candidate", "edge"))

@@ -13,8 +13,10 @@ manifiesto. En móvil, el contenido de la etapa aparece antes del panel.
 verifica su formato y sus bytes junto a los demás archivos públicos.
 La configuración activa de Caddy autoriza la ruta y la carga de imágenes
 del mismo origen. Para la primera publicación, instalar esa configuración
-con `activate-cn00-edge.sh` y actualizar el publicador. La huella de la API
-se calcula separadamente de los archivos del frontend.
+con `activate-cn00-edge.sh` y actualizar el publicador con
+`install-auto-publish.sh`. El instalador guarda una copia de solo lectura
+de los dos archivos activos para que el servicio aislado valide el release.
+La huella de la API se calcula separadamente de los archivos del frontend.
 
 Capturas del recorrido con datos de prueba.
 [Portada](identity-evidence/data-bien-raiz-portada.jpg) ·

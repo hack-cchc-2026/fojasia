@@ -24,7 +24,7 @@ COMPOSE = "platform/runtime/compose.yml"
 PROJECT = "fojasia-cn00"
 NETWORK = "fojasia-pre-edge_edge"
 PROBE = "fojasia-cd-probe"
-EDGE = Path("/etc/fojasia/edge")
+EDGE = Path("/usr/local/libexec/fojasia-frontend/edge-baseline")
 EDGE_FILES = ("platform/deploy/Caddyfile", "platform/deploy/compose.json")
 FROZEN = (
     COMPOSE, "platform/runtime/Dockerfile", "platform/runtime/Dockerfile.dockerignore",
