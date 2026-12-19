@@ -281,12 +281,45 @@
       <p>Comprobación de integridad documental para el piloto.</p>`);
   }
 
+  function stageLabel(item) {
+    if (!item) return "No disponible";
+    if (item.status === "pending_registration") return "Pendiente de registro";
+    if (item.status === "not_verifiable") return "No verificable";
+    if (item.confirmed === false) return "Pendiente de registro";
+    const names = {open: "Abierto", closed: "Cerrado", delivered: "Entregado", acknowledged: "Acusado",
+      rejected: "Rechazado", approved: "Aprobado", inactive: "Inactivo"};
+    return names[item.status] || item.status;
+  }
+
+  function renderInstitutional(trace) {
+    if (!trace) return "";
+    if (trace.status === "not_verifiable") {
+      return section("Trazabilidad institucional", `<p><strong>No verificable</strong> · ${escape(verificationNotes[trace.reason] || "No verificable por un error de infraestructura.")}</p>`);
+    }
+    const rows = [
+      ["Participantes", trace.participants?.admin ? "Confirmados on-chain" : "No disponible"],
+      ["Caso", stageLabel(trace.case)],
+      ["Transferencia", stageLabel(trace.handoff)],
+      ["Evidencia documental", trace.documents?.smoke?.confirmed ? `Confirmada · versión ${trace.documents.smoke.version}` : "Pendiente de registro"],
+      ["Decisión", stageLabel(trace.approval)],
+      ["Manifiesto", stageLabel(trace.manifest)],
+    ];
+    return section("Trazabilidad institucional", `
+      <p>${escape(trace.note || "Lectura institucional de solo lectura.")}</p>
+      <dl class="proof-list">${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}
+        <dt>Red</dt><dd>Avalanche Fuji C-Chain (${escape(trace.chainId)})</dd>
+        <dt>Despliegue</dt><dd>Despliegue institucional</dd>
+        <dt>Perfil de lectura</dt><dd><code>${escape(trace.rpcProfileId)}</code></dd>
+        <dt>DocumentRegistry</dt><dd><code>${escape(trace.contracts?.DocumentRegistry?.address)}</code></dd></dl>
+      <p>Los datos operativos del expediente no sustituyen una confirmación del contrato correspondiente.</p>`);
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = dossier.receptionStatus === "received";
     switch (step) {
       case 0:
-        return section("Inscripción de prueba", original
+        return renderInstitutional(dossier.institutional) + section("Inscripción de prueba", original
           ? `<p>Versión ${original.version} guardada en el expediente.</p><code>${escape(original.sha256)}</code>`
           : `<p>Asocia el documento sintético de Buin al expediente.</p>${button("Registrar inscripción", "inscripcion", role !== "gestor")}`);
       case 1:

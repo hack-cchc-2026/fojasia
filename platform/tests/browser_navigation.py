@@ -15,6 +15,17 @@ CASE = {
     "id": "10000000-0000-4000-8000-000000000001",
     "reference": "FJ-0001", "role": "gestor",
     "document": None, "approval": None, "review": None, "checklist": [],
+    "institutional": {
+        "chainId": 43113, "rpcProfileId": "fuji-fojasia-institutional",
+        "note": "El expediente operativo FJ-0001 no está anclado como caso institucional.",
+        "participants": {"admin": "0x" + "ab" * 20},
+        "case": {"status": "pending_registration", "confirmed": False},
+        "handoff": {"status": "pending_registration", "confirmed": False},
+        "approval": {"status": "pending_registration", "confirmed": False},
+        "manifest": {"status": "pending_registration", "confirmed": False},
+        "documents": {"smoke": {"confirmed": True, "version": 1}},
+        "contracts": {"DocumentRegistry": {"address": "0x" + "cd" * 20}},
+    },
 }
 
 
@@ -55,6 +66,16 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_label("Credencial de tu rol").fill("local-browser-fixture")
         self.page.get_by_role("button", name="Abrir expediente").click()
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
+
+    def test_institutional_trace_keeps_unregistered_stages_pending(self):
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.page.goto(self.base + "#cn-00/expediente")
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Trazabilidad institucional")).to_be_visible()
+        expect(self.page.get_by_text("Pendiente de registro", exact=True)).to_have_count(4)
+        expect(self.page.get_by_text("Confirmada · versión 1", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
         self.page.goto(self.base)

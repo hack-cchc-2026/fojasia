@@ -55,6 +55,29 @@ registrar 2.
 - DocumentRegistry histórico permanece en `registrationCount=4`.
 - Tope por transacción: 0.01 AVAX.
 
+## Verificación contra los contratos
+
+Las hipótesis de cuatro escrituras de rechazo y siete de aprobación coinciden
+con las funciones públicas de los contratos. El rechazo usa `open`, `deliver`,
+`acknowledge` y `decide(false)`. La aprobación añade `decide(true)`, dos
+`DocumentRegistry.register` y `ManifestRegistry.finalize`. El manifiesto EVM
+sale de `manifestBytes` y SHA-256, no del JSON local.
+
+Los ensayos Anvil existentes de `test/flow.test.mjs` cubren rechazo,
+`InvalidManifest`, aprobación vigente, misma versión y cierre. No se ejecutaron
+en Fuji. #31 sigue abierto: faltan el recorrido P0, SERVIU, la alerta proactiva
+y la deduplicación.
+
+## Plan Fuji pendiente de autorización
+
+| Escenario | Orden | Contrato | Método | Firmante | Presupuesto |
+| --- | --- | --- | --- | --- | --- |
+| Rechazo | 1–4 | Case, Handoff, Handoff, Approval | `open`, `deliver`, `acknowledge`, `decide(false)` | Requester, Source, Receiver, Reviewer | 4 × 0.01 AVAX |
+| Aprobación | 1–7 | los anteriores más DocumentRegistry ×2 y ManifestRegistry | más `register`, `register`, `finalize` | más Registrar ×2 y Reviewer | 7 × 0.01 AVAX |
+
+Reconciliación: una transacción incierta se consulta por recibo antes de
+reintentar. No se reutiliza nonce ni se reancla `ev-66955dd66a355cb8e9023104f267e7ea`.
+
 ## Pendiente de autorización
 
 Ejecución en Fuji, Core Wallet y registro de resultados en #31.
