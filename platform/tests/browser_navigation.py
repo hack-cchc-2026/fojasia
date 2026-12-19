@@ -1,6 +1,7 @@
 """Exercise the public CN-00 shell in Chromium against synthetic HTTP responses."""
 
 from functools import partial
+from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -306,6 +307,10 @@ class NavigationTest(unittest.TestCase):
     def test_approval_timeline_and_fuji_show_the_server_evidence(self):
         digest = "a" * 64
         transaction = "0x" + "b" * 64
+        copy = b'{"version": 2}'
+        copy_digest = sha256(copy).hexdigest()
+        verification_requests = iter((digest, copy_digest, digest))
+        confirmed = True
         self.case.update(approval={"status": "pending", "expiresAt": "2030-01-01T01:00:00Z",
                                    "eventId": "approval-event", "workflowVersion": 2, "scopeSha256": digest,
                                    "destination": "synthetic:cn00-cbr"},
@@ -314,6 +319,10 @@ class NavigationTest(unittest.TestCase):
 
         def verify(route):
             candidate = route.request.post_data_json["sha256"]
+            self.assertEqual(candidate, next(verification_requests))
+            if not confirmed:
+                route.fulfill(json={"status": "not_verifiable", "reason": "REGISTRATION_PENDING"})
+                return
             route.fulfill(json={"status": "match" if candidate == digest else "mismatch",
                                 "chainId": 43113, "contractAddress": "0x" + "c" * 40,
                                 "txHash": transaction, "receipt": {"blockNumber": 123}})
@@ -330,9 +339,17 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
             "href", f"https://testnet.snowtrace.io/tx/{transaction}")
         self.page.get_by_label("Copia del manifiesto").set_input_files(
-            {"name": "copia.json", "mimeType": "application/json", "buffer": b'{"version": 2}'})
+            {"name": "copia.json", "mimeType": "application/json", "buffer": copy})
         self.page.get_by_role("button", name="Verificar copia").click()
         expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
+            "href", f"https://testnet.snowtrace.io/tx/{transaction}")
+        confirmed = False
+        self.page.get_by_role("button", name="Verificar original").click()
+        expect(self.page.get_by_text("No verificable", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("No coincide", exact=True)).to_have_count(0)
+        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_count(0)
+        self.assertEqual(list(verification_requests), [])
 
     def test_stage_navigation_and_approval_fit_a_narrow_viewport(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
