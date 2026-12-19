@@ -79,7 +79,13 @@ def main():
         decision = f"/v1/expedientes/{CASE}/approvals/{proposal['approvalId']}/decisions"
         body = {"synthetic": True, "decision": "reject", "scopeSha256": proposal["scopeSha256"]}
         request(decision, manager, body, method="POST", key=uuid4(), status=403)
-        assert request(decision, approver, body, method="POST", key=uuid4())["status"] == "rejected"
+        rejected = request(decision, approver, body, method="POST", key=uuid4())
+        assert rejected["status"] == "rejected"
+        timeline = request(FLOW, manager)["timeline"]
+        event = next(item for item in timeline if item["eventId"] == rejected["eventId"])
+        assert event["kind"] == "approval.decided" and event["state"] == "rejected"
+        assert event["causeId"] == proposal["eventId"] and event["documentVersion"] == original["version"]
+        assert event["destination"] == proposal["destination"] and event["simulated"] and event["role"] == approver
         request(FLOW + "/recepcion", manager, method="POST", status=409)
         proposal = request(FLOW + "/propuesta", manager, method="POST", key=uuid4())
         decision = f"/v1/expedientes/{CASE}/approvals/{proposal['approvalId']}/decisions"
