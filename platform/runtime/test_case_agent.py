@@ -10,6 +10,7 @@ from uuid import UUID
 import uvicorn
 
 from institutional_lookup.api import create_app
+from . import browser_lookup
 from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment, authorized_parcel,
                              authorized_tgr_parcel, fixture_lookup, live_assessment,
                              live_tgr_certificate, public_parcel)
@@ -136,6 +137,19 @@ class CaseAgentTests(unittest.TestCase):
         self.assertEqual(assessment_with_progress("service-token", {}, progress, connect=unavailable)["status"],
                          "source_unavailable")
         unavailable.assert_called_once_with()
+
+    def test_assessment_graph_only_downloads_the_pdf_for_the_private_task(self):
+        with lookup_service() as connect:
+            def read(parcel, progress, *, certificate=False):
+                return browser_lookup.fixture_assessment_progress("a" * 40, progress, connect=connect,
+                                                                  certificate=certificate)
+
+            agent = build_agent(Mock(), Mock(), read)
+            plain = agent("assessment", case=CASE, parcel={}, progress=Mock())
+            document = agent("assessment_certificate", case=CASE, parcel={}, progress=Mock())
+        self.assertNotIn("certificate", plain)
+        self.assertEqual(plain["amountClp"], document["amountClp"])
+        self.assertTrue(document["certificate"].startswith(b"%PDF-"))
 
     def test_tgr_loads_one_grant_for_the_authenticated_case_and_actor(self):
         organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)

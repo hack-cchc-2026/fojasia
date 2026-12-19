@@ -121,7 +121,51 @@ async def wait_for_outcome(checks: Callable[[], Awaitable[dict | None]]) -> dict
     raise LookupStopped("layout_changed")
 
 
-async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) -> dict:
+async def download_sii_certificate(page: Page, table: Locator, row: Locator) -> bytes | None:
+    control = row.locator('input[type="checkbox"]')
+    action = page.get_by_role("button", name=re.compile(r"^descargar certificado(?:\s*\/\s*antecedentes)?$", re.I))
+    selected = table.locator('tbody input[type="checkbox"]:checked')
+
+    async def download_from(button: Locator):
+        async with page.expect_download(timeout=6_000) as event:
+            await button.click(timeout=2_500)
+        return await event.value
+
+    try:
+        if await control.count() != 1 or not await visible(action) or await visible(page.locator(CHALLENGE)):
+            return None
+        if await selected.count() != int(await control.is_checked()):
+            return None
+        if not await control.is_checked():
+            trigger = control if await control.is_visible() else row.locator(".easy-checkbox")
+            await trigger.click(timeout=2_500)
+        if not await control.is_checked() or await selected.count() != 1:
+            return None
+        try:
+            document = await download_from(action)
+        except BrowserTimeout:
+            confirm = page.get_by_role("dialog").get_by_role("button", name=re.compile(r"^descargar$", re.I))
+            if not await visible(confirm) or await visible(page.locator(CHALLENGE)):
+                return None
+            document = await download_from(confirm)
+        address = document.url.removeprefix("blob:")
+        url = urlsplit(address)
+        if (url.scheme, url.hostname) != ("https", SII_HOST) or url.port not in (None, 443):
+            return None
+        async with asyncio.timeout(6):
+            path = await document.path()
+        with path.open("rb") as file:
+            payload = file.read(MAX_CERTIFICATE_BYTES + 1)
+        if (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
+                and payload.rstrip().endswith(b"%%EOF")):
+            return payload
+    except (BrowserError, OSError, TimeoutError, ValueError):
+        pass
+    return None
+
+
+async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None,
+                   receive_certificate: Certificate | None = None) -> dict:
     close = page.get_by_text("CERRAR", exact=True)
     await page.locator("#comunaR").wait_for(state="visible")
     if await visible(close):
@@ -137,13 +181,19 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) 
     await page.locator("#rolR").fill(str(form.block))
     await page.locator("#nroR").fill(str(form.lot))
 
-    certificate = page.get_by_role("row").filter(has_text="Certificado de Avalúo Fiscal Simple")
+    certificate = page.get_by_role("row").filter(
+        has=page.get_by_text("Certificado de Avalúo Fiscal Simple", exact=True)
+    )
     control = certificate.locator('input[type="checkbox"]')
     await control.wait_for(state="attached")
     if not await control.is_checked():
         await certificate.locator(".easy-checkbox").click()
     if not await control.is_checked():
         raise LookupStopped("layout_changed")
+    if receive_certificate and await certificate.locator("xpath=ancestor::table[1]").locator(
+        'input[type="checkbox"]:checked'
+    ).count() != 1:
+        receive_certificate = None
 
     await page.locator("button#Rol").filter(visible=True).click()
     if progress:
@@ -158,6 +208,7 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) 
                        r"No hay datos disponibles en la tabla)\.?$", re.I)
         )):
             raise LookupStopped("not_found")
+        matches = []
         for current in await table.all():
             for row in await current.locator("tbody tr:visible").all():
                 cells = await row.locator("td").all_inner_texts()
@@ -168,7 +219,15 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) 
                         if not re.fullmatch(r"\$?\s*(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)", amount):
                             raise LookupStopped("layout_changed")
                         # The published listing does not identify a fiscal period.
-                        return {"amount_clp": int(re.sub(r"[^0-9]", "", amount))}
+                        observation = {"amount_clp": int(re.sub(r"[^0-9]", "", amount))}
+                        if receive_certificate is None:
+                            return observation
+                        matches.append((current, row, observation))
+        if matches:
+            result_table, row, observation = matches[0]
+            if len(matches) == 1 and (document := await download_sii_certificate(page, result_table, row)):
+                receive_certificate(document)
+            return observation
         return None
 
     return await wait_for_outcome(result)
@@ -318,7 +377,7 @@ class Flow:
 CATALOG = {
     ("sii", "assessment"): Flow(
         SiiForm, read_sii, f"https://{SII_HOST}/vicana/Menu/ConsultarAntecedentesSC",
-        "sii.html", frozenset({SII_HOST}), version="2", preview=SII_PREVIEW,
+        "sii.html", frozenset({SII_HOST}), version="3", preview=SII_PREVIEW,
     ),
     ("cbr-buin", "property-index"): Flow(
         CbrForm, read_cbr, f"https://{CBR_HOST}/solicitudes/indices/indices_propiedad.php",
@@ -366,7 +425,10 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                     chromium_sandbox=mode == "live" or sandbox_fixture, args=["--disable-extensions"]
                 )
                 try:
-                    context = await browser.new_context(accept_downloads=False, service_workers="block")
+                    context = await browser.new_context(
+                        accept_downloads=flow.read is read_sii and receive_certificate is not None,
+                        service_workers="block",
+                    )
 
                     async def handle(route: Route) -> None:
                         await intercept(route, flow, mode)
@@ -391,8 +453,8 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                             )
                             preview = await portal_preview(page, "portal", flow.preview) if expected_page else None
                             await progress("portal", preview)
-                            data = (await read_tgr(page, form, progress, receive_certificate)
-                                    if flow.read is read_tgr else await flow.read(page, form, progress))
+                            data = (await flow.read(page, form, progress, receive_certificate)
+                                    if flow.read in (read_tgr, read_sii) else await flow.read(page, form, progress))
                         else:
                             data = await flow.read(page, form)
                     except BrowserTimeout as exc:

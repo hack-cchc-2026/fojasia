@@ -351,15 +351,16 @@ def create_demo_app():
                                 retrieve_evidence=retrieve_document)
 
     read_source = fixture_lookup(Path("/run/lookup-fixture-token").read_text().strip()) if browser_enabled else browser_disabled
-    def read_live_assessment(parcel, progress=None):
+    def read_live_assessment(parcel, progress=None, *, certificate=False):
         if progress is not None and browser_enabled and not parcel:
-            return fixture_assessment_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
+            return fixture_assessment_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress,
+                                               certificate=certificate)
         try:
             token = load_secret("sii-assessment-token")
         except OSError:
             raise ApiError(503, "assessment_unavailable") from None
         if progress is not None:
-            return assessment_with_progress(token, parcel, progress)
+            return assessment_with_progress(token, parcel, progress, certificate=certificate)
         return live_assessment(token, parcel)
 
     def read_live_tgr(parcel, progress=None):
@@ -532,20 +533,19 @@ def create_demo_app():
 
         try:
             case, _ = authorized_conversation(actor)
-            if tool in ("tgr", "cbr"):
-                parcel = {} if browser_enabled else diagnosis_grant(case, actor, tool, requested)
-                if parcel is None:
-                    result = {"status": "permission_required"}
-                else:
-                    result = run_agent(tool, case=agent_scope(case), parcel=parcel, progress=progress)
-                    document = result.pop("certificate", None)
-                    current, current_scope = authorized_conversation(actor)
-                    if current_scope != scope or (not browser_enabled and diagnosis_grant(current, actor, tool, requested) != parcel):
-                        return {"status": "permission_required"}
-                    if tool == "tgr" and document:
-                        conversation.store_certificate(scope, attempt, parcel, document)
+            parcel = {} if browser_enabled else diagnosis_grant(case, actor, tool, requested)
+            if parcel is None:
+                return {"status": "permission_required"}
+            if tool == "sii":
+                result = assessment_for_case(case, actor, progress=progress, requested=requested, certificate=True)
             else:
-                result = assessment_for_case(case, actor, progress=progress, requested=requested)
+                result = run_agent(tool, case=agent_scope(case), parcel=parcel, progress=progress)
+            document = result.pop("certificate", None)
+            current, current_scope = authorized_conversation(actor)
+            if current_scope != scope or (not browser_enabled and diagnosis_grant(current, actor, tool, requested) != parcel):
+                return {"status": "permission_required"}
+            if document and tool in ("sii", "tgr"):
+                conversation.store_certificate(scope, attempt, parcel, document)
         except ApiError as error:
             if error.status in {401, 403, 404}:
                 result = {"status": "permission_required"}
@@ -622,11 +622,11 @@ def create_demo_app():
     @app.get("/v1/cn-00/conversacion/pasos/{step_id}/certificado")
     def download_workspace_certificate(step_id: UUID, actor: Principal = Depends(principal)):
         case, scope = authorized_conversation(actor)
-        parcel = {} if browser_enabled else tgr_parcel_for(case, actor)
-        if parcel is None:
-            raise ApiError(403, "tgr_parcel_forbidden")
-        return Response(conversation.certificate(scope, str(step_id), parcel), media_type="application/pdf",
-                        headers={"Content-Disposition": 'attachment; filename="certificado-contribuciones.pdf"',
+        tool, document = conversation.certificate(scope, str(step_id),
+                                                  lambda name: {} if browser_enabled else source_grants[name](case, actor))
+        filename = "certificado-avaluo-fiscal.pdf" if tool == "sii" else "certificado-contribuciones.pdf"
+        return Response(document, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"',
                                  "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @app.post("/v1/cn-00/fuentes/tgr")
@@ -640,13 +640,14 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("tgr", case=agent_scope(case), parcel=parcel)
 
-    def assessment_for_case(case, actor, progress=None, requested=None):
+    def assessment_for_case(case, actor, progress=None, requested=None, *, certificate=False):
+        task = "assessment_certificate" if certificate else "assessment"
         if progress is not None and browser_enabled:
-            return run_agent("assessment", case=agent_scope(case), parcel={}, progress=progress)
+            return run_agent(task, case=agent_scope(case), parcel={}, progress=progress)
         parcel = diagnosis_grant(case, actor, "sii", requested)
         if parcel is None:
             raise ApiError(403, "assessment_forbidden")
-        result = run_agent("assessment", case=agent_scope(case), parcel=parcel, progress=progress)
+        result = run_agent(task, case=agent_scope(case), parcel=parcel, progress=progress)
         try:
             observed = Observation.from_assessment(result)
             with service.connect() as conn:

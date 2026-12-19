@@ -99,6 +99,7 @@ class ContractTests(TestCase):
     def test_progress_endpoint_preserves_private_auth_and_mode_policy(self):
         with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
             for operation, fields in (("sii/assessment/progress", PARCEL),
+                                      ("sii/assessment/certificate-progress", PARCEL),
                                       ("tgr/contribution-debt/certificate-progress", PARCEL | {"region": 13}),
                                       ("cbr-buin/property-index/progress", {"foja": 1, "number": 2, "year": 2026})):
                 url = f"/v1/lookups/{operation}"
@@ -134,6 +135,26 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertEqual(missing.status, "not_found")
         self.assertIsNone(missing.amount_clp)
         self.assertEqual(found.flow_version, missing.flow_version)
+
+    async def test_sii_downloads_only_the_matching_simple_pdf_and_keeps_the_amount_on_failure(self):
+        key = ("sii", "assessment")
+
+        async def progress(stage, preview):
+            pass
+
+        for lot in (42, 44, 45):
+            with self.subTest(lot=lot):
+                documents = []
+                form = CATALOG[key].model.model_validate(PARCEL | {"lot": lot})
+                result = await lookup(key, form, "fixture", progress=progress, receive_certificate=documents.append)
+                self.assertEqual((result.status, result.amount_clp), ("ok", 12_345_678))
+                self.assertNotIn("certificate", result.model_dump(mode="json"))
+                if lot == 42:
+                    document, = documents
+                    self.assertTrue(document.startswith(b"%PDF-"))
+                    self.assertTrue(document.rstrip().endswith(b"%%EOF"))
+                else:
+                    self.assertEqual(documents, [])
 
     async def test_cbr_confirms_or_stops_before_submission_when_gated(self):
         for year, status in ((2021, "ok"), (2022, "manual_required"), (2023, "not_found")):

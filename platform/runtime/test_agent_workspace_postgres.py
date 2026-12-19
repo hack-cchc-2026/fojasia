@@ -46,6 +46,15 @@ class WorkspacePostgresTest(TestCase):
             sii, tgr, cbr = complete["steps"]
             self.assertLessEqual(sii["events"][-1]["at"], tgr["startedAt"])
             self.assertLessEqual(tgr["events"][-1]["at"], cbr["startedAt"])
+            self.assertTrue(sii["certificateReady"])
+            assessment_path = f"{route}/pasos/{sii['id']}/certificado"
+            assessment = client.get(assessment_path, headers=headers)
+            self.assertEqual(assessment.status_code, 200)
+            self.assertEqual(assessment.headers["cache-control"], "no-store")
+            self.assertIn("certificado-avaluo-fiscal.pdf", assessment.headers["content-disposition"])
+            self.assertTrue(assessment.content.startswith(b"%PDF-"))
+            self.assertEqual(client.get(assessment_path, headers=outsider).status_code, 404)
+            self.assertEqual(client.get(assessment_path).status_code, 401)
             self.assertTrue(tgr["certificateReady"])
             path = f"{route}/pasos/{tgr['id']}/certificado"
             result = client.get(path, headers=headers)
@@ -148,7 +157,8 @@ class WorkspacePostgresTest(TestCase):
         def read_config(name):
             return fixture_token if name == "sii-assessment-token" else load_secret(name)
 
-        def replay_reader(token, parcel, progress):
+        def replay_reader(token, parcel, progress, *, certificate=False):
+            self.assertFalse(certificate)
             self.assertEqual(parcel, {"commune": "COMUNA DE PRUEBA", "block": 123, "lot": 45})
             fixture = server.fixture_assessment_progress(token, progress)
             return fixture | {"mode": "live"}
@@ -165,6 +175,7 @@ class WorkspacePostgresTest(TestCase):
             self.assertTrue(all(event["preview"] for event in events[:2]))
             self.assertIsNone(events[2]["preview"])
             self.assertEqual(events[-1]["result"]["amountClp"], 12_345_678)
+            self.assertNotIn("certificate", events[-1]["result"])
             self.assertEqual(client.post(route, json=query).json(), events[-1]["result"])
             cached = client.post(route, headers={"Accept": "text/event-stream"}, json=query)
             self.assertEqual(cached.text, "data: " + json.dumps(events[-1], separators=(",", ":")) + "\n\n")

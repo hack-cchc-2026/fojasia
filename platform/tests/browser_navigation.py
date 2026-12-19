@@ -290,7 +290,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.locator('input[type="password"]')).to_have_count(0)
         center = self.page.get_by_role("region", name="Interacción del agente")
         expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
-        expect(self.page.get_by_role("link", name="Fuente oficial · SII")).to_be_visible()
+        expect(self.page.get_by_role("link", name="Obtener el PDF en el SII")).to_be_visible()
         self.assertEqual(requests, [({"role": "123-45", "commune": "Comuna de prueba"}, None)])
         self.assertEqual(self.opened, [])
         self.page.get_by_role("link", name="Ver avalúo en Cero Reparo").click()
@@ -336,6 +336,9 @@ class NavigationTest(unittest.TestCase):
         center = self.page.get_by_role("region", name="Interacción del agente")
         expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
         report = center.get_by_role("region", name="Estado de la propiedad")
+        expect(center.get_by_role("link", name="Obtener el PDF en el SII")).to_have_attribute(
+            "href", "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"
+        )
         expect(report.get_by_text("Estudio de títulos pendiente.")).to_be_visible()
         expect(report.get_by_text("Vigencia de dominio y gravámenes por verificar.")).to_be_visible()
         expect(report.get_by_text("Situación tributaria por confirmar con el certificado de TGR.")).to_be_visible()
@@ -566,6 +569,12 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00/conversacion", lambda route: route.fulfill(json=state))
         self.page.route("**/v1/cn-00/conversacion/diagnostico", diagnose)
+
+        def certificate(route):
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            route.fulfill(content_type="application/pdf", body=(ASSETS / "copia-sintetica.pdf").read_bytes())
+
+        self.page.route(f"**/v1/cn-00/conversacion/pasos/{sii['id']}/certificado", certificate)
         self.page.set_viewport_size({"width": 1440, "height": 900})
         self.page.goto(self.base + "#agente")
         left = self.page.get_by_role("region", name="Consultar status", exact=True)
@@ -582,7 +591,9 @@ class NavigationTest(unittest.TestCase):
         expect(left.get_by_label("Comuna")).to_be_visible()
         expect(self.page.locator("textarea")).to_have_count(0)
         self.open_case()
-        self.page.get_by_role("link", name="Agente", exact=True).first.click()
+        with self.page.expect_response("**/v1/cn-00/conversacion"):
+            self.page.get_by_role("link", name="Agente", exact=True).first.click()
+        expect(left.get_by_role("button", name="Consultar con el agente")).to_be_enabled()
         left.get_by_label("Rol predial").fill("123-45")
         left.get_by_label("Comuna").fill("Paine")
         left.get_by_role("button", name="Consultar con el agente").click()
@@ -595,6 +606,8 @@ class NavigationTest(unittest.TestCase):
         checks[0].update(status="ok", detail="Avalúo informado.")
         advance(1)
         expect(center.get_by_text("TGR · Consultar certificado", exact=True)).to_be_visible()
+        expect(center.get_by_role("link", name="Obtener el PDF en el SII")).to_be_visible()
+        sii["certificateReady"] = True
         tgr.update(status="ok", phase=None, result={"status": "ok", "certificateAvailable": True})
         checks[1].update(status="ok", detail="Certificado disponible.")
         advance(2)
@@ -610,6 +623,10 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_role("navigation", name="Portales oficiales").get_by_role("link")).to_have_count(3)
         self.page.reload()
         expect(center.get_by_role("region", name="Estado de la propiedad")).to_be_visible()
+        with self.page.expect_download() as event:
+            center.get_by_role("button", name="Descargar certificado de avalúo SII").click()
+        self.assertEqual(event.value.suggested_filename, "certificado-avaluo-fiscal.pdf")
+        self.assertEqual(event.value.path().read_bytes(), (ASSETS / "copia-sintetica.pdf").read_bytes())
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertLess(left.bounding_box()["y"], center.bounding_box()["y"])
