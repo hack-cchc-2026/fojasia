@@ -27,6 +27,7 @@ jobs:
           bash -n platform/deploy/install-auto-publish.sh
           bash -n platform/deploy/publish.sh
           bash -n platform/deploy/activate-cn00-edge.sh
+          bash -n platform/deploy/install-cn00.sh
           bash -n platform/runtime/package.sh
           bash -n platform/runtime/provision.sh
           python3 -m compileall -q platform/runtime

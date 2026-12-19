@@ -139,13 +139,18 @@ def stage_release(release, assets):
 def verify_https(assets):
     paths = {"/" if name == "index.html" else f"/{name}": value for name, value in assets.items()}
     paths["/infra-healthz"] = b"FojasIA PRE infrastructure only"
-    for path, expected in paths.items():
-        result = subprocess.run([
+
+    def get(path):
+        return subprocess.run([
             "/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "8",
             "--noproxy", "*", "--resolve", f"{SITE}:443:127.0.0.1", f"https://{SITE}{path}",
-        ], capture_output=True, check=True)
-        if result.stdout != expected:
+        ], capture_output=True, check=True).stdout
+
+    for path, expected in paths.items():
+        if get(path) != expected:
             raise ValueError(f"Caddy sirve contenido inesperado en {path}")
+    if json.loads(get("/v1/cn-00/status")).get("status") != "ok":
+        raise ValueError("La API integrada de CN-00 no está lista")
 
 
 def publish_latest(frontend):

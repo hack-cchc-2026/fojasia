@@ -85,6 +85,23 @@ publicación validada vuelve a incluir el pie con el PR y el commit.
 de la API incluye validar PostgreSQL, RAG y la configuración de Caddy antes de
 activar la publicación automática del frontend integrado.
 
+En Hetzner, extraer el paquete privado en
+`/opt/fojasia/cn00/releases/<commit>` como administrador. Ejecutar
+`bash platform/deploy/install-cn00.sh <commit>` y validar el API antes de
+ejecutar `bash platform/deploy/activate-cn00-edge.sh`. Tras verificar la API por
+HTTPS, instalar el publicador automático con `install-auto-publish.sh`. La base
+se conserva en el volumen de Compose y los originales en el estado privado de
+la VM. El publicador automático solo modifica los archivos de la interfaz.
+
+Para un anclaje autorizado, `python -m runtime.anchors` dentro del contenedor
+API exporta las dos solicitudes sintéticas asociadas al expediente revisado.
+El custodio ejecuta `node src/cli.mjs register` con el DocumentRegistry y la
+outbox local existentes. Conserva los recibos confirmados como
+`<reference>.json` en el directorio privado `proofs` de la VM, legibles por el
+grupo del servicio. El gateway contrasta recibo, evento y huella con Fuji en
+cada verificación. El material privado de firma permanece en su equipo de
+custodia.
+
 El [launcher de la demo] conserva el guion autónomo en Lima y permite pasar a
 Mis propiedades con el seguimiento programado de FIA-052.
 
