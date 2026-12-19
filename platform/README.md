@@ -308,6 +308,17 @@ abstención frente a una consulta ajena a las guías.
 [Ensayo de producción](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873407062) ·
 [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50530263237).
 
+El [PR #196](https://github.com/hack-cchc-2026/fojasia/pull/196) publicó las
+lecturas de SII, TGR y CBR solicitadas por conversación. Hetzner instaló
+el frontend, la API, el agente y el lector privado en la revisión
+`517419b15d6168777c2d84043fd1b41950a51723`. El ensayo público confirmó
+un avalúo oficial y el reconocimiento de TGR y CBR como trámites pendientes
+del expediente autorizado. El ensayo del lector en Hetzner usó los tres
+portales ficticios y un certificado PDF de prueba. La comprobación oficial
+de TGR y CBR requiere los vínculos privados de #178.
+[Evidencia de las pruebas](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873737560) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50532586248).
+
 ### Avalúo del SII e índice de propiedad del CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
