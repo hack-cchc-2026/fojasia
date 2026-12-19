@@ -42,7 +42,7 @@ Las cinco wallets de participación son distintas entre sí y distintas de Owner
 14. Desplegar ManifestRegistry.
 15. Fijar ManifestRegistry como finalizador de CaseRegistry, una sola vez y después de validar dependencias.
 
-Cada operación persiste intención, nonce y hash antes del envío. `resume` concilia el mismo hash y no vuelve a firmar.
+Cada operación persiste intención, nonce y hash antes del envío. `resume` solo concilia: no desbloquea wallets, no firma y no redespliega. El reenvío de la misma transacción firmada es un modo aparte y exige `--authorize-rebroadcast`.
 
 ## Comandos de preparación
 
@@ -69,9 +69,12 @@ No ejecutar hasta autorización explícita del CTO, custodia local y fondeo de l
 export FOJASIA_OWNER_KEYSTORE=/ruta/privada/owner.keystore.json
 export FOJASIA_KEYSTORE=/ruta/privada/registrar.keystore.json
 export FOJASIA_PASSWORD_FILE=/ruta/privada/registrar.password
-export FOJASIA_CTO_AUTHORIZATION=authorize-fuji-43113-issue-77
+export FOJASIA_CTO_AUTHORIZATION_FILE=/ruta/privada/cto-authorization.json
 node scripts/deploy-fuji.mjs deploy
 node scripts/deploy-fuji.mjs resume
+node scripts/deploy-fuji.mjs rebroadcast --authorize-rebroadcast
 ```
 
 La contraseña del Owner se pide por TTY. No pasar secretos por argumentos, Git, frontend ni logs.
+
+La autorización del CTO es un archivo local, no una constante de entorno. Debe vincular el commit exacto, el hash del plan canónico, el hash de artefactos, chain ID 43113, el RPC y el perfil institucional, Owner y Registrar, las 15 operaciones, el presupuesto por firmante y agregado, y una expiración. Cualquier discrepancia rechaza el despliegue antes de firmar. Este repositorio no genera ni simula esa autorización.

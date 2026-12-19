@@ -1,7 +1,7 @@
 /**
- * Preflight, despliegue controlado y reanudación del perfil institucional.
+ * Preflight, despliegue controlado, conciliación y reenvío separado.
  * Conserva deploy-flow.mjs como ensayo exclusivo de Anvil.
- * GATE: PREPARE_ONLY. No firma Fuji sin autorización explícita del CTO.
+ * GATE: PREPARE_ONLY. Fuji exige archivo local de autorización CTO.
  */
 import { parseArgs } from 'node:util';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { GatewayError, ensure, jsonFile } from '../src/common.mjs';
 import {
-  deployInstitutional, loadPublicConfig, preflight, resumeInstitutional,
+  deployInstitutional, loadPublicConfig, preflight, rebroadcastInstitutional, resumeInstitutional,
 } from '../src/fuji-institutional.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,9 +31,10 @@ async function main() {
       profiles: { type: 'string', default: 'config/profiles.json' },
       out: { type: 'string' },
       'allow-anvil': { type: 'boolean', default: false },
+      'authorize-rebroadcast': { type: 'boolean', default: false },
     },
   });
-  ensure(positionals.length === 1 && ['preflight', 'deploy', 'resume'].includes(positionals[0]), 'USAGE: preflight|deploy|resume');
+  ensure(positionals.length === 1 && ['preflight', 'deploy', 'resume', 'rebroadcast'].includes(positionals[0]), 'USAGE: preflight|deploy|resume|rebroadcast');
   const command = positionals[0];
   const catalog = jsonFile(args.profiles);
   const publicConfig = loadPublicConfig(args.config);
@@ -41,10 +42,11 @@ async function main() {
   let result;
   if (command === 'preflight') result = await preflight(options);
   else if (command === 'deploy') result = await deployInstitutional(options);
-  else result = await resumeInstitutional(options);
+  else if (command === 'resume') result = await resumeInstitutional(options);
+  else result = await rebroadcastInstitutional({ ...options, authorizeRebroadcast: args['authorize-rebroadcast'] });
   const out = args.out ?? (command === 'preflight'
     ? '.fojasia/fuji-institutional/preflight.json'
-    : '.fojasia/fuji-institutional/descriptor.json');
+    : `.fojasia/fuji-institutional/${command}.json`);
   writePublic(out, result);
   console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.status === 'ok' || result.status === 'prepare_only' ? 0 : 2;

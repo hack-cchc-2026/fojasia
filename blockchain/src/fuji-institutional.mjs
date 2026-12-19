@@ -1,26 +1,27 @@
 /**
  * Despliegue institucional FJ-0001 en Fuji C-Chain 43113.
- * Preflight de solo lectura. Las escrituras Fuji permanecen detrás de PREPARE_ONLY.
- * No imprime secretos, raw transactions ni contraseñas.
+ * Preflight de solo lectura. Resume solo concilia. Las escrituras Fuji exigen
+ * un archivo local de autorización CTO. No imprime secretos ni raw transactions.
  */
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { lstatSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { stdin, stdout } from 'node:process';
 import {
-  Interface, Wallet, formatEther, getAddress, getCreateAddress, keccak256, parseEther,
+  Interface, Wallet, decryptKeystoreJson, formatEther, getAddress, getCreateAddress, keccak256, parseEther,
 } from 'ethers';
-import { compileFlow } from '../scripts/build-flow.mjs';
+import solc from 'solc';
 import {
   GatewayError, address, artifact, codeHash, ensure, fingerprint, jsonFile, profile,
 } from './common.mjs';
+import { InstitutionalJournal } from './fuji-journal.mjs';
 import { Rpc } from './rpc.mjs';
-import { Store } from './store.mjs';
 
 export const INSTITUTIONAL_PROFILE = 'fuji-fojasia-institutional';
 export const HISTORICAL_PROFILE = 'fuji-c-chain';
-export const AUTHORIZATION_ENV = 'FOJASIA_CTO_AUTHORIZATION';
-export const AUTHORIZATION_VALUE = 'authorize-fuji-43113-issue-77';
+export const AUTHORIZATION_FILE_ENV = 'FOJASIA_CTO_AUTHORIZATION_FILE';
 export const ROLE_INDEX = { requester: 0, source: 1, receiver: 2, reviewer: 3, verifier: 4 };
 export const ROLE_ORGANIZATION = {
   requester: 'requester', source: 'source', receiver: 'recipient', reviewer: 'recipient', verifier: 'recipient',
@@ -42,10 +43,28 @@ export const PLAN = [
   { key: 'ManifestRegistry.deploy', signer: 'owner', kind: 'deploy', contract: 'ManifestRegistry' },
   { key: 'CaseRegistry.setFinalizer', signer: 'owner', kind: 'call', contract: 'CaseRegistry', method: 'setFinalizer' },
 ];
+export const AUTHORIZED_OPERATIONS = PLAN.map(step => step.key);
+export const BUDGET_LIMITS = {
+  maxTransactionFeeAvax: '0.01',
+  maxTotalFeeAvax: '0.15',
+  ownerMaxFeeAvax: '0.14',
+  registrarMaxFeeAvax: '0.01',
+};
+export const E2E_SCENARIOS = {
+  rejection: { requester: 1, source: 1, receiver: 1, reviewer: 1, registrar: 0, verifier: 0, owner: 0 },
+  approval: { requester: 1, source: 1, receiver: 1, reviewer: 2, registrar: 2, verifier: 0, owner: 0 },
+};
 
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = resolve(ROOT, '..');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const hexHash = value => typeof value === 'string' && /^0x[0-9a-f]{64}$/i.test(value);
 const ZERO = '0x0000000000000000000000000000000000000000';
+const FLOW_CONTRACTS = ['ParticipantRegistry', 'HandoffRegistry', 'CaseRegistry', 'ApprovalRegistry', 'ManifestRegistry'];
+
+export function currentCommit() {
+  return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
+}
 
 export function loadPublicConfig(path) {
   return jsonFile(path);
@@ -115,8 +134,7 @@ export function validatePublicPlan(config) {
     }
   }
   if (rolesComplete) {
-    const seven = [owner, registrar, ...Object.values(roles)];
-    ensure(new Set(seven).size === 7, 'WALLET_UNIQUENESS_FAILED');
+    ensure(new Set([owner, registrar, ...Object.values(roles)]).size === 7, 'WALLET_UNIQUENESS_FAILED');
   }
   return { owner, registrar, historical, organizations, roles, rolesComplete };
 }
@@ -135,12 +153,10 @@ export function canonicalPlan(publicConfig) {
     historicalDocumentRegistry: validated.historical.address,
     organizations: validated.organizations,
     roles: validated.roles,
+    operations: AUTHORIZED_OPERATIONS,
+    budget: BUDGET_LIMITS,
     steps: PLAN.map((step, index) => ({
-      order: index + 1,
-      key: step.key,
-      signer: step.signer,
-      kind: step.kind,
-      contract: step.contract,
+      order: index + 1, key: step.key, signer: step.signer, kind: step.kind, contract: step.contract,
       ...(step.method ? { method: step.method } : {}),
     })),
   };
@@ -150,26 +166,88 @@ export function canonicalPlanHash(publicConfig) {
   return fingerprint(canonicalPlan(publicConfig));
 }
 
+export function compileInstitutional() {
+  const sources = Object.fromEntries([...FLOW_CONTRACTS, 'DocumentRegistry'].map(name => {
+    const path = `contracts/${name}.sol`;
+    return [path, { content: readFileSync(path, 'utf8') }];
+  }));
+  const output = JSON.parse(solc.compile(JSON.stringify({
+    language: 'Solidity', sources,
+    settings: {
+      optimizer: { enabled: true, runs: 200 }, evmVersion: 'paris',
+      outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object', 'evm.deployedBytecode.object', 'evm.deployedBytecode.immutableReferences'] } },
+    },
+  })));
+  const errors = output.errors?.filter(result => result.severity === 'error') ?? [];
+  if (errors.length) throw new Error(errors.map(error => error.formattedMessage).join('\n'));
+  const compiled = Object.fromEntries(FLOW_CONTRACTS.map(name => {
+    const item = output.contracts[`contracts/${name}.sol`][name];
+    return [name, {
+      contractName: name, abi: item.abi, bytecode: `0x${item.evm.bytecode.object}`,
+      deployedBytecode: `0x${item.evm.deployedBytecode.object}`,
+      immutableReferences: item.evm.deployedBytecode.immutableReferences ?? {},
+    }];
+  }));
+  compiled.DocumentRegistry = {
+    contractName: 'DocumentRegistry', abi: artifact.abi, bytecode: artifact.bytecode,
+    deployedBytecode: artifact.deployedBytecode, contractVersion: artifact.contractVersion,
+    immutableReferences: {},
+  };
+  return compiled;
+}
+
+export function artifactHash(compiled = compileInstitutional()) {
+  return fingerprint(Object.fromEntries(Object.entries(compiled).map(([name, item]) => [name, {
+    bytecode: item.bytecode, deployedBytecode: item.deployedBytecode, abi: item.abi,
+  }])));
+}
+
 const E2E_GAS = {
   open: 90_000n, deliver: 140_000n, acknowledge: 70_000n, decide: 90_000n, register: 100_000n, finalize: 180_000n,
+};
+const E2E_WRITE_GAS = {
+  requester: E2E_GAS.open, source: E2E_GAS.deliver, receiver: E2E_GAS.acknowledge,
+  reviewerDecide: E2E_GAS.decide, reviewerFinalize: E2E_GAS.finalize, registrar: E2E_GAS.register,
 };
 
 function buffered(gas) { return (gas * 120n + 99n) / 100n; }
 
-export function projectedE2eBudget(gasPrice, runs = 2) {
-  const perRun = {
-    requester: buffered(E2E_GAS.open) * gasPrice,
-    source: buffered(E2E_GAS.deliver) * gasPrice,
-    receiver: buffered(E2E_GAS.acknowledge) * gasPrice,
-    reviewer: (buffered(E2E_GAS.decide) + buffered(E2E_GAS.finalize)) * gasPrice,
-    verifier: 0n,
-    registrar: (buffered(E2E_GAS.register) * 2n) * gasPrice,
-    owner: 0n,
+export function projectedE2eBudget(gasPrice) {
+  const fee = writes => {
+    const table = {
+      requester: buffered(E2E_WRITE_GAS.requester),
+      source: buffered(E2E_WRITE_GAS.source),
+      receiver: buffered(E2E_WRITE_GAS.receiver),
+      reviewer: 0n,
+      registrar: buffered(E2E_WRITE_GAS.registrar),
+      verifier: 0n,
+      owner: 0n,
+    };
+    return table;
   };
-  return Object.fromEntries(Object.entries(perRun).map(([role, fee]) => [role, {
-    runs, feeWei: (fee * BigInt(runs)).toString(), feeAvax: formatEther(fee * BigInt(runs)),
-    writesPerRun: role === 'reviewer' || role === 'registrar' ? 2 : role === 'verifier' || role === 'owner' ? 0 : 1,
+  const scenarioFee = (scenario, role) => {
+    if (role === 'reviewer') {
+      const decide = scenario.reviewer >= 1 ? buffered(E2E_WRITE_GAS.reviewerDecide) : 0n;
+      const finalize = scenario.reviewer >= 2 ? buffered(E2E_WRITE_GAS.reviewerFinalize) : 0n;
+      return (decide + finalize) * gasPrice;
+    }
+    return buffered(role === 'registrar' ? E2E_WRITE_GAS.registrar : (E2E_WRITE_GAS[role] ?? 0n)) * gasPrice * BigInt(scenario[role] ?? 0);
+  };
+  const scenarios = Object.fromEntries(Object.entries(E2E_SCENARIOS).map(([name, scenario]) => [name, {
+    writes: scenario,
+    fees: Object.fromEntries(Object.keys(scenario).map(role => [role, {
+      writes: scenario[role], feeWei: scenarioFee(scenario, role).toString(), feeAvax: formatEther(scenarioFee(scenario, role)),
+    }])),
   }]));
+  const combined = Object.fromEntries(['owner', 'registrar', 'requester', 'source', 'receiver', 'reviewer', 'verifier'].map(role => {
+    const feeWei = scenarioFee(E2E_SCENARIOS.rejection, role) + scenarioFee(E2E_SCENARIOS.approval, role);
+    return [role, {
+      writes: E2E_SCENARIOS.rejection[role] + E2E_SCENARIOS.approval[role],
+      feeWei: feeWei.toString(), feeAvax: formatEther(feeWei),
+    }];
+  }));
+  void fee;
+  return { kind: 'projected', scenarios, twoE2e: combined };
 }
 
 function inspectSecretPath(path, { directory = false } = {}) {
@@ -208,7 +286,8 @@ function secretFile(path, maxBytes) {
 export async function readOwnerPasswordInteractive() {
   ensure(stdin.isTTY && stdout.isTTY, 'OWNER_PASSWORD_TTY_REQUIRED');
   stdout.write('Contraseña del keystore Owner (no se muestra): ');
-  const muted = new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
+    let buffer = '';
     const onData = char => {
       const text = char.toString('utf8');
       if (text === '\n' || text === '\r' || text === '\u0004') {
@@ -224,56 +303,49 @@ export async function readOwnerPasswordInteractive() {
       } else if (text === '\u007f') buffer = buffer.slice(0, -1);
       else buffer += text;
     };
-    let buffer = '';
     stdin.setRawMode(true);
     stdin.resume();
     stdin.on('data', onData);
   });
-  return muted;
+}
+
+async function decryptWallet(path, password, failCode) {
+  let parsed;
+  try { parsed = JSON.parse(readFileSync(path, 'utf8')); }
+  catch { throw new GatewayError('KEYSTORE_UNREADABLE'); }
+  const { address: _declared, ...payload } = parsed;
+  let account;
+  try { account = await decryptKeystoreJson(JSON.stringify(payload), password); }
+  catch { throw new GatewayError(failCode); }
+  return new Wallet(account.privateKey);
 }
 
 async function unlockOwner(env, expected, readPassword) {
-  const path = env.FOJASIA_OWNER_KEYSTORE;
-  inspectKeystoreAddress(path, expected, 'OWNER');
+  inspectKeystoreAddress(env.FOJASIA_OWNER_KEYSTORE, expected, 'OWNER');
   const password = await readPassword();
   ensure(typeof password === 'string' && password.length > 0, 'OWNER_PASSWORD_REQUIRED');
-  try {
-    const wallet = await Wallet.fromEncryptedJson(readFileSync(path, 'utf8'), password);
-    ensure(wallet.address === expected, 'OWNER_KEYSTORE_ADDRESS_MISMATCH');
-    return wallet;
-  } catch (error) {
-    if (error instanceof GatewayError) throw error;
-    throw new GatewayError('OWNER_UNLOCK_FAILED');
-  }
+  const wallet = await decryptWallet(env.FOJASIA_OWNER_KEYSTORE, password, 'OWNER_UNLOCK_FAILED');
+  ensure(wallet.address === expected, 'OWNER_DERIVED_ADDRESS_MISMATCH');
+  return wallet;
 }
 
 async function unlockRegistrar(env, expected) {
   inspectKeystoreAddress(env.FOJASIA_KEYSTORE, expected, 'REGISTRAR');
   const password = secretFile(env.FOJASIA_PASSWORD_FILE, 65536).replace(/\r?\n$/, '');
-  try {
-    const wallet = await Wallet.fromEncryptedJson(readFileSync(env.FOJASIA_KEYSTORE, 'utf8'), password);
-    ensure(wallet.address === expected, 'REGISTRAR_KEYSTORE_ADDRESS_MISMATCH');
-    return wallet;
-  } catch (error) {
-    if (error instanceof GatewayError) throw error;
-    throw new GatewayError('SIGNER_UNLOCK_FAILED');
-  }
+  const wallet = await decryptWallet(env.FOJASIA_KEYSTORE, password, 'SIGNER_UNLOCK_FAILED');
+  ensure(wallet.address === expected, 'REGISTRAR_DERIVED_ADDRESS_MISMATCH');
+  return wallet;
 }
 
-function artifacts() {
-  const compiled = compileFlow();
-  return {
-    ...compiled,
-    DocumentRegistry: {
-      contractName: 'DocumentRegistry', abi: artifact.abi, bytecode: artifact.bytecode,
-      deployedBytecode: artifact.deployedBytecode, contractVersion: artifact.contractVersion,
-    },
-  };
+function inspectCustody(env, validated) {
+  const custody = { owner: { configured: false }, registrar: { configured: false } };
+  if (env.FOJASIA_OWNER_KEYSTORE) custody.owner = { configured: true, ...inspectKeystoreAddress(env.FOJASIA_OWNER_KEYSTORE, validated.owner, 'OWNER') };
+  if (env.FOJASIA_KEYSTORE) custody.registrar = { configured: true, ...inspectKeystoreAddress(env.FOJASIA_KEYSTORE, validated.registrar, 'REGISTRAR') };
+  return custody;
 }
 
 function constructorData(compiled, name, args) {
-  const iface = new Interface(compiled[name].abi);
-  return compiled[name].bytecode + iface.encodeDeploy(args).slice(2);
+  return compiled[name].bytecode + new Interface(compiled[name].abi).encodeDeploy(args).slice(2);
 }
 
 function callData(compiled, name, method, args) {
@@ -282,6 +354,20 @@ function callData(compiled, name, method, args) {
 
 async function rpcQuantity(rpc, method, params = []) {
   return BigInt(await rpc.call(method, params));
+}
+
+async function inspectNetwork(rpc, rpcConfig) {
+  await rpc.checkChain(43113);
+  const netVersion = await rpc.call('net_version').catch(() => '43113');
+  ensure(String(netVersion) === '43113' || Number(netVersion) === 43113, 'NETWORK_REFERENCE_MISMATCH');
+  if (rpcConfig.rpcKind === 'fuji-https') {
+    const url = new URL(rpcConfig.url);
+    ensure(url.protocol === 'https:', 'HTTPS_RPC_REQUIRED');
+  }
+  return {
+    chainId: 43113, netVersion: String(netVersion), rpcKind: rpcConfig.rpcKind,
+    profileId: INSTITUTIONAL_PROFILE, canonicalNetwork: 'avalanche-fuji-c-chain',
+  };
 }
 
 async function inspectHistorical(rpc, historical) {
@@ -305,42 +391,36 @@ function projectedCallGas(kind) {
 
 async function estimateStep(rpc, compiled, plan, config, addresses, gasPrice, maxFee) {
   const from = plan.signer === 'owner' ? config.owner : config.registrar;
-  let data;
-  let to;
   let estimated = projectedCallGas(plan.kind);
   let source = 'projected';
   try {
-    if (plan.kind === 'deploy' && plan.contract === 'ParticipantRegistry') {
-      data = constructorData(compiled, 'ParticipantRegistry', [config.owner]);
-      estimated = await rpcQuantity(rpc, 'eth_estimateGas', [{ from, data, value: '0x0' }]);
+    if (plan.kind === 'deploy' && (plan.contract === 'ParticipantRegistry' || plan.contract === 'DocumentRegistry')) {
+      const args = plan.contract === 'ParticipantRegistry' ? [config.owner] : [config.registrar];
+      estimated = await rpcQuantity(rpc, 'eth_estimateGas', [{ from, data: constructorData(compiled, plan.contract, args), value: '0x0' }]);
       source = 'rpc';
-    } else if (plan.kind === 'deploy' && plan.contract === 'DocumentRegistry') {
-      data = constructorData(compiled, 'DocumentRegistry', [config.registrar]);
-      estimated = await rpcQuantity(rpc, 'eth_estimateGas', [{ from, data, value: '0x0' }]);
-      source = 'rpc';
-    } else if (plan.kind === 'deploy' && addresses[plan.contract === 'HandoffRegistry' || plan.contract === 'CaseRegistry' ? 'ParticipantRegistry' : plan.contract === 'ApprovalRegistry' ? 'CaseRegistry' : 'ApprovalRegistry']) {
+    } else if (plan.kind === 'deploy') {
       const args = deployArgs(plan.contract, addresses, config);
       if (args) {
-        data = constructorData(compiled, plan.contract, args);
-        estimated = await rpcQuantity(rpc, 'eth_estimateGas', [{ from, data, value: '0x0' }]);
+        estimated = await rpcQuantity(rpc, 'eth_estimateGas', [{ from, data: constructorData(compiled, plan.contract, args), value: '0x0' }]);
         source = 'rpc';
       }
-    } else if (plan.kind === 'call' && addresses[plan.contract]) {
-      to = addresses[plan.contract];
-      data = callData(compiled, plan.contract, plan.method, callArgs(plan, addresses, config));
-      estimated = await rpcQuantity(rpc, 'eth_estimateGas', [{ from, to, data, value: '0x0' }]);
+    } else if (addresses[plan.contract]) {
+      estimated = await rpcQuantity(rpc, 'eth_estimateGas', [{
+        from, to: addresses[plan.contract], data: callData(compiled, plan.contract, plan.method, callArgs(plan, addresses, config)), value: '0x0',
+      }]);
       source = 'rpc';
     }
   } catch {
     source = 'projected';
     estimated = projectedCallGas(plan.kind);
   }
-  const gasLimit = (estimated * 120n + 99n) / 100n;
+  const gasLimit = buffered(estimated);
   const cost = gasLimit * gasPrice;
   ensure(gasLimit > 0n && gasLimit <= 2_000_000n && cost <= maxFee, 'TEST_GAS_BUDGET_EXCEEDED');
   return {
     step: plan.key, signer: plan.signer, from, gasEstimate: estimated.toString(),
-    gasLimit: gasLimit.toString(), feeWei: cost.toString(), feeAvax: formatEther(cost), source,
+    gasLimit: gasLimit.toString(), feeWei: cost.toString(), feeAvax: formatEther(cost),
+    source, kind: source === 'rpc' ? 'estimate' : 'projection',
   };
 }
 
@@ -359,10 +439,7 @@ function deployArgs(name, addresses, config) {
 }
 
 function callArgs(plan, addresses, config) {
-  if (plan.method === 'addOrganization') {
-    const org = plan.key.split('.').at(-1);
-    return [config.organizations[org]];
-  }
+  if (plan.method === 'addOrganization') return [config.organizations[plan.key.split('.').at(-1)]];
   if (plan.method === 'setRole') {
     const role = plan.key.split('.').at(-1);
     return [config.organizations[ROLE_ORGANIZATION[role]], config.roles[role], ROLE_INDEX[role], true];
@@ -371,84 +448,121 @@ function callArgs(plan, addresses, config) {
   throw new GatewayError('UNKNOWN_STEP');
 }
 
+function budgetFromEstimates(estimates) {
+  const ownerCost = estimates.filter(item => item.signer === 'owner').reduce((sum, item) => sum + BigInt(item.feeWei), 0n);
+  const registrarCost = estimates.filter(item => item.signer === 'registrar').reduce((sum, item) => sum + BigInt(item.feeWei), 0n);
+  const total = ownerCost + registrarCost;
+  ensure(estimates.every(item => BigInt(item.feeWei) <= parseEther(BUDGET_LIMITS.maxTransactionFeeAvax)), 'TEST_GAS_BUDGET_EXCEEDED');
+  ensure(ownerCost <= parseEther(BUDGET_LIMITS.ownerMaxFeeAvax), 'OWNER_BUDGET_EXCEEDED');
+  ensure(registrarCost <= parseEther(BUDGET_LIMITS.registrarMaxFeeAvax), 'REGISTRAR_BUDGET_EXCEEDED');
+  ensure(total <= parseEther(BUDGET_LIMITS.maxTotalFeeAvax), 'TOTAL_BUDGET_EXCEEDED');
+  return { ownerCost, registrarCost, total };
+}
+
+export function loadAuthorization(path) {
+  ensure(typeof path === 'string' && path.length > 0, 'PREPARE_ONLY');
+  inspectSecretPath(path);
+  inspectSecretPath(dirname(path), { directory: true });
+  return jsonFile(path);
+}
+
+export function assertAuthorization(authorization, expected) {
+  ensure(authorization && typeof authorization === 'object', 'PREPARE_ONLY');
+  ensure(authorization.schemaVersion === '1.0.0' && authorization.issue === 77, 'AUTHORIZATION_MISMATCH');
+  ensure(authorization.commit === expected.commit, 'AUTHORIZATION_COMMIT_MISMATCH');
+  ensure(authorization.planHash === expected.planHash, 'AUTHORIZATION_PLAN_MISMATCH');
+  ensure(authorization.artifactHash === expected.artifactHash, 'AUTHORIZATION_ARTIFACT_MISMATCH');
+  ensure(authorization.chainId === 43113, 'AUTHORIZATION_CHAIN_MISMATCH');
+  ensure(authorization.profileId === INSTITUTIONAL_PROFILE, 'AUTHORIZATION_PROFILE_MISMATCH');
+  ensure(authorization.rpcUrl === expected.rpcUrl, 'AUTHORIZATION_RPC_MISMATCH');
+  ensure(authorization.owner === expected.owner && authorization.registrar === expected.registrar, 'AUTHORIZATION_SIGNER_MISMATCH');
+  ensure(Array.isArray(authorization.operations) && authorization.operations.join() === AUTHORIZED_OPERATIONS.join(), 'AUTHORIZATION_OPERATIONS_MISMATCH');
+  ensure(authorization.budget?.maxTransactionFeeAvax === BUDGET_LIMITS.maxTransactionFeeAvax, 'AUTHORIZATION_BUDGET_MISMATCH');
+  ensure(authorization.budget?.maxTotalFeeAvax === BUDGET_LIMITS.maxTotalFeeAvax, 'AUTHORIZATION_BUDGET_MISMATCH');
+  ensure(authorization.budget?.ownerMaxFeeAvax === BUDGET_LIMITS.ownerMaxFeeAvax, 'AUTHORIZATION_BUDGET_MISMATCH');
+  ensure(authorization.budget?.registrarMaxFeeAvax === BUDGET_LIMITS.registrarMaxFeeAvax, 'AUTHORIZATION_BUDGET_MISMATCH');
+  ensure(typeof authorization.expiresAt === 'string' && Date.parse(authorization.expiresAt) > Date.now(), 'AUTHORIZATION_EXPIRED');
+  return true;
+}
+
+function assertFujiWriteAllowed(rpcConfig, env, expected) {
+  if (rpcConfig.rpcKind !== 'fuji-https') return { mode: 'anvil' };
+  const path = env[AUTHORIZATION_FILE_ENV];
+  ensure(typeof path === 'string' && path.length > 0, 'PREPARE_ONLY');
+  const authorization = loadAuthorization(path);
+  assertAuthorization(authorization, { ...expected, rpcUrl: rpcConfig.url });
+  return { mode: 'authorized', authorization };
+}
+
 export async function preflight({ catalog, publicConfig, env = process.env, allowAnvil = false }) {
   const validated = validatePublicPlan(publicConfig);
   const rpcConfig = institutionalProfile(catalog, env);
   if (rpcConfig.rpcKind === 'anvil-loopback') ensure(allowAnvil, 'ANVIL_RPC_REJECTED_FOR_FUJI');
   if (rpcConfig.rpcKind === 'fuji-https') ensure(!allowAnvil, 'FUJI_RPC_REQUIRED');
   const rpc = new Rpc(rpcConfig);
-  await rpc.checkChain(43113);
+  const network = await inspectNetwork(rpc, rpcConfig);
   const latestBlockNumber = Number(await rpcQuantity(rpc, 'eth_blockNumber'));
-  const compiled = artifacts();
+  const compiled = compileInstitutional();
   const historical = rpcConfig.rpcKind === 'fuji-https'
     ? await inspectHistorical(rpc, validated.historical)
     : { skipped: true, reason: 'ANVIL_HAS_NO_HISTORICAL_FUJI_REGISTRY', expected: validated.historical };
   const walletBalances = {};
-  for (const [role, account] of Object.entries({
-    owner: validated.owner, registrar: validated.registrar, ...validated.roles,
-  })) {
+  for (const [role, account] of Object.entries({ owner: validated.owner, registrar: validated.registrar, ...validated.roles })) {
     if (!account) continue;
     const wei = await rpcQuantity(rpc, 'eth_getBalance', [account, 'latest']);
     walletBalances[role] = { address: account, wei: wei.toString(), avax: formatEther(wei) };
   }
-  const ownerBalance = BigInt(walletBalances.owner.wei);
-  const registrarBalance = BigInt(walletBalances.registrar.wei);
   const gasPrice = await rpcQuantity(rpc, 'eth_gasPrice');
   ensure(gasPrice > 0n, 'INVALID_GAS_PRICE');
-  const maxFee = parseEther(rpcConfig.maxTransactionFeeAvax ?? '0.01');
-  const merged = { ...validated, organizations: validated.organizations, roles: validated.roles };
+  const maxFee = parseEther(rpcConfig.maxTransactionFeeAvax ?? BUDGET_LIMITS.maxTransactionFeeAvax);
   const estimates = [];
-  for (const step of PLAN) estimates.push(await estimateStep(rpc, compiled, step, merged, {}, gasPrice, maxFee));
-  const ownerCost = estimates.filter(item => item.signer === 'owner').reduce((sum, item) => sum + BigInt(item.feeWei), 0n);
-  const registrarCost = estimates.filter(item => item.signer === 'registrar').reduce((sum, item) => sum + BigInt(item.feeWei), 0n);
-  const custody = { owner: { configured: false }, registrar: { configured: false } };
-  if (env.FOJASIA_OWNER_KEYSTORE) custody.owner = { configured: true, ...inspectKeystoreAddress(env.FOJASIA_OWNER_KEYSTORE, validated.owner, 'OWNER') };
-  if (env.FOJASIA_KEYSTORE) custody.registrar = { configured: true, ...inspectKeystoreAddress(env.FOJASIA_KEYSTORE, validated.registrar, 'REGISTRAR') };
+  for (const step of PLAN) estimates.push(await estimateStep(rpc, compiled, step, validated, {}, gasPrice, maxFee));
+  const costs = budgetFromEstimates(estimates);
+  const custody = inspectCustody(env, validated);
+  const e2eBudget = projectedE2eBudget(gasPrice);
   const pending = [];
   if (!validated.rolesComplete) pending.push('ROLE_ADDRESSES_PENDING');
   if (!custody.owner.configured) pending.push('OWNER_KEYSTORE_PENDING');
   if (!custody.registrar.configured) pending.push('REGISTRAR_KEYSTORE_PENDING');
-  if (ownerBalance < ownerCost) pending.push('OWNER_TEST_AVAX_INSUFFICIENT');
-  if (registrarBalance < registrarCost) pending.push('REGISTRAR_TEST_AVAX_INSUFFICIENT');
+  if (BigInt(walletBalances.owner.wei) < costs.ownerCost) pending.push('OWNER_TEST_AVAX_INSUFFICIENT');
+  if (BigInt(walletBalances.registrar.wei) < costs.registrarCost) pending.push('REGISTRAR_TEST_AVAX_INSUFFICIENT');
+  const e2ePending = [];
+  if (validated.roles.source && BigInt(walletBalances.source?.wei ?? 0) === 0n) e2ePending.push('SOURCE_TEST_AVAX_INSUFFICIENT');
+  if (validated.roles.reviewer && BigInt(walletBalances.reviewer?.wei ?? 0) === 0n) e2ePending.push('REVIEWER_TEST_AVAX_INSUFFICIENT');
   pending.push('PENDING_CTO_AUTHORIZATION');
   return {
-    status: 'prepare_only',
-    gate: 'PREPARE_ONLY',
-    authorization: 'PENDING_CTO_AUTHORIZATION',
+    status: 'prepare_only', gate: 'PREPARE_ONLY', authorization: 'PENDING_CTO_AUTHORIZATION',
     deploymentReady: pending.filter(item => item !== 'PENDING_CTO_AUTHORIZATION').length === 0,
-    result: pending.filter(item => item !== 'PENDING_CTO_AUTHORIZATION').length === 0
-      ? 'FUJI_DEPLOYMENT_READY' : 'FUJI_DEPLOYMENT_BLOCKED',
-    chainId: 43113,
-    rpcKind: rpcConfig.rpcKind,
-    profileId: INSTITUTIONAL_PROFILE,
-    activeProfileUnchanged: catalog.activeProfile,
-    latestBlockNumber,
-    owner: validated.owner,
-    registrar: validated.registrar,
+    e2eReady: e2ePending.length === 0,
+    result: pending.filter(item => item !== 'PENDING_CTO_AUTHORIZATION').length === 0 ? 'FUJI_DEPLOYMENT_READY' : 'FUJI_DEPLOYMENT_BLOCKED',
+    chainId: 43113, network, rpcKind: rpcConfig.rpcKind, profileId: INSTITUTIONAL_PROFILE,
+    activeProfileUnchanged: catalog.activeProfile, latestBlockNumber,
+    commit: currentCommit(), artifactHash: artifactHash(compiled),
+    owner: validated.owner, registrar: validated.registrar,
     balances: {
-      ownerWei: ownerBalance.toString(), registrarWei: registrarBalance.toString(),
-      ownerAvax: formatEther(ownerBalance), registrarAvax: formatEther(registrarBalance),
+      ownerWei: walletBalances.owner.wei, registrarWei: walletBalances.registrar.wei,
+      ownerAvax: walletBalances.owner.avax, registrarAvax: walletBalances.registrar.avax,
     },
     wallets: walletBalances,
     planHash: validated.rolesComplete ? canonicalPlanHash(publicConfig) : null,
-    e2eBudget: projectedE2eBudget(gasPrice, 2),
-    historicalDocumentRegistry: historical,
-    organizations: validated.organizations,
-    roles: validated.roles,
-    rolesComplete: validated.rolesComplete,
+    e2eBudget, e2ePending, historicalDocumentRegistry: historical,
+    organizations: validated.organizations, roles: validated.roles, rolesComplete: validated.rolesComplete,
     custody,
     plan: PLAN.map((step, index) => ({ order: index + 1, ...step, estimate: estimates[index] })),
     budget: {
       gasPriceWei: gasPrice.toString(),
-      maxTransactionFeeAvax: rpcConfig.maxTransactionFeeAvax ?? '0.01',
-      ownerFeeAvax: formatEther(ownerCost),
-      registrarFeeAvax: formatEther(registrarCost),
-      totalFeeAvax: formatEther(ownerCost + registrarCost),
+      maxTransactionFeeAvax: BUDGET_LIMITS.maxTransactionFeeAvax,
+      maxTotalFeeAvax: BUDGET_LIMITS.maxTotalFeeAvax,
+      ownerFeeAvax: formatEther(costs.ownerCost),
+      registrarFeeAvax: formatEther(costs.registrarCost),
+      totalFeeAvax: formatEther(costs.total),
+      ownerLimitAvax: BUDGET_LIMITS.ownerMaxFeeAvax,
+      registrarLimitAvax: BUDGET_LIMITS.registrarMaxFeeAvax,
       transactions: PLAN.length,
+      projections: estimates.filter(item => item.kind === 'projection').length,
+      estimates: estimates.filter(item => item.kind === 'estimate').length,
     },
-    pending,
-    signed: false,
-    broadcast: false,
+    pending, signed: false, broadcast: false,
   };
 }
 
@@ -460,6 +574,12 @@ function publicOp(op, reason) {
   };
 }
 
+function publicDescriptorSafe(value) {
+  const text = JSON.stringify(value);
+  ensure(!/rawTransaction|privateKey|mnemonic/i.test(text), 'PUBLIC_OUTPUT_CONTAINS_SECRET');
+  return value;
+}
+
 async function confirmReceipt(rpc, op) {
   const receipt = await rpc.call('eth_getTransactionReceipt', [op.txHash]);
   if (!receipt) return undefined;
@@ -469,8 +589,9 @@ async function confirmReceipt(rpc, op) {
   const block = await rpc.call('eth_getBlockByNumber', [receipt.blockNumber, false]);
   ensure(block?.hash?.toLowerCase() === receipt.blockHash.toLowerCase(), 'RECEIPT_NOT_CANONICAL');
   const tx = await rpc.call('eth_getTransactionByHash', [op.txHash]);
-  ensure(tx && getAddress(tx.from) === op.sender && BigInt(tx.value) === 0n, 'TRANSACTION_MISMATCH');
+  ensure(tx && getAddress(tx.from) === op.sender && Number(BigInt(tx.nonce)) === op.nonce && BigInt(tx.value) === 0n, 'TRANSACTION_MISMATCH');
   ensure((tx.input ?? tx.data)?.toLowerCase() === op.data.toLowerCase(), 'TRANSACTION_MISMATCH');
+  ensure(keccak256(op.rawTransaction) === op.txHash, 'SIGNED_HASH_MISMATCH');
   if (op.kind === 'deploy') {
     ensure(tx.to == null && getAddress(receipt.contractAddress) === op.destination.contractAddress, 'DEPLOYMENT_MISMATCH');
     const code = await rpc.call('eth_getCode', [op.destination.contractAddress, 'latest']);
@@ -488,9 +609,8 @@ async function confirmReceipt(rpc, op) {
 }
 
 async function sendRaw(rpc, raw) {
-  try {
-    return await rpc.call('eth_sendRawTransaction', [raw]);
-  } catch (error) {
+  try { return await rpc.call('eth_sendRawTransaction', [raw]); }
+  catch (error) {
     if (error instanceof GatewayError && error.code === 'RPC_REJECTED') return 'ALREADY_KNOWN_OR_REJECTED';
     throw error;
   }
@@ -510,33 +630,28 @@ async function reconcile(store, op, rpc, waitMs) {
     }
     if (Date.now() < until) await sleep(Math.min(250, until - Date.now()));
   } while (Date.now() < until);
-  op.state = 'uncertain'; store.update(op);
+  const nonce = Number(await rpcQuantity(rpc, 'eth_getTransactionCount', [op.sender, 'latest']));
+  if (nonce > op.nonce) {
+    op.state = 'inconsistent'; store.update(op);
+    return publicOp(op, 'NONCE_CONSUMED_WITHOUT_RECEIPT');
+  }
+  op.state = op.state === 'prepared' ? 'pending' : 'uncertain';
+  store.update(op);
   return publicOp(op, 'RECONCILIATION_PENDING');
 }
 
-function assertFujiWriteAllowed(rpcConfig, env) {
-  if (rpcConfig.rpcKind === 'fuji-https') {
-    ensure(env[AUTHORIZATION_ENV] === AUTHORIZATION_VALUE, 'PREPARE_ONLY');
-  }
-}
-
-async function prepareOperation({ store, rpc, wallet, plan, data, to, nonceHint, maxFee, gasPrice }) {
+async function prepareOperation({ store, rpc, wallet, plan, data, to, maxFee, gasPrice }) {
   return store.transaction(async () => {
     const existing = store.get(plan.key);
     if (existing) return existing;
     ensure(!store.outstanding(wallet.address, 43113), 'SIGNER_HAS_UNRESOLVED_TRANSACTION');
     const nonce = Number(await rpcQuantity(rpc, 'eth_getTransactionCount', [wallet.address, 'pending']));
-    if (nonceHint != null) ensure(nonce === nonceHint, 'NONCE_MISMATCH');
-    const destinationAddress = plan.kind === 'deploy'
-      ? getCreateAddress({ from: wallet.address, nonce })
-      : to;
+    const destinationAddress = plan.kind === 'deploy' ? getCreateAddress({ from: wallet.address, nonce }) : to;
     if (plan.kind === 'deploy') {
-      const code = await rpc.call('eth_getCode', [destinationAddress, 'latest']);
-      ensure(code === '0x', 'CREATE_ADDRESS_ALREADY_USED');
+      ensure((await rpc.call('eth_getCode', [destinationAddress, 'latest'])) === '0x', 'CREATE_ADDRESS_ALREADY_USED');
     }
-    const call = { from: wallet.address, data, value: '0x0', ...(to ? { to } : {}) };
-    const estimate = await rpcQuantity(rpc, 'eth_estimateGas', [call]);
-    const gasLimit = (estimate * 120n + 99n) / 100n;
+    const estimate = await rpcQuantity(rpc, 'eth_estimateGas', [{ from: wallet.address, data, value: '0x0', ...(to ? { to } : {}) }]);
+    const gasLimit = buffered(estimate);
     const cost = gasLimit * gasPrice;
     ensure(gasLimit > 0n && gasLimit <= 2_000_000n && cost <= maxFee, 'TEST_GAS_BUDGET_EXCEEDED');
     ensure(await rpcQuantity(rpc, 'eth_getBalance', [wallet.address, 'latest']) >= cost, 'INSUFFICIENT_TEST_AVAX');
@@ -565,19 +680,19 @@ async function executeStep({ store, rpc, wallet, plan, data, to, maxFee, gasPric
     ensure(confirmed?.receipt, 'CONFIRMED_RECEIPT_MISSING');
     return publicOp(op);
   }
-  if (op.state === 'prepared' || op.state === 'uncertain' || op.state === 'submitted') {
+  if (op.state === 'prepared' || op.state === 'uncertain' || op.state === 'submitted' || op.state === 'pending') {
     const seen = await confirmReceipt(rpc, op);
+    if (seen?.failed) {
+      op.state = 'failed'; store.update(op);
+      return publicOp(op, 'TRANSACTION_REVERTED');
+    }
     if (seen?.receipt) {
       op.receipt = seen.receipt; op.state = 'confirmed'; store.update(op);
       return publicOp(op);
     }
-    if (op.state === 'prepared') {
-      op.state = 'uncertain'; store.update(op);
-    }
+    if (op.state === 'prepared') { op.state = 'uncertain'; store.update(op); }
     const returned = await sendRaw(rpc, op.rawTransaction);
-    if (returned !== 'ALREADY_KNOWN_OR_REJECTED') {
-      ensure(returned?.toLowerCase() === op.txHash.toLowerCase(), 'BROADCAST_HASH_MISMATCH');
-    }
+    if (returned !== 'ALREADY_KNOWN_OR_REJECTED') ensure(returned?.toLowerCase() === op.txHash.toLowerCase(), 'BROADCAST_HASH_MISMATCH');
     if (simulateTimeoutAfterSubmit === plan.key) {
       op.state = 'uncertain'; store.update(op);
       return publicOp(op, 'SIMULATED_POST_SUBMIT_TIMEOUT');
@@ -587,21 +702,59 @@ async function executeStep({ store, rpc, wallet, plan, data, to, maxFee, gasPric
   return reconcile(store, op, rpc, waitMs);
 }
 
-async function readAddresses(rpc, compiled, store) {
+async function readAddresses(store) {
   const addresses = {};
-  for (const name of ['ParticipantRegistry', 'HandoffRegistry', 'DocumentRegistry', 'CaseRegistry', 'ApprovalRegistry', 'ManifestRegistry']) {
+  for (const name of FLOW_CONTRACTS.concat('DocumentRegistry')) {
     const op = store.get(`${name}.deploy`);
     if (op?.state === 'confirmed') addresses[name] = op.destination.contractAddress;
   }
   return addresses;
 }
 
+function expectedImmutables(name, addresses, config) {
+  if (name === 'ParticipantRegistry') return [config.owner];
+  if (name === 'HandoffRegistry' || name === 'CaseRegistry') return [addresses.ParticipantRegistry];
+  if (name === 'ApprovalRegistry') return [addresses.CaseRegistry, addresses.HandoffRegistry];
+  if (name === 'ManifestRegistry') return [addresses.DocumentRegistry, addresses.ApprovalRegistry];
+  return [];
+}
+
+export function verifyRuntimeCode(compiled, name, onchainCode, expectedValues) {
+  const expected = compiled[name].deployedBytecode.toLowerCase();
+  const actual = onchainCode.toLowerCase();
+  ensure(actual.startsWith('0x') && actual.length === expected.length, 'CONTRACT_CODE_MISMATCH');
+  const refs = compiled[name].immutableReferences ?? {};
+  const maskedExpected = expected.slice(2).split('');
+  const maskedActual = actual.slice(2).split('');
+  const found = [];
+  for (const slots of Object.values(refs)) {
+    for (const slot of slots) {
+      const start = slot.start * 2;
+      const length = slot.length * 2;
+      const value = `0x${actual.slice(2).slice(start, start + length)}`;
+      found.push(getAddress(`0x${value.slice(-40)}`));
+      for (let i = 0; i < length; i++) {
+        maskedExpected[start + i] = '0';
+        maskedActual[start + i] = '0';
+      }
+    }
+  }
+  ensure(maskedExpected.join('') === maskedActual.join(''), 'CONTRACT_CODE_MISMATCH');
+  const uniqueFound = [...new Set(found)];
+  for (const value of expectedValues) ensure(uniqueFound.includes(getAddress(value)), 'IMMUTABLE_MISMATCH');
+  return { codeHash: keccak256(onchainCode), immutables: uniqueFound };
+}
+
 async function validateDependencies(rpc, compiled, addresses, config) {
   const call = async (contract, abi, method, args = []) => {
     const data = new Interface(abi).encodeFunctionData(method, args);
-    const result = await rpc.call('eth_call', [{ to: contract, data }, 'latest']);
-    return new Interface(abi).decodeFunctionResult(method, result);
+    return new Interface(abi).decodeFunctionResult(method, await rpc.call('eth_call', [{ to: contract, data }, 'latest']));
   };
+  const verified = {};
+  for (const name of Object.keys(addresses)) {
+    const code = await rpc.call('eth_getCode', [addresses[name], 'latest']);
+    verified[name] = verifyRuntimeCode(compiled, name, code, expectedImmutables(name, addresses, config));
+  }
   ensure((await call(addresses.ParticipantRegistry, compiled.ParticipantRegistry.abi, 'admin'))[0] === config.owner, 'ADMIN_MISMATCH');
   ensure((await call(addresses.HandoffRegistry, compiled.HandoffRegistry.abi, 'participants'))[0] === addresses.ParticipantRegistry, 'HANDOFF_DEPENDENCY_MISMATCH');
   ensure((await call(addresses.CaseRegistry, compiled.CaseRegistry.abi, 'participants'))[0] === addresses.ParticipantRegistry, 'CASE_DEPENDENCY_MISMATCH');
@@ -617,58 +770,72 @@ async function validateDependencies(rpc, compiled, addresses, config) {
       config.organizations[organization], config.roles[role], ROLE_INDEX[role],
     ]))[0] === true, `ROLE_MISSING_${role}`);
   }
+  return verified;
+}
+
+function gatewayDescriptor(store, verified, registrar) {
+  const op = store.get('DocumentRegistry.deploy');
+  ensure(op?.state === 'confirmed' && op.receipt, 'DOCUMENT_REGISTRY_RECEIPT_REQUIRED');
+  return {
+    schemaVersion: '1.0.0', kind: 'deploy', state: 'confirmed', operationId: op.operationId,
+    destination: {
+      deploymentId: store.meta('deploymentId'), chainId: 43113,
+      contractAddress: op.destination.contractAddress, contractVersion: '1.0.0', abiVersion: '1.0.0',
+      codeHash: verified.DocumentRegistry.codeHash, rpcProfileId: INSTITUTIONAL_PROFILE,
+    },
+    txHash: op.txHash, registrar, receipt: op.receipt, activated: false,
+  };
+}
+
+function openJournal(rpcConfig, planHash) {
+  const journalPath = rpcConfig.journal ?? '.fojasia/fuji-institutional/operations.sqlite';
+  const store = new InstitutionalJournal(journalPath, { planHash, deploymentId: randomUUID() });
+  store.lock();
+  return store;
 }
 
 export async function deployInstitutional({
-  catalog, publicConfig, env = process.env, allowAnvil = false, resumeOnly = false,
+  catalog, publicConfig, env = process.env, allowAnvil = false,
   readOwnerPassword = readOwnerPasswordInteractive, simulateTimeoutAfterSubmit,
 }) {
   const validated = validatePublicPlan(publicConfig);
+  ensure(validated.rolesComplete, 'ROLE_ADDRESSES_PENDING');
   const rpcConfig = institutionalProfile(catalog, env);
   if (rpcConfig.rpcKind === 'anvil-loopback') ensure(allowAnvil, 'ANVIL_RPC_REJECTED_FOR_FUJI');
-  assertFujiWriteAllowed(rpcConfig, env);
-  ensure(validated.rolesComplete, 'ROLE_ADDRESSES_PENDING');
+  const compiled = compileInstitutional();
+  const planHash = canonicalPlanHash(publicConfig);
+  assertFujiWriteAllowed(rpcConfig, env, {
+    commit: currentCommit(), planHash, artifactHash: artifactHash(compiled),
+    owner: validated.owner, registrar: validated.registrar,
+  });
   const preview = await preflight({ catalog, publicConfig, env, allowAnvil });
+  ensure(preview.custody.owner.configured && preview.custody.registrar.configured, 'CUSTODY_REQUIRED');
+  const blockers = preview.pending.filter(item => item !== 'PENDING_CTO_AUTHORIZATION');
+  ensure(blockers.length === 0, blockers[0] ?? 'DEPLOYMENT_NOT_READY');
+  ensure(preview.plan.length === PLAN.length && PLAN.length === 15, 'UNAUTHORIZED_OPERATION');
+  ensure(preview.budget.transactions === 15, 'UNAUTHORIZED_OPERATION');
   const rpc = new Rpc(rpcConfig);
-  await rpc.checkChain(43113);
-  const compiled = artifacts();
-  const journal = rpcConfig.journal ?? '.fojasia/fuji-institutional/operations.sqlite';
-  mkdirSync(dirname(journal), { recursive: true, mode: 0o700 });
-  chmodSync(dirname(journal), 0o700);
-  const store = new Store(journal);
+  await inspectNetwork(rpc, rpcConfig);
+  const store = openJournal(rpcConfig, planHash);
   const wallets = {};
   const steps = [];
   try {
-    const maxFee = parseEther(rpcConfig.maxTransactionFeeAvax ?? '0.01');
+    const maxFee = parseEther(BUDGET_LIMITS.maxTransactionFeeAvax);
     for (const plan of PLAN) {
+      ensure(AUTHORIZED_OPERATIONS.includes(plan.key), 'UNAUTHORIZED_OPERATION');
       const existing = store.get(plan.key);
-      if (resumeOnly && plan === PLAN[0]) {
-        ensure(store.get(PLAN[0].key), 'RESUME_STATE_REQUIRED');
+      if (!existing && !wallets[plan.signer]) {
+        wallets[plan.signer] = plan.signer === 'owner'
+          ? await unlockOwner(env, validated.owner, readOwnerPassword)
+          : await unlockRegistrar(env, validated.registrar);
       }
-      if (!existing) {
-        ensure(!resumeOnly || store.get(PLAN[0].key), 'RESUME_STATE_REQUIRED');
-        if (!wallets[plan.signer]) {
-          wallets[plan.signer] = plan.signer === 'owner'
-            ? await unlockOwner(env, validated.owner, readOwnerPassword)
-            : await unlockRegistrar(env, validated.registrar);
-        }
-      }
-      const addresses = await readAddresses(rpc, compiled, store);
+      const addresses = await readAddresses(store);
       if (plan.key === 'CaseRegistry.setFinalizer') {
-        for (const name of ['ParticipantRegistry', 'HandoffRegistry', 'DocumentRegistry', 'CaseRegistry', 'ApprovalRegistry', 'ManifestRegistry']) {
+        for (const name of FLOW_CONTRACTS.concat('DocumentRegistry')) {
           ensure(addresses[name], 'DEPENDENCY_NOT_CONFIRMED');
-          const code = await rpc.call('eth_getCode', [addresses[name], 'latest']);
-          ensure(code && code !== '0x', 'FINALIZER_HAS_NO_CODE');
+          ensure((await rpc.call('eth_getCode', [addresses[name], 'latest'])) !== '0x', 'FINALIZER_HAS_NO_CODE');
         }
         await validateDependencies(rpc, compiled, addresses, validated);
-        const current = await rpc.call('eth_call', [{
-          to: addresses.CaseRegistry,
-          data: new Interface(compiled.CaseRegistry.abi).encodeFunctionData('finalizer'),
-        }, 'latest']);
-        const finalizer = new Interface(compiled.CaseRegistry.abi).decodeFunctionResult('finalizer', current)[0];
-        if (finalizer !== ZERO) {
-          ensure(getAddress(finalizer) === addresses.ManifestRegistry, 'FINALIZER_MISMATCH');
-        }
       }
       let data;
       let to;
@@ -686,16 +853,20 @@ export async function deployInstitutional({
           store, rpc, wallet, plan, data, to, maxFee, gasPrice,
           waitMs: rpcConfig.waitMs, simulateTimeoutAfterSubmit,
         });
+      if (existing?.state === 'confirmed') {
+        const confirmed = await confirmReceipt(rpc, existing);
+        ensure(confirmed?.receipt, 'CONFIRMED_RECEIPT_MISSING');
+      }
       steps.push(result);
       if (result.state !== 'confirmed') {
-        return {
+        return publicDescriptorSafe({
           status: 'incomplete', gate: rpcConfig.rpcKind === 'fuji-https' ? 'AUTHORIZED' : 'ANVIL',
-          reason: result.reason, steps, previewBudget: preview.budget,
-        };
+          reason: result.reason, steps, previewBudget: preview.budget, planHash,
+        });
       }
     }
-    const addresses = await readAddresses(rpc, compiled, store);
-    await validateDependencies(rpc, compiled, addresses, validated);
+    const addresses = await readAddresses(store);
+    const verified = await validateDependencies(rpc, compiled, addresses, validated);
     const finalizer = new Interface(compiled.CaseRegistry.abi).decodeFunctionResult(
       'finalizer',
       await rpc.call('eth_call', [{
@@ -704,32 +875,122 @@ export async function deployInstitutional({
       }, 'latest']),
     )[0];
     ensure(getAddress(finalizer) === addresses.ManifestRegistry, 'FINALIZER_MISMATCH');
-    return {
-      status: 'ok',
-      schemaVersion: '1.0.0',
-      flowId: 'FJ-0001',
+    return publicDescriptorSafe({
+      status: 'ok', schemaVersion: '1.0.0', flowId: 'FJ-0001',
       environment: rpcConfig.rpcKind === 'fuji-https' ? 'fuji-c-chain' : 'anvil',
-      chainId: 43113,
-      profileId: INSTITUTIONAL_PROFILE,
-      activeProfileUnchanged: catalog.activeProfile,
-      owner: validated.owner,
-      registrar: validated.registrar,
+      chainId: 43113, profileId: INSTITUTIONAL_PROFILE, activeProfileUnchanged: catalog.activeProfile,
+      planHash, deploymentId: store.meta('deploymentId'),
+      owner: validated.owner, registrar: validated.registrar,
       historicalDocumentRegistry: validated.historical,
-      organizations: validated.organizations,
-      roles: validated.roles,
+      organizations: validated.organizations, roles: validated.roles,
       contracts: Object.fromEntries(Object.entries(addresses).map(([name, contractAddress]) => [name, {
-        address: contractAddress,
-        abi: compiled[name].abi,
-        codeHash: keccak256(compiled[name].deployedBytecode),
+        address: contractAddress, abi: compiled[name].abi, codeHash: verified[name].codeHash,
       }])),
+      documentRegistry: gatewayDescriptor(store, verified, validated.registrar),
       finalizer: { caseRegistry: addresses.CaseRegistry, manifestRegistry: addresses.ManifestRegistry, configuredOnce: true },
       steps,
-    };
+    });
   } finally {
     store.close();
   }
 }
 
-export async function resumeInstitutional(options) {
-  return deployInstitutional({ ...options, resumeOnly: true });
+export async function resumeInstitutional({
+  catalog, publicConfig, env = process.env, allowAnvil = false,
+}) {
+  const validated = validatePublicPlan(publicConfig);
+  const rpcConfig = institutionalProfile(catalog, env);
+  if (rpcConfig.rpcKind === 'anvil-loopback') ensure(allowAnvil, 'ANVIL_RPC_REJECTED_FOR_FUJI');
+  const rpc = new Rpc(rpcConfig);
+  await inspectNetwork(rpc, rpcConfig);
+  const planHash = canonicalPlanHash(publicConfig);
+  const store = openJournal(rpcConfig, planHash);
+  try {
+    const operations = store.list();
+    ensure(operations.length > 0, 'RESUME_STATE_REQUIRED');
+    const steps = [];
+    for (const op of operations) {
+      ensure(AUTHORIZED_OPERATIONS.includes(op.key), 'UNAUTHORIZED_OPERATION');
+      ensure(op.sender === (PLAN.find(step => step.key === op.key)?.signer === 'owner' ? validated.owner : validated.registrar), 'SENDER_MISMATCH');
+      ensure(keccak256(op.rawTransaction) === op.txHash, 'SIGNED_HASH_MISMATCH');
+      if (op.kind === 'deploy') {
+        ensure(op.destination.contractAddress === getCreateAddress({ from: op.sender, nonce: op.nonce }), 'DEPLOYMENT_MISMATCH');
+      }
+      const confirmed = await confirmReceipt(rpc, op);
+      if (op.state === 'confirmed') {
+        ensure(confirmed?.receipt, 'CONFIRMED_RECEIPT_MISSING');
+        ensure(confirmed.receipt.blockHash === op.receipt?.blockHash, 'RECEIPT_MISMATCH');
+        if (op.kind === 'deploy') {
+          ensure((await rpc.call('eth_getCode', [op.destination.contractAddress, 'latest'])) !== '0x', 'DEPLOYMENT_HAS_NO_CODE');
+        }
+        steps.push(publicOp(op));
+        continue;
+      }
+      if (confirmed?.failed) {
+        op.state = 'failed'; store.update(op);
+        steps.push(publicOp(op, 'TRANSACTION_REVERTED'));
+        continue;
+      }
+      if (confirmed?.receipt) {
+        op.receipt = confirmed.receipt; op.state = 'confirmed'; store.update(op);
+        steps.push(publicOp(op));
+        continue;
+      }
+      const nonce = Number(await rpcQuantity(rpc, 'eth_getTransactionCount', [op.sender, 'latest']));
+      if (nonce > op.nonce) {
+        op.state = 'inconsistent'; store.update(op);
+        steps.push(publicOp(op, 'NONCE_CONSUMED_WITHOUT_RECEIPT'));
+        continue;
+      }
+      op.state = op.state === 'prepared' ? 'pending' : 'uncertain';
+      store.update(op);
+      steps.push(publicOp(op, confirmed === undefined ? 'RECEIPT_ABSENT' : 'RECONCILIATION_PENDING'));
+    }
+    const confirmedCount = steps.filter(step => step.state === 'confirmed').length;
+    return publicDescriptorSafe({
+      status: confirmedCount === PLAN.length ? 'ok' : 'incomplete',
+      mode: 'resume', signed: false, broadcast: false, unlocked: false,
+      planHash, confirmed: confirmedCount, pending: steps.filter(step => step.state !== 'confirmed' && step.state !== 'failed'),
+      failed: steps.filter(step => step.state === 'failed' || step.state === 'inconsistent'),
+      steps,
+    });
+  } finally {
+    store.close();
+  }
+}
+
+export async function rebroadcastInstitutional({
+  catalog, publicConfig, env = process.env, allowAnvil = false, authorizeRebroadcast = false,
+}) {
+  ensure(authorizeRebroadcast === true, 'REBROADCAST_AUTHORIZATION_REQUIRED');
+  const validated = validatePublicPlan(publicConfig);
+  const rpcConfig = institutionalProfile(catalog, env);
+  if (rpcConfig.rpcKind === 'anvil-loopback') ensure(allowAnvil, 'ANVIL_RPC_REJECTED_FOR_FUJI');
+  if (rpcConfig.rpcKind === 'fuji-https') {
+    assertFujiWriteAllowed(rpcConfig, env, {
+      commit: currentCommit(), planHash: canonicalPlanHash(publicConfig),
+      artifactHash: artifactHash(), owner: validated.owner, registrar: validated.registrar,
+    });
+  }
+  const rpc = new Rpc(rpcConfig);
+  await inspectNetwork(rpc, rpcConfig);
+  const store = openJournal(rpcConfig, canonicalPlanHash(publicConfig));
+  try {
+    const pending = store.list().filter(op => !['confirmed', 'failed'].includes(op.state));
+    ensure(pending.length === 1, 'REBROADCAST_REQUIRES_SINGLE_PENDING');
+    const op = pending[0];
+    ensure(op.rawTransaction && keccak256(op.rawTransaction) === op.txHash, 'SIGNED_HASH_MISMATCH');
+    const seen = await confirmReceipt(rpc, op);
+    if (seen?.receipt) {
+      op.receipt = seen.receipt; op.state = 'confirmed'; store.update(op);
+      return publicDescriptorSafe({ status: 'ok', mode: 'rebroadcast', signed: false, steps: [publicOp(op)] });
+    }
+    const returned = await sendRaw(rpc, op.rawTransaction);
+    if (returned !== 'ALREADY_KNOWN_OR_REJECTED') ensure(returned?.toLowerCase() === op.txHash.toLowerCase(), 'BROADCAST_HASH_MISMATCH');
+    op.state = 'submitted'; store.update(op);
+    const result = await reconcile(store, op, rpc, rpcConfig.waitMs);
+    return publicDescriptorSafe({ status: result.state === 'confirmed' ? 'ok' : 'incomplete', mode: 'rebroadcast', signed: false, steps: [result] });
+  } finally {
+    store.close();
+  }
 }
