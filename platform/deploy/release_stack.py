@@ -1,5 +1,6 @@
 """Deploy the latest CI-verified CN-00 frontend and shared API/agent image."""
 
+import argparse
 from contextlib import closing
 import hashlib
 import io
@@ -51,8 +52,12 @@ def run(*args, env=None, capture=False, timeout=120):
 
 
 def command(root, revision, *args, project=PROJECT, state=SITE_STATE, network=NETWORK, timeout=120):
+    files = ("-f", str(root / COMPOSE))
+    lookup = root / "platform/runtime/compose.lookup.yml"
+    if state == SITE_STATE and lookup.is_file() and (state / "config/sii-assessment-access.json").is_file():
+        files += ("-f", str(lookup))
     return run(
-        "/usr/bin/docker", "compose", "-p", project, "-f", str(root / COMPOSE), *args,
+        "/usr/bin/docker", "compose", "-p", project, *files, *args,
         env=os.environ | {
             "FOJASIA_STATE": str(state), "FOJASIA_REVISION": revision, "FOJASIA_EDGE_NETWORK": network,
         },
@@ -209,19 +214,26 @@ def recover(journal, failed):
     print(f"Restauradas las revisiones {previous.name} y {runtime}", flush=True)
 
 
-def deploy_latest():
+def deploy_latest(expected_revision=None):
     journal = WORK / "promotion.json"
     failed = WORK / "failed.json"
     if journal.exists():
         recover(journal, failed)
     ci = frontend.ready_run()
+    if expected_revision and (not ci or ci["head_sha"] != expected_revision):
+        raise ValueError("La revisión solicitada aún no tiene CI aprobado en main")
     if not ci:
         return
     revision = ci["head_sha"]
     run_id = [ci["id"], ci["run_attempt"]]
     previous = frontend.read_current(frontend.FRONTEND)
     target = Path("releases") / f"{revision}-stack"
-    if previous == target or (failed.exists() and json.loads(failed.read_text()) == run_id):
+    if previous == target:
+        if expected_revision:
+            wait_health(active_runtime())
+            print(f"Frontend {revision} ya instalado", flush=True)
+        return
+    if not expected_revision and failed.exists() and json.loads(failed.read_text()) == run_id:
         return
 
     baseline = (WORK / "baseline").resolve(strict=True)
@@ -245,6 +257,8 @@ def deploy_latest():
                 command(root, revision, "build", "api", timeout=600)
                 probe(root, revision, baseline)
             if frontend.github("git/ref/heads/main")["object"]["sha"] != revision:
+                if expected_revision:
+                    raise ValueError("main avanzó antes de publicar la revisión solicitada")
                 return
             frontend.stage_release(frontend.FRONTEND / target, assets)
             record(journal, {"frontend": str(previous), "runtime": old_runtime,
@@ -266,9 +280,15 @@ def deploy_latest():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Publicar directamente un commit de main verificado en CI")
+    parser.add_argument("--revision", required=True)
+    revision = parser.parse_args().revision
+    if not frontend.SHA.fullmatch(revision):
+        parser.error("--revision debe ser un SHA completo")
     with frontend.lockfile(RUNTIME_LOCK) as runtime_lock, frontend.lockfile(frontend.LOCK) as frontend_lock:
-        if runtime_lock and frontend_lock:
-            deploy_latest()
+        if not runtime_lock or not frontend_lock:
+            raise SystemExit("Hay otra instalación en curso")
+        deploy_latest(revision)
 
 
 if __name__ == "__main__":

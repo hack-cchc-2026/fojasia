@@ -6,7 +6,6 @@ source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 frontend=/var/lib/fojasia/frontend
 edge=/etc/fojasia/edge
 libexec=/usr/local/libexec/fojasia-frontend
-units=/etc/systemd/system
 work=/var/lib/fojasia/cd
 [[ -d $frontend/releases && ! -L $frontend && ! -L $frontend/releases ]]
 current=$(readlink "$frontend/current")
@@ -24,9 +23,6 @@ ln -sfnT "$runtime" "$work/baseline"
 install -d -m 0755 "$libexec" "$libexec/edge-baseline"
 install -m 0644 "$edge/Caddyfile" "$edge/compose.json" "$libexec/edge-baseline/"
 install -m 0644 "$source_dir/auto_publish.py" "$source_dir/release_stack.py" "$libexec/"
-for unit in fojasia-frontend-deploy.service fojasia-frontend-deploy.timer; do
-  install -m 0644 "$source_dir/$unit" "$units/$unit"
-done
-systemd-analyze verify "$units/fojasia-frontend-deploy.service" "$units/fojasia-frontend-deploy.timer"
-systemctl daemon-reload
-systemctl enable --now fojasia-frontend-deploy.timer
+if [[ $(systemctl show fojasia-frontend-deploy.timer -p LoadState --value) = loaded ]]; then
+  systemctl disable --now fojasia-frontend-deploy.timer
+fi

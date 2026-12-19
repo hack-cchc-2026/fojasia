@@ -119,7 +119,7 @@ async def read_sii(page: Page, form: SiiForm) -> dict:
     if not await control.is_checked():
         raise LookupStopped("layout_changed")
 
-    await page.locator("#Rol").click()
+    await page.locator("button#Rol").filter(visible=True).click()
 
     async def result() -> dict | None:
         if await visible(page.locator(CHALLENGE)):
@@ -228,7 +228,7 @@ class Flow:
 CATALOG = {
     ("sii", "assessment"): Flow(
         SiiForm, read_sii, f"https://{SII_HOST}/vicana/Menu/ConsultarAntecedentesSC",
-        "sii.html", frozenset({SII_HOST}),
+        "sii.html", frozenset({SII_HOST}), version="2",
     ),
     ("cbr-buin", "property-index"): Flow(
         CbrForm, read_cbr, f"https://{CBR_HOST}/solicitudes/indices/indices_propiedad.php",

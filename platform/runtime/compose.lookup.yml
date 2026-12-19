@@ -1,0 +1,9 @@
+services:
+  api:
+    networks:
+      lookup:
+
+networks:
+  lookup:
+    external: true
+    name: fojasia-institutional_fixtures

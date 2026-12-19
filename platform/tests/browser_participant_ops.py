@@ -99,16 +99,17 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
         """)
 
     def open_ops(self):
+        self.page.add_init_script(
+            "sessionStorage.setItem('fojasia-workspace-session', 'local-browser-fixture');"
+        )
         self.page.goto(self.base + "#operaciones")
-        self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
-        self.page.get_by_role("button", name="Abrir expediente").click()
         expect(self.page.get_by_role("heading", name="Operaciones institucionales").first).to_be_visible()
 
     def test_t20_operations_keep_government_identity_at_320px(self):
         self.install_wallet()
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.open_ops()
-        expect(self.page.get_by_role("heading", name="FojasIA")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Data Bien Raíz")).to_be_visible()
         expect(self.page.get_by_text("escrituras Fuji bloqueadas")).to_be_visible()
         expect(self.page.get_by_text("R1 · Abrir el caso de rechazo")).to_be_visible()
         expect(self.page.get_by_text("Custodia institucional")).to_be_visible()
@@ -146,7 +147,7 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
 
     def test_t06_operations_require_server_credential(self):
         self.page.goto(self.base + "#operaciones")
-        expect(self.page.get_by_role("heading", name="Acceso al expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Área de trabajo")).to_be_visible()
         expect(self.page.get_by_role("button", name="Conectar wallet")).to_have_count(0)
 
     def test_t41_operations_keep_government_identity_at_320px(self):

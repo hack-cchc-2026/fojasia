@@ -54,6 +54,7 @@ class DeliveryTest(unittest.TestCase):
             (assets / name).write_bytes(b"%PDF-fixture")
         (assets / "index.html").write_bytes(cd.frontend.MARKER)
         (assets / "portada-predial.jpg").write_bytes(b"\xff\xd8\xff-fixture")
+        (assets / "video-proceso.mp4").write_bytes(b"\x00\x00\x00\x20ftypisom")
 
     def test_backend_agent_and_frontend_promote_together(self):
         cd.deploy_latest()
@@ -97,6 +98,12 @@ class DeliveryTest(unittest.TestCase):
         cd.deploy_latest()
         self.compose.assert_called_once()
         self.https.assert_not_called()
+        self.assertEqual(self.link.readlink(), Path("releases") / f"{OLD}-ci")
+
+    def test_direct_install_requires_ci_for_the_explicit_commit(self):
+        with self.assertRaisesRegex(ValueError, "CI aprobado"):
+            cd.deploy_latest(OLD)
+        self.compose.assert_not_called()
         self.assertEqual(self.link.readlink(), Path("releases") / f"{OLD}-ci")
 
 

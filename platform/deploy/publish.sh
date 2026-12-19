@@ -9,7 +9,7 @@ frontend=/var/lib/fojasia/frontend
 release="$frontend/releases/$revision"
 site=fojasia.layontronic.com
 compose=(docker compose -p fojasia-pre-edge -f "$edge_dir/compose.json")
-files=(index.html app.js delivery.js styles.css copia-sintetica.pdf portada-predial.jpg)
+files=(index.html app.js delivery.js styles.css copia-sintetica.pdf portada-predial.jpg video-proceso.mp4)
 
 exec 9>/run/lock/fojasia-frontend-publish.lock
 flock -n 9

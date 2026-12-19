@@ -82,10 +82,24 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00", dossier)
 
-    def open_case(self, properties=False):
-        self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
-        self.page.get_by_role("button", name="Entrar a Mis propiedades" if properties else "Abrir expediente").click()
+        def workspace(route):
+            if route.request.method == "DELETE":
+                route.fulfill(status=204)
+            elif route.request.post_data_json == {"invite": "a" * 43}:
+                route.fulfill(json={"token": "local-browser-fixture"})
+            else:
+                route.fulfill(status=401, json={"code": "workspace_invite_invalid"})
+
+        self.page.route("**/v1/cn-00/sesion", workspace)
+
+    def follow_workspace_link(self, invite="a" * 43):
+        target = self.page.url.partition("#")[2]
+        self.page.evaluate("hash => { location.hash = hash; }", f"acceso/{invite}/{target}")
+
+    def open_case(self):
+        self.follow_workspace_link()
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
+        self.assertNotIn("#acceso/", self.page.url)
 
     def test_institutional_trace_keeps_unregistered_stages_pending(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
@@ -123,25 +137,42 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="Inscripción de prueba")).to_be_visible()
         expect(self.page.get_by_text("No verificable", exact=False)).to_have_count(2)
 
+    def test_landing_loads_the_video_and_opens_the_agent(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        with self.page.expect_response("**/video-proceso.mp4") as video:
+            self.page.goto(self.base)
+        self.assertIn("video/mp4", video.value.headers["content-type"])
+        player = self.page.get_by_label("Video del proceso de estudio de títulos")
+        expect(player).to_be_visible()
+        self.page.wait_for_function("document.querySelector('video').readyState >= 1")
+        self.assertTrue(player.evaluate("video => video.controls && video.paused && video.duration > 0"))
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.page.get_by_role("link", name="Iniciar el agente").click()
+        expect(self.page.get_by_label("Rol predial")).to_be_visible()
+
     def test_public_landing_loads_the_cover_and_keeps_accessible_shortcuts(self):
         with self.page.expect_response("**/portada-predial.jpg") as image:
-            self.page.goto(self.base)
+            self.page.goto(self.base + "#agente")
         self.assertTrue(image.value.ok)
         self.assertIn("image/jpeg", image.value.headers["content-type"])
-        expect(self.page.get_by_role("heading", name="Estudio de títulos con evidencia verificable")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="¿Qué necesitas de una propiedad?")).to_be_visible()
+        expect(self.page.locator(".product-feature")).to_have_css("background-image", re.compile("portada-predial"))
         shortcuts = self.page.get_by_role("navigation", name="Accesos al expediente")
         shortcuts.get_by_role("link", name="Integridad del manifiesto", exact=False).click()
         expect(self.page.get_by_role("heading", name="Verificar en Fuji", exact=True)).to_be_visible()
-        expect(self.page.get_by_label("Credencial de acceso")).to_be_visible()
+        expect(self.page.get_by_label("Rol predial")).to_be_visible()
+        expect(self.page.locator('input[type="password"]')).to_have_count(0)
         self.assertEqual(self.opened, [])
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
-        self.page.goto(self.base)
+        self.page.goto(self.base + "#agente")
+        menu = self.page.get_by_role("navigation", name="Principal", exact=True)
+        self.assertEqual(menu.get_by_role("link").all_text_contents(), ["Agente", "Propiedades", "Cero Reparo", "Llaves"])
+        self.page.get_by_role("link", name="Antecedentes del predio", exact=False).click()
         nav = self.page.get_by_role("navigation", name="Etapas del expediente")
         expect(nav.get_by_role("link")).to_have_count(8)
-        nav.get_by_role("link", name="Checklist").click()
         expect(self.page.get_by_role("heading", name="Checklist", exact=True)).to_be_visible()
-        expect(self.page.get_by_role("heading", name="Acceso al expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Buscar expediente")).to_be_visible()
         self.assertEqual(self.opened, [])
         self.open_case()
         expect(self.page.get_by_role("heading", name="Antecedentes del expediente")).to_be_visible()
@@ -151,18 +182,69 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Folio de formulario de prueba", exact=False)).to_be_visible()
         expect(nav.get_by_role("link", name="Checklist")).to_have_attribute("aria-current", "step")
 
+    def test_public_product_views_and_mobile_consultation_need_no_login(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        protected_requests = []
+
+        def observe(request):
+            if "/v1/" in request.url and not request.url.endswith("/status"):
+                protected_requests.append(request.url)
+
+        self.page.on("request", observe)
+        self.page.goto(self.base + "#agente")
+        menu = self.page.get_by_role("navigation", name="Principal", exact=True)
+        for label, heading in (
+            ("Propiedades", "Mis propiedades"),
+            ("Cero Reparo", "Gemelo digital"),
+            ("Llaves", "Llaves de consulta"),
+        ):
+            link = menu.get_by_role("link", name=label, exact=True)
+            link.click()
+            expect(link).to_have_attribute("aria-current", "page")
+            expect(self.page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+            expect(self.page.locator('input[type="password"]')).to_have_count(0)
+
+        self.page.get_by_role("link", name="Abrir ejemplo de consulta").click()
+        expect(self.page.get_by_role("heading", name="Consulta de propiedad")).to_be_visible()
+        expect(self.page.get_by_text("Solo consulta", exact=True)).to_be_visible()
+        self.page.get_by_text("Dominio vigente", exact=True).click()
+        expect(self.page.get_by_text("Acredita quién figura", exact=False)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Área de trabajo")).to_have_count(0)
+        expect(self.page.locator('input[type="password"]')).to_have_count(0)
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.assertEqual(protected_requests, [])
+
+    def test_agent_assessment_submits_the_parcel_without_an_access_link(self):
+        requests = []
+
+        def assess(route):
+            requests.append((route.request.post_data_json, route.request.headers.get("authorization")))
+            route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12000000,
+                                "observedAt": "2026-12-19T12:00:00Z"})
+
+        self.page.route("**/v1/cn-00/avaluo-publico", assess)
+        self.page.goto(self.base + "#agente")
+        self.page.get_by_label("Rol predial").fill("12345")
+        self.page.get_by_label("Comuna").fill("Comuna de prueba")
+        self.page.get_by_role("button", name="Consultar con el agente").click()
+        expect(self.page.locator('input[type="password"]')).to_have_count(0)
+        expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Fuente oficial · SII")).to_be_visible()
+        self.assertEqual(requests, [({"role": "12345", "commune": "Comuna de prueba"}, None)])
+        self.assertEqual(self.opened, [])
+
     def test_identity_keeps_dark_preferences_readable_and_keyboard_focus_visible(self):
         self.page.emulate_media(color_scheme="dark")
         self.page.set_viewport_size({"width": 320, "height": 740})
-        self.page.goto(self.base)
-        credential = self.page.get_by_label("Credencial de acceso")
+        self.page.goto(self.base + "#agente")
+        role = self.page.get_by_label("Rol predial")
         for _ in range(20):
             self.page.keyboard.press("Tab")
-            if credential.evaluate("input => input === document.activeElement"):
+            if role.evaluate("input => input === document.activeElement"):
                 break
-        expect(credential).to_be_focused()
-        expect(credential).to_have_css("outline-style", "solid")
-        expect(credential).to_have_css("outline-width", "3px")
+        expect(role).to_be_focused()
+        expect(role).to_have_css("outline-style", "solid")
+        expect(role).to_have_css("outline-width", "3px")
         expect(self.page.locator("html")).to_have_css("color-scheme", "light")
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
@@ -208,19 +290,50 @@ class NavigationTest(unittest.TestCase):
             pending.append(route)
 
         self.page.route("**/v1/cn-00", hold_case)
-        self.page.goto(self.base)
-        self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
+        self.page.goto(self.base + "#agente")
         with self.page.expect_request("**/v1/cn-00"):
-            self.page.get_by_role("button", name="Abrir expediente").click()
+            self.follow_workspace_link()
         expect(self.page.get_by_text("Esperando respuesta del servidor…")).to_be_visible()
-        expect(self.page.get_by_role("button", name="Abrir expediente")).to_be_disabled()
+        expect(self.page.locator('input[type="password"]')).to_have_count(0)
         pending.pop().fulfill(status=503, json={"code": "service_unavailable"})
         expect(self.page.get_by_text("El servicio no pudo completar la operación. Vuelve a intentarlo.")).to_be_visible()
-        expect(self.page.get_by_role("button", name="Abrir expediente")).to_be_enabled()
         self.page.unroute("**/v1/cn-00", hold_case)
         self.open_case()
         expect(self.page.get_by_text("Asocia el documento sintético de Buin al expediente.")).to_be_visible()
         expect(self.page.get_by_role("button", name="Registrar inscripción")).to_be_enabled()
+
+    def test_dossier_selects_parcel_before_requesting_access(self):
+        self.page.goto(self.base + "#cn-00/checklist")
+        role = self.page.get_by_label("Rol predial")
+        login = self.page.locator('input[type="password"]')
+        expect(role).to_have_attribute("type", "text")
+        expect(login).to_have_count(0)
+        unregistered = environ.get("FOJASIA_E2E_PARCEL_ROLE", "223-554").replace("-", "")
+        role.fill(unregistered)
+        role.press("Enter")
+        expect(self.page.get_by_text(f"El piloto no tiene un expediente para el rol {unregistered}.")).to_be_visible()
+        expect(login).to_have_count(0)
+        self.assertEqual(self.opened, [])
+
+        for value in ("12345", "123-45"):
+            role.fill(value)
+            self.page.get_by_role("button", name="Buscar expediente").click()
+            expect(login).to_have_count(0)
+            expect(self.page.get_by_role("link", name="Ver ficha de ejemplo")).to_be_focused()
+            expect(self.page.get_by_role("heading", name="Rol 123-45 · Buin")).to_be_visible()
+            self.assertEqual(self.opened, [])
+            if value == "12345":
+                self.page.get_by_role("button", name="Cambiar rol").click()
+                expect(role).to_be_focused()
+
+        self.page.get_by_role("link", name="Área de trabajo").click()
+        expect(self.page.get_by_role("heading", name="Área de trabajo")).to_be_visible()
+        expect(login).to_have_count(0)
+        self.page.go_back()
+        expect(self.page.get_by_role("heading", name="Checklist", exact=True)).to_be_visible()
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Antecedentes del expediente")).to_be_visible()
+        self.assertEqual(len(self.opened), 1)
 
     def test_review_proposal_shows_the_citation_and_pauses_when_unavailable(self):
         self.case["document"] = {"version": 1, "sha256": "a" * 64}
@@ -264,7 +377,7 @@ class NavigationTest(unittest.TestCase):
         endpoint = f"**/v1/expedientes/{self.case['id']}/evidence-query"
         self.page.route(endpoint, evidence)
         self.page.goto(self.base + "#cn-00/evidencia")
-        expect(self.page.get_by_role("heading", name="Acceso al expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Buscar expediente")).to_be_visible()
         self.open_case()
         search = self.page.get_by_label("Pregunta sobre el expediente")
         submit = self.page.get_by_role("button", name="Consultar evidencia")
@@ -351,16 +464,16 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00/mis-propiedades", list_properties)
         self.page.goto(self.base + "#mis-propiedades")
-        access = self.page.get_by_label("Credencial de acceso")
+        access = self.page.locator('input[type="password"]')
         field = self.page.get_by_label("Rol predial")
-        expect(access).to_have_attribute("type", "password")
+        expect(access).to_have_count(0)
         expect(field).to_have_count(0)
-        access.fill(compact_role)
-        self.page.get_by_role("button", name="Entrar a Mis propiedades").click()
-        expect(self.page.get_by_text("La credencial no es válida.")).to_be_visible()
+        self.follow_workspace_link("b" * 43)
+        expect(self.page.get_by_text("El enlace de acceso venció o ya se usó.", exact=False)).to_be_visible()
+        expect(access).to_have_count(0)
         self.assertEqual(requests, [])
 
-        self.open_case(properties=True)
+        self.open_case()
         expect(field).to_be_visible()
         target = self.page.get_by_role("heading", name="Comuna de prueba", exact=True)
         other = self.page.get_by_role("heading", name="Otra comuna de prueba", exact=True)
@@ -402,12 +515,12 @@ class NavigationTest(unittest.TestCase):
         self.page.goto(self.base + "#mis-propiedades")
         expect(self.page.get_by_role("heading", name="Mis propiedades", exact=True)).to_be_visible()
         self.assertEqual(state["reads"], 0)
-        self.open_case(properties=True)
+        self.open_case()
         self.page.get_by_role("button", name="Activar seguimiento").click()
         expect(self.page.get_by_text("Seguimiento activo", exact=True)).to_be_visible()
-        self.page.get_by_role("link", name="Expediente CN-00").click()
+        self.page.get_by_role("link", name="Área de trabajo").click()
         state["notice"] = True
-        self.page.get_by_role("link", name="Mis propiedades", exact=True).click()
+        self.page.get_by_role("link", name="Propiedades", exact=True).click()
         expect(self.page.get_by_text("Cambio de avalúo · Simulación")).to_have_count(1)
         expect(self.page.get_by_text("julio de 2026", exact=False)).to_be_visible()
         expect(self.page.get_by_text("diciembre de 2026", exact=False)).to_have_count(2)
