@@ -46,6 +46,7 @@
   let evidence = null;
   let verification = null;
   let draftProposal = null;
+  let toolBlock = null;
   let proposalKey = null;
   let query = "";
   let properties = null;
@@ -239,8 +240,13 @@
       case 2:
         return institutionalSources() + section("Solicitud de antecedente CBR", `<p>Canal simulado. Destino de prueba. La solicitud queda en revisión humana.</p>
           <div class="rowflex wrap gap">${button("Revisar propuesta del agente", "preview-proposal")}
-          ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved" || draftProposal?.status === "paused")}</div>
-          ${renderProposal()}`);
+          ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved" || draftProposal?.status === "paused")}
+          ${button("Comprobar bloqueo del agente", "check-agent-block")}</div>
+          ${renderProposal()}
+          ${toolBlock?.status === "blocked" && toolBlock.reason === "tool_not_allowed" && toolBlock.nextStep === "request_human_approval"
+            ? `<div class="callout warn" role="status"><p><strong>Herramienta bloqueada</strong></p>
+               <p>La política del agente permite preparar propuestas. La decisión de aprobación corresponde al rol aprobador de la plataforma.</p>
+               <p>Próximo paso · Revisa la propuesta y solicita aprobación.</p></div>` : ""}`);
       case 3:
         return renderApproval(approval, role);
       case 4:
@@ -348,6 +354,7 @@
       evidence = null;
       verification = null;
       draftProposal = null;
+      toolBlock = null;
       proposalKey = null;
       query = "";
       properties = null;
@@ -372,6 +379,11 @@
       if (action === "download-manifest") return download(route + "/manifiesto", "manifiesto-fj-0001.json");
       if (action === "preview-proposal") {
         draftProposal = await (await api(route + "/propuesta")).json();
+        return;
+      }
+      if (action === "check-agent-block") {
+        toolBlock = null;
+        toolBlock = await (await api(route + "/propuesta/bloqueo")).json();
         return;
       }
       if (action === "verify-original") {
