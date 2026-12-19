@@ -67,7 +67,7 @@ if [ "$mode" = demo ]; then
         cp "$CN00_HTML" "$bundle/web/cn-00.html"
     else
         mkdir "$bundle/web/cn-00"
-        cp "$repo"/platform/public/index.html "$repo"/platform/public/app.js \
+        cp "$repo"/platform/public/index.html "$repo"/web/property-demo/cn00/app.js \
             "$repo"/platform/public/delivery.js "$repo"/platform/public/styles.css \
             "$repo"/platform/public/copia-sintetica.pdf "$bundle/web/cn-00/"
     fi

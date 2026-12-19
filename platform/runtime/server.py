@@ -1,0 +1,276 @@
+"""Serve the synthetic CN-00 case using the platform's real API and the RAG reader."""
+
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+from uuid import UUID, uuid5
+
+from fastapi import Depends, Header
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+import psycopg
+from psycopg.rows import dict_row
+from pydantic import BaseModel, ConfigDict, Field
+
+from agent.expediente_rag import create_hack_app
+from fojasia_api.app import ApiError, FixtureIdentity, Service, canonical
+from fojasia_api.approvals import ApprovalRequest, Workflow
+from fojasia_api.policy import Principal, Role
+from fojasia_api.storage import PrivateStore
+
+CASE = UUID("10000000-0000-4000-8000-000000000001")
+ORG = UUID("10000000-0000-4000-8000-000000000002")
+DOCUMENT_KEY = UUID("10000000-0000-4000-8000-000000000003")
+ROLES = {
+    Role.GESTOR: UUID("10000000-0000-4000-8000-000000000011"),
+    Role.APROBADOR: UUID("10000000-0000-4000-8000-000000000012"),
+    Role.PROFESIONAL: UUID("10000000-0000-4000-8000-000000000013"),
+}
+MODEL = hashlib.sha256(b"CN-00 synthetic lexical feature vector v1").hexdigest()[:40]
+ROOT = Path(__file__).resolve().parents[1]
+GATEWAY = ROOT.parent / "blockchain"
+FUJI_CONTRACT = "0x80F5ec1E80f227438d490A22c522aC94c1Ed086c"
+QUOTE = "Certificado de prueba para CN-00. Revisar la inscripción y cotejar el rol de la propiedad antes de solicitar el antecedente."
+
+
+def lexical_features(text):
+    values = [0.0] * 384
+    for token in set(re.findall(r"[^\W_]+", text.casefold())):
+        slot = int.from_bytes(hashlib.sha256(token.encode()).digest()[:4]) % 384
+        values[slot] += 1.0
+    norm = math.sqrt(sum(value * value for value in values))
+    return [value / norm for value in values] if norm else [1.0] + [0.0] * 383
+
+
+def load_secret(name):
+    return (Path(os.environ["FOJASIA_CONFIG"]) / name).read_text().strip()
+
+
+def db(role, row_factory=dict_row):
+    password = Path("/run/fojasia-postgres").read_text().strip() if role == "postgres" else load_secret(role)
+    return psycopg.connect(
+        host=os.environ.get("FOJASIA_DB_HOST", "db"),
+        dbname="fojasia", user=role, password=password,
+        row_factory=row_factory, connect_timeout=3,
+        options="-c statement_timeout=5000",
+    )
+
+
+@contextmanager
+def reader(tenant, case_id):
+    if (tenant, case_id) != (str(ORG), str(CASE)):
+        raise ApiError(404, "not_found")
+    with db("cn00_reader", psycopg.rows.tuple_row) as connection:
+        yield connection
+
+
+class Review(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    observation: str = Field(min_length=1, max_length=240)
+
+
+class Candidate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def latest_document(conn):
+    return conn.execute(
+        """SELECT v.id, v.document_id, v.version, v.sha256, d.document_type
+           FROM fojas.document_version v JOIN fojas.document d
+           ON (d.organization_id,d.expediente_id,d.id)=(v.organization_id,v.expediente_id,v.document_id)
+           WHERE v.organization_id=%s AND v.expediente_id=%s AND d.document_type='cn00_inscripcion'
+           ORDER BY v.created_at DESC LIMIT 1""", (ORG, CASE),
+    ).fetchone()
+
+
+def latest_approval(conn, actor):
+    request = conn.execute(
+        """SELECT id FROM fojas.approval_request
+           WHERE organization_id=%s AND expediente_id=%s
+           ORDER BY created_at DESC,id DESC LIMIT 1""", (ORG, CASE),
+    ).fetchone()
+    return Workflow.receipt(Workflow.row(conn, actor, CASE, request["id"])) if request else None
+
+
+def latest_review(conn):
+    return conn.execute(
+        """SELECT approval_id, received_at, observation, reviewed_at, manifest_sha256
+           FROM fojas.cn00_review WHERE expediente_id=%s
+           ORDER BY received_at DESC,approval_id DESC LIMIT 1""", (CASE,),
+    ).fetchone()
+
+
+def check_approved(conn, actor):
+    case = Service.access(conn, actor, CASE)
+    approval = latest_approval(conn, actor)
+    document = latest_document(conn)
+    if (not approval or approval["status"] != "approved" or not document
+            or approval["versionId"] != str(document["id"])
+            or approval["resultingWorkflowVersion"] != case["workflow_version"]):
+        raise ApiError(409, "approval_required")
+    return approval
+
+
+def anchor_evidence(kind, evidence_id, digest, version=1):
+    return {"kind": kind, "reference": "ev-" + uuid5(CASE, f"{kind}:{evidence_id}").hex,
+            "version": version, "sha256": digest, "synthetic": True}
+
+
+def verify_anchor(expected, candidate):
+    proof_path = Path(os.environ["FOJASIA_PROOFS"]) / f"{expected['reference']}.json"
+    try:
+        proof = json.loads(proof_path.read_text())
+        if (proof["evidence"] != expected or proof["destination"]["chainId"] != 43113
+                or proof["destination"]["contractAddress"] != FUJI_CONTRACT):
+            return {"status": "not_verifiable"}
+        execution = subprocess.run(
+            ["node", "src/cli.mjs", "verify", "--evidence", str(proof_path), "--sha256", candidate],
+            cwd=GATEWAY, capture_output=True, timeout=18, check=False,
+        )
+        if execution.returncode in (0, 3):
+            return json.loads(execution.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError):
+        pass
+    return {"status": "not_verifiable"}
+
+
+def create_demo_app():
+    principals = {
+        load_secret(f"token-{role}"): Principal(ORG, actor, frozenset({role}))
+        for role, actor in ROLES.items()
+    }
+    if len(principals) != len(ROLES) or any(len(token) < 40 for token in principals):
+        raise RuntimeError("Credenciales independientes requeridas")
+    identity = FixtureIdentity(principals)
+    store = PrivateStore(Path(os.environ["FOJASIA_ORIGINALS"]), bytes.fromhex(load_secret("original-key")))
+    service = Service(lambda: db("cn00_api"), store)
+    app = create_hack_app(service, identity, connect_reader=reader, embed_question=lexical_features,
+                          model_revision=MODEL)
+    workflow = Workflow(service)
+    bearer = HTTPBearer(auto_error=False)
+
+    def principal(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+        return identity.authenticate(credentials.credentials if credentials else None)
+
+    @app.get("/v1/cn-00/status")
+    def status():
+        with db("cn00_api") as conn:
+            if not conn.execute("SELECT id FROM fojas.expediente WHERE id=%s", (CASE,)).fetchone():
+                raise ApiError(503, "application_unavailable")
+        with reader(str(ORG), str(CASE)) as conn:
+            if conn.execute("SELECT pre_rag.session_case()").fetchone() != (str(CASE),):
+                raise ApiError(503, "evidence_unavailable")
+        return {"status": "ok", "database": "postgresql", "agent": "langchain-core", "synthetic": True}
+
+    @app.get("/v1/cn-00")
+    def snapshot(actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+            document = latest_document(conn)
+            approval = latest_approval(conn, actor)
+            review = latest_review(conn)
+        return {
+            "id": CASE, "reference": "FJ-0001", "workflowVersion": case["workflow_version"],
+            "role": next(iter(actor.roles)), "synthetic": True, "document": document,
+            "approval": approval, "review": review,
+            "checklist": [
+                {"label": "Inscripción CBR de prueba", "status": "Disponible" if document else "Pendiente", "owner": "Gestor documental"},
+                {"label": "Hipotecas y gravámenes", "status": "Pendiente de revisión", "owner": "Profesional revisor"},
+                {"label": "Formulario SERVIU", "status": "Pendiente de datos", "owner": "Gestor documental"},
+            ],
+        }
+
+    @app.post("/v1/cn-00/inscripcion")
+    def receive_inscription(actor: Principal = Depends(principal)):
+        original = (ROOT / "public/copia-sintetica.pdf").read_bytes()
+        receipt, _ = service.receive(actor, CASE, DOCUMENT_KEY, "cn00_inscripcion", original)
+        return receipt
+
+    @app.post("/v1/cn-00/propuesta")
+    def request_approval(idempotency_key: UUID = Header(), actor: Principal = Depends(principal)):
+        service.permission(actor, "approval:request")
+        with service.connect() as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(314019040)")
+            service.access(conn, actor, CASE)
+            document = latest_document(conn)
+            if not document:
+                raise ApiError(409, "document_required")
+            old = conn.execute(
+                """SELECT a.id FROM fojas.approval_request a JOIN fojas.workflow_event e
+                   ON e.id=a.event_id WHERE a.organization_id=%s AND a.expediente_id=%s
+                   AND a.requested_by=%s AND e.correlation_id=%s""", (ORG, CASE, actor.actor_id, idempotency_key),
+            ).fetchone()
+            if old:
+                return Workflow.receipt(Workflow.row(conn, actor, CASE, old["id"]))
+            approval = latest_approval(conn, actor)
+            if approval and approval["status"] == "approved":
+                raise ApiError(409, "already_approved")
+            if approval and approval["status"] == "pending" and datetime.fromisoformat(approval["expiresAt"]) > datetime.now(timezone.utc):
+                raise ApiError(409, "approval_pending")
+            case = service.access(conn, actor, CASE, upload=True)
+            body = ApprovalRequest(
+                synthetic=True, documentId=str(document["document_id"]), versionId=str(document["id"]),
+                workflowVersion=case["workflow_version"], action="simulate_document_request",
+                destination="synthetic:cn00-cbr", amountMinor=0, currency="TEST",
+                expiresAt=(datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
+            )
+            receipt, _ = workflow.request(actor, CASE, idempotency_key, body)
+            return receipt
+
+    @app.post("/v1/cn-00/recepcion")
+    def record_receipt(actor: Principal = Depends(principal)):
+        service.permission(actor, "document:upload")
+        with service.connect() as conn:
+            service.lock_case(conn, actor, CASE)
+            approval = check_approved(conn, actor)
+            conn.execute(
+                """INSERT INTO fojas.cn00_review (approval_id, expediente_id)
+                   VALUES (%s, %s) ON CONFLICT (approval_id) DO NOTHING""", (approval["approvalId"], CASE),
+            )
+        return {"received": True}
+
+    @app.post("/v1/cn-00/revision")
+    def review_case(body: Review, actor: Principal = Depends(principal)):
+        if Role.PROFESIONAL not in actor.roles:
+            raise ApiError(403, "forbidden")
+        note = body.observation.strip()
+        if not note:
+            raise ApiError(422, "invalid_input")
+        with service.connect() as conn:
+            service.lock_case(conn, actor, CASE)
+            approval = check_approved(conn, actor)
+            manifest = {
+                "expediente": str(CASE), "approval": approval["approvalId"],
+                "documentSha256": approval["dataSha256"], "observation": note, "synthetic": True,
+            }
+            digest = hashlib.sha256(canonical(manifest)).hexdigest()
+            updated = conn.execute(
+                """UPDATE fojas.cn00_review SET observation=%s, manifest_sha256=%s, reviewed_at=now()
+                   WHERE expediente_id=%s AND approval_id=%s AND reviewed_at IS NULL
+                   RETURNING manifest_sha256""", (note, digest, CASE, approval["approvalId"]),
+            ).fetchone()
+            if not updated:
+                current = latest_review(conn)
+                if not current or current["manifest_sha256"] != digest:
+                    raise ApiError(409, "review_not_available")
+        return {"manifestSha256": digest}
+
+    @app.post("/v1/cn-00/verify")
+    def verify_manifest(body: Candidate, actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            service.access(conn, actor, CASE)
+            review = latest_review(conn)
+        if not review or not review["manifest_sha256"]:
+            return {"status": "not_verifiable"}
+        expected = anchor_evidence("manifest", review["approval_id"], review["manifest_sha256"])
+        return verify_anchor(expected, body.sha256)
+
+    return app

@@ -1,0 +1,83 @@
+"""Exercise the integrated HTTP API against the synthetic CN-00 case."""
+
+import json
+from os import environ
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+from .server import CASE, load_secret
+
+BASE = environ.get("FOJASIA_SMOKE_URL", "http://127.0.0.1:8080").rstrip("/")
+FLOW = "/v1/cn-00"
+
+
+def request(path, role=None, body=None, *, method="GET", key=None, status=200, pdf=False):
+    headers = {"Accept": "application/json"}
+    if role:
+        headers["Authorization"] = "Bearer " + load_secret("token-" + role)
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if key:
+        headers["Idempotency-Key"] = str(key)
+    data = None if body is None else json.dumps(body).encode()
+    try:
+        with urlopen(Request(BASE + path, data=data, headers=headers, method=method), timeout=20) as response:
+            if response.status != status:
+                raise AssertionError((path, response.status, status))
+            return response.read() if pdf else json.load(response)
+    except HTTPError as error:
+        if error.code != status:
+            raise AssertionError((path, error.code, status)) from None
+        return json.load(error)
+
+
+def main():
+    manager = "gestor"
+    approver = "aprobador"
+    reviewer = "profesional"
+    assert request(FLOW + "/status")["status"] == "ok"
+    request(FLOW, status=401)
+    request(FLOW + "/inscripcion", reviewer, method="POST", status=403)
+    original = request(FLOW + "/inscripcion", manager, method="POST")
+    assert original == request(FLOW + "/inscripcion", manager, method="POST")
+    snapshot = request(FLOW, manager)
+    assert snapshot["document"]["id"] == original["versionId"]
+    if not snapshot["approval"] or snapshot["approval"]["status"] != "approved":
+        request(FLOW + "/recepcion", manager, method="POST", status=409)
+        key = uuid4()
+        proposal = request(FLOW + "/propuesta", manager, method="POST", key=key)
+        assert proposal == request(FLOW + "/propuesta", manager, method="POST", key=key)
+        decision = f"/v1/expedientes/{CASE}/approvals/{proposal['approvalId']}/decisions"
+        body = {"synthetic": True, "decision": "reject", "scopeSha256": proposal["scopeSha256"]}
+        request(decision, manager, body, method="POST", key=uuid4(), status=403)
+        assert request(decision, approver, body, method="POST", key=uuid4())["status"] == "rejected"
+        request(FLOW + "/recepcion", manager, method="POST", status=409)
+        proposal = request(FLOW + "/propuesta", manager, method="POST", key=uuid4())
+        decision = f"/v1/expedientes/{CASE}/approvals/{proposal['approvalId']}/decisions"
+        body = {"synthetic": True, "decision": "approve", "scopeSha256": proposal["scopeSha256"]}
+        approved = request(decision, approver, body, method="POST", key=uuid4())
+        assert approved["status"] == "approved" and not approved["externalExecutionAllowed"]
+    assert request(FLOW + "/recepcion", manager, method="POST")["received"]
+    path = f"/v1/expedientes/{CASE}/documents/{original['documentId']}/versions/{original['version']}/content"
+    assert request(path, manager, pdf=True).startswith(b"%PDF-1.4\n% FOJASIA-SYNTHETIC\n")
+    path = f"/v1/expedientes/{CASE}/evidence-query"
+    result = request(path, reviewer, {"question": "certificado"}, method="POST")
+    assert result["citations"] and result["status"] == "review_required"
+    assert request(path, reviewer, {"question": "astronomía"}, method="POST")["status"] == "abstained"
+    request(FLOW + "/revision", manager, {"observation": "Revisión fuera del rol"}, method="POST", status=403)
+    manifest = request(FLOW + "/revision", reviewer, {"observation": "Comparé la inscripción y registré el antecedente sintético."}, method="POST")
+    assert request(FLOW, reviewer)["review"]["manifest_sha256"] == manifest["manifestSha256"]
+    verification = request(FLOW + "/verify", reviewer, {"sha256": manifest["manifestSha256"]}, method="POST")
+    if "--fuji" in sys.argv:
+        assert verification["status"] == "match" and verification["chainId"] == 43113
+        altered = "2" * 64
+        assert request(FLOW + "/verify", reviewer, {"sha256": altered}, method="POST")["status"] == "mismatch"
+    else:
+        assert verification["status"] == "not_verifiable"
+    print("CN-00: autenticación, persistencia, rechazo sin efectos, aprobación, original, citas, abstención, revisión y verificación comprobados.")
+
+
+if __name__ == "__main__":
+    main()

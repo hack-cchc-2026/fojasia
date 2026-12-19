@@ -26,3 +26,6 @@ jobs:
           python3 -B -m unittest discover -s platform/tests -p 'test_auto_publish.py' -v
           bash -n platform/deploy/install-auto-publish.sh
           bash -n platform/deploy/publish.sh
+          bash -n platform/runtime/package.sh
+          bash -n platform/runtime/provision.sh
+          python3 -m compileall -q platform/runtime
