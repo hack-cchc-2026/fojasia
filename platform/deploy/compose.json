@@ -1,0 +1,22 @@
+{
+  "services": {
+    "edge": {
+      "image": "caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b",
+      "command": ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"],
+      "user": "10001:10001", "read_only": true,
+      "cap_drop": ["ALL"], "cap_add": ["NET_BIND_SERVICE"],
+      "security_opt": ["no-new-privileges:true"],
+      "ports": ["443:443/tcp"],
+      "volumes": [
+        "./Caddyfile:/etc/caddy/Caddyfile:ro",
+        "/var/lib/fojasia/edge-data:/data",
+        "/var/lib/fojasia/edge-config:/config",
+        "/var/lib/fojasia/frontend:/srv/fojasia:ro"
+      ],
+      "networks": ["edge"], "restart": "unless-stopped",
+      "cpus": 0.25, "mem_limit": "64m", "pids_limit": 64,
+      "logging": {"driver": "json-file", "options": {"max-size": "5m", "max-file": "2"}}
+    }
+  },
+  "networks": {"edge": {}}
+}
