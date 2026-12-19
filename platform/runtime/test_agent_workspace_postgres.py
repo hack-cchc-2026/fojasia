@@ -55,8 +55,18 @@ class WorkspacePostgresTest(TestCase):
             self.assertEqual(search["planVersion"], 2)
             self.assertEqual([item["tool"] for item in search["steps"]], ["tgr", "sii"])
             self.assertEqual(search["steps"][0]["result"], finished["result"])
-            rejected = act(search["steps"][1], "reject")
-            self.assertEqual(rejected["steps"][1]["status"], "rejected")
+            sii_run = act(search["steps"][1], "execute")
+            self.assertEqual(sii_run["steps"][1]["status"], "running")
+            assessed = client.get(route, headers=gestor).json()["steps"][1]
+            self.assertEqual((assessed["institution"], assessed["mode"], assessed["status"]), ("SII", "fixture", "ok"))
+            self.assertEqual([event["stage"] for event in assessed["events"]], ["starting", "portal", "form", "waiting", "ok"])
+            self.assertEqual(assessed["result"]["amountClp"], 12_345_678)
+            self.assertNotIn("evidenceVersion", assessed["result"])
+            reviewer = client.post(route, headers=profesional, json={"text": "Consulta el avalúo fiscal",
+                                                                     "requestId": str(uuid4())}).json()["steps"][0]
+            denied = client.post(f"{route}/pasos/{reviewer['id']}", headers=profesional,
+                                 json={"action": "reject", "requestId": str(uuid4())}).json()["steps"][0]
+            self.assertEqual(denied["status"], "rejected")
             changed = send("Consulta el certificado TGR en vez de revisar el avalúo fiscal")
             self.assertEqual(changed["planVersion"], 3)
             self.assertEqual(changed["steps"][1]["status"], "not_applicable")

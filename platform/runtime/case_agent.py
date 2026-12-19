@@ -37,6 +37,8 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
     def assessment(state: AgentState):
         if read_assessment is None:
             raise ValueError("Consulta predial no configurada")
+        if "progress" in state:
+            return {"result": read_assessment(state["parcel"], state["progress"])}
         return {"result": read_assessment(state["parcel"])}
 
     def tgr(state: AgentState):

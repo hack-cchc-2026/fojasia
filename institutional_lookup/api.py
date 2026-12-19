@@ -73,9 +73,11 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "service_busy", headers={"Retry-After": "3"})
         return key, form
 
-    @app.post("/v1/lookups/tgr/contribution-debt/progress", dependencies=[Depends(authenticate)])
-    async def read_tgr_progress(request: Request):
-        key, form = validate("tgr", "contribution-debt", request)
+    @app.post("/v1/lookups/{institution}/{operation}/progress", dependencies=[Depends(authenticate)])
+    async def read_progress(institution: str, operation: str, request: Request):
+        key, form = validate(institution, operation, request)
+        if CATALOG[key].preview is None:
+            raise HTTPException(404, "progress_unsupported")
         events = asyncio.Queue(maxsize=4)
 
         async def emit(stage, preview):

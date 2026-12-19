@@ -362,24 +362,31 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Flujo 2", exact=False)).to_be_visible()
         expect(self.page.get_by_text(version[:12], exact=True)).to_be_visible()
 
-    def test_workspace_shows_portal_then_form_then_assisted_status(self):
+    def test_workspace_switches_the_central_preview_from_tgr_to_sii(self):
         self.case["conversationalWorkspace"] = True
         image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQckkDAAFYAM11wf4aAAAAAElFTkSuQmCC"
         state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None}
         step = {"id": "00000000-0000-4000-8000-000000000055", "tool": "tgr", "title": "Consultar certificado de contribuciones",
                 "institution": "TGR", "status": "planned", "phase": None, "result": None, "events": []}
+        assessment = {"id": "00000000-0000-4000-8000-000000000056", "tool": "sii", "title": "Consultar avalúo fiscal",
+                      "institution": "SII", "status": "planned", "phase": None, "result": None, "events": []}
 
         def conversation(route):
             self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
             if route.request.method == "POST":
-                self.assertEqual(route.request.post_data_json["text"], "Consulta el certificado TGR")
-                state.update(revision=1, planVersion=1, steps=[step])
+                if state["planVersion"] == 0:
+                    self.assertEqual(route.request.post_data_json["text"], "Consulta el certificado TGR")
+                    state.update(revision=1, planVersion=1, steps=[step])
+                else:
+                    self.assertEqual(route.request.post_data_json["text"], "Consulta el avalúo fiscal")
+                    state.update(revision=5, planVersion=2, steps=[step, assessment])
             route.fulfill(json=state)
 
         def execute(route):
             self.assertEqual(route.request.post_data_json["action"], "execute")
-            step.update(status="running", phase="portal", mode="fixture")
-            state.update(revision=2, preview=image)
+            current = assessment if route.request.url.endswith(assessment["id"]) else step
+            current.update(status="running", phase="portal", mode="fixture")
+            state.update(revision=state["revision"] + 1, preview=image)
             route.fulfill(json=state)
 
         self.page.route("**/v1/cn-00/conversacion", conversation)
@@ -402,8 +409,21 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_text("Revisión asistida", exact=False)).to_be_visible()
         expect(center.locator("canvas")).to_have_count(0)
         expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()
+        self.page.get_by_label("Mensaje al agente").fill("Consulta el avalúo fiscal")
+        self.page.get_by_role("button", name="Enviar mensaje").click()
+        self.page.get_by_role("button", name="Ejecutar lectura").click()
+        expect(center.get_by_text("SII · Consultar avalúo fiscal")).to_be_visible()
+        expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
+        expect(center.get_by_text("TGR", exact=False)).to_have_count(0)
+        assessment.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
+        state.update(revision=7)
+        expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
+        assessment.update(status="ok", phase=None, result={"status": "ok", "amountClp": 12_345_678})
+        state.update(revision=8, preview=None)
+        expect(center.get_by_text("CLP", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
         self.page.reload()
-        expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()
+        expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
