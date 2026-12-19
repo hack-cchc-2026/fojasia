@@ -18,13 +18,25 @@ CASE = {
     "institutional": {
         "chainId": 43113, "rpcProfileId": "fuji-fojasia-institutional",
         "note": "El expediente operativo FJ-0001 no está anclado como caso institucional.",
-        "participants": {"admin": "0x" + "ab" * 20},
         "case": {"status": "pending_registration", "confirmed": False},
         "handoff": {"status": "pending_registration", "confirmed": False},
         "approval": {"status": "pending_registration", "confirmed": False},
         "manifest": {"status": "pending_registration", "confirmed": False},
-        "documents": {"smoke": {"confirmed": True, "version": 1}},
-        "contracts": {"DocumentRegistry": {"address": "0x" + "cd" * 20}},
+        "documents": {"smoke": {"confirmed": True, "version": 1, "txHash": "0x" + "ef" * 32, "verification": "match"}},
+        "contracts": {
+            "ParticipantRegistry": {"address": "0x" + "11" * 20},
+            "HandoffRegistry": {"address": "0x" + "22" * 20},
+            "DocumentRegistry": {"address": "0x" + "cd" * 20},
+            "CaseRegistry": {"address": "0x" + "33" * 20},
+            "ApprovalRegistry": {"address": "0x" + "44" * 20},
+            "ManifestRegistry": {"address": "0x" + "55" * 20},
+        },
+        "participants": {
+            "admin": "0x" + "ab" * 20,
+            "organizations": {"source": {"id": "0x" + "66" * 32, "registered": True},
+                              "recipient": {"id": "0x" + "77" * 32, "registered": True}},
+            "roles": {"reviewer": {"account": "0x" + "88" * 20, "enabled": True}},
+        },
     },
 }
 
@@ -74,6 +86,9 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="Trazabilidad institucional")).to_be_visible()
         expect(self.page.get_by_text("Pendiente de registro", exact=True)).to_have_count(4)
         expect(self.page.get_by_text("Confirmada · versión 1", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
         expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 

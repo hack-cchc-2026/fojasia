@@ -170,7 +170,9 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
       smoke: {
         reference: SMOKE.evidence.reference, version: SMOKE.evidence.version,
         sha256: SMOKE.evidence.sha256, digest: smokeHash,
+        txHash: SMOKE.txHash, blockNumber: SMOKE.receipt.blockNumber,
         confirmed: smokeHash === '0x' + SMOKE.evidence.sha256,
+        verification: smokeHash === '0x' + SMOKE.evidence.sha256 ? 'match' : 'mismatch',
       },
     },
     case: caseState,

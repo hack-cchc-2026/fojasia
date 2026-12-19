@@ -304,13 +304,34 @@
       ["Decisión", stageLabel(trace.approval)],
       ["Manifiesto", stageLabel(trace.manifest)],
     ];
+    const roles = trace.participants?.roles || {};
+    const organizations = trace.participants?.organizations || {};
+    const contracts = trace.contracts || {};
+    const smoke = trace.documents?.smoke || {};
+    const roleLine = name => {
+      const role = roles[name];
+      if (!role) return "";
+      return `<dt>Rol ${escape(name)}</dt><dd><code>${escape(role.account)}</code> · ${role.enabled ? "Habilitado on-chain" : "No habilitado"}</dd>`;
+    };
+    const orgLine = name => {
+      const organization = organizations[name];
+      if (!organization) return "";
+      return `<dt>Organización ${escape(name)}</dt><dd><code>${escape(organization.id)}</code> · ${organization.registered ? "Registrada on-chain" : "No registrada"}</dd>`;
+    };
+    const contractLine = name => contracts[name]?.address
+      ? `<dt>${escape(name)}</dt><dd><code>${escape(contracts[name].address)}</code></dd>` : "";
     return section("Trazabilidad institucional", `
       <p>${escape(trace.note || "Lectura institucional de solo lectura.")}</p>
       <dl class="proof-list">${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}
+        ${["requester", "source", "recipient"].map(orgLine).join("")}
+        ${["requester", "source", "receiver", "reviewer", "verifier"].map(roleLine).join("")}
+        ${smoke.version ? `<dt>Versión documental</dt><dd>${escape(smoke.version)}</dd>` : ""}
+        <dt>Estado de verificación</dt><dd>${smoke.confirmed ? "Coincide" : smoke.verification === "mismatch" ? "No coincide" : "Pendiente de registro"}</dd>
+        ${smoke.txHash ? `<dt>Transacción del smoke</dt><dd><code>${escape(smoke.txHash)}</code></dd>` : ""}
         <dt>Red</dt><dd>Avalanche Fuji C-Chain (${escape(trace.chainId)})</dd>
         <dt>Despliegue</dt><dd>Despliegue institucional</dd>
         <dt>Perfil de lectura</dt><dd><code>${escape(trace.rpcProfileId)}</code></dd>
-        <dt>DocumentRegistry</dt><dd><code>${escape(trace.contracts?.DocumentRegistry?.address)}</code></dd></dl>
+        ${["ParticipantRegistry", "HandoffRegistry", "DocumentRegistry", "CaseRegistry", "ApprovalRegistry", "ManifestRegistry"].map(contractLine).join("")}</dl>
       <p>Los datos operativos del expediente no sustituyen una confirmación del contrato correspondiente.</p>`);
   }
 

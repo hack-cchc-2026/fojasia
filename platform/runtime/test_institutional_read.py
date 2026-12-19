@@ -30,6 +30,13 @@ class InstitutionalReadTests(unittest.TestCase):
         self.assertEqual(result["classification"]["case"], "pending_registration")
         self.assertEqual(result["classification"]["documents"], "on-chain")
 
+    def test_snapshot_keeps_existing_case_read_authorization(self):
+        source = (Path(__file__).resolve().parents[1] / "runtime" / "server.py").read_text()
+        self.assertIn('def snapshot(actor: Principal = Depends(principal)):', source)
+        self.assertIn('service.permission(actor, "case:read")', source)
+        self.assertIn('"institutional": read_institutional()', source)
+        self.assertNotIn("rpcUrl", source)
+
     def test_rpc_failure_is_not_a_blockchain_confirmation(self):
         def fail(*args, **kwargs):
             raise subprocess.TimeoutExpired(cmd="node", timeout=20)
@@ -50,5 +57,10 @@ class InstitutionalReadTests(unittest.TestCase):
         self.assertEqual(result["documents"]["registrationCount"], "1")
         self.assertFalse(result["case"]["confirmed"])
         self.assertEqual(result["historicalDocumentRegistry"], deployment["historicalDocumentRegistry"]["address"])
+        smoke = json.loads((GATEWAY / "deployments/fuji-c-chain/fojasia-institutional/smoke-verification.json").read_text())
+        self.assertEqual(result["documents"]["smoke"]["txHash"], smoke["txHash"])
+        self.assertEqual(result["documents"]["smoke"]["verification"], "match")
         for role in result["participants"]["roles"].values():
             self.assertTrue(role["enabled"])
+        for organization in result["participants"]["organizations"].values():
+            self.assertTrue(organization["registered"])

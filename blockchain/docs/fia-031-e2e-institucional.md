@@ -70,13 +70,31 @@ y la deduplicación.
 
 ## Plan Fuji pendiente de autorización
 
-| Escenario | Orden | Contrato | Método | Firmante | Presupuesto |
-| --- | --- | --- | --- | --- | --- |
-| Rechazo | 1–4 | Case, Handoff, Handoff, Approval | `open`, `deliver`, `acknowledge`, `decide(false)` | Requester, Source, Receiver, Reviewer | 4 × 0.01 AVAX |
-| Aprobación | 1–7 | los anteriores más DocumentRegistry ×2 y ManifestRegistry | más `register`, `register`, `finalize` | más Registrar ×2 y Reviewer | 7 × 0.01 AVAX |
+Identificadores previstos, distintos del smoke y de FJ-0001 histórico:
 
+| Campo | Rechazo | Aprobación |
+| --- | --- | --- |
+| `correlationId` | `e2e-rejection-fj-0001-v1` | `e2e-approval-fj-0001-v1` |
+| `caseId` | `keccak256("e2e-rejection-fj-0001-v1/case")` | `keccak256("e2e-approval-fj-0001-v1/case")` |
+| `handoffId` | `keccak256("e2e-rejection-fj-0001-v1/handoff")` | `keccak256("e2e-approval-fj-0001-v1/handoff")` |
+| Documento | no se registra | referencia `ev-` nueva, digest SHA-256 del sintético |
+| Manifiesto | no aplica | `manifestBytes` + SHA-256, referencia `ev-` distinta |
+
+| Orden | Contrato | Método | Firmante | Resultado esperado |
+| --- | --- | --- | --- | --- |
+| R1 | CaseRegistry `0x5209348F7840cbde9d4FEACF12E71159E6D72128` | `open` | Requester | `CaseOpened`, `closedVersion=0` |
+| R2 | HandoffRegistry `0x2d75dD7614c210b9F57086A36B682215d8fe8CF3` | `deliver` | Source | `Delivered` |
+| R3 | HandoffRegistry | `acknowledge` | Receiver | `Acknowledged` |
+| R4 | ApprovalRegistry `0xCBCE6aAD88522700057eF45C8824DB262fc36E76` | `decide(false)` | Reviewer | `Decided` rechazado; `finalize` revierte |
+| A1–A4 | los mismos | `open`, `deliver`, `acknowledge`, `decide(true)` | Requester, Source, Receiver, Reviewer | aprobación vigente |
+| A5 | DocumentRegistry `0x1235806bd3977D92Df0130518B16ED1478C19e80` | `register` | Registrar | hash del documento |
+| A6 | DocumentRegistry | `register` | Registrar | hash del manifiesto EVM |
+| A7 | ManifestRegistry `0xFd11F4ecc612800f119fBF82b8860217addfb18B` | `finalize` | Reviewer | `ManifestClosed` y `CaseClosed` |
+
+Tope: 0.01 AVAX por transacción. Gas estimado en Anvil antes de autorizar Fuji.
 Reconciliación: una transacción incierta se consulta por recibo antes de
 reintentar. No se reutiliza nonce ni se reancla `ev-66955dd66a355cb8e9023104f267e7ea`.
+El DocumentRegistry histórico permanece en `registrationCount=4`.
 
 ## Pendiente de autorización
 
