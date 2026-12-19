@@ -123,6 +123,7 @@ class NavigationTest(unittest.TestCase):
         for route in ("inicio", "agente", "mis-propiedades", "cero-reparo", "llaves", "cn-00/expediente"):
             self.page.goto(self.base + "#" + route)
             expect(qr).to_be_visible()
+            expect(header.get_by_text("Escanea para acceder a FojasIA", exact=True)).to_have_count(0)
             expect(qr).to_have_attribute("href", public_url)
             expect(whatsapp).to_have_attribute("href", "https://wa.me/56982529159")
             expect(whatsapp).to_have_attribute("target", "_blank")
