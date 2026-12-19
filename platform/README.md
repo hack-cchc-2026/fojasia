@@ -53,6 +53,13 @@ comprobó el QR en las vistas públicas, su permanencia al desplazar la portada
 en escritorio y el encabezado a 390 px. Apple Vision decodificó al destino
 exacto las capturas de escritorio y móvil obtenidas por HTTPS. El enlace
 abrió la portada con HTTP 200 y el expediente sin sesión devolvió HTTP 401.
+
+El [PR #236](https://github.com/hack-cchc-2026/fojasia/pull/236) incorporó
+el contacto público de WhatsApp a la derecha del encabezado en
+`914ae737e67b8d70696309ed3f1a84ffc33dd7ec`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50554612435)
+comprobó el destino, la posición junto al QR y el foco por teclado. La evidencia
+de publicación por HTTPS se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
 La API respondió en `0b9fa4af45b636b6628b40125b08aa3e498c62f3`.
 Pasaron 34 pruebas de navegación, incluida la activación del enlace por
 teclado en el [CI del PR](https://github.com/hack-cchc-2026/fojasia/actions/runs/50537970408).
