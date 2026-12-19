@@ -1,0 +1,108 @@
+import json
+import os
+from datetime import UTC, datetime
+from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+from .api import create_app
+from .flows import CATALOG, Result, lookup
+
+PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
+TOKEN = "test-token"
+
+
+class ContractTests(TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {
+            "FOJASIA_LOOKUP_TOKEN": TOKEN, "FOJASIA_LOOKUP_LIVE": "",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        self.client = TestClient(create_app(), headers={"Authorization": f"Bearer {TOKEN}"})
+        self.addCleanup(self.client.close)
+        self.sii = "/v1/lookups/sii/assessment"
+
+    def test_unauthenticated_unknown_invalid_and_live_disabled_do_not_launch(self):
+        with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
+            self.assertEqual(self.client.post(self.sii, headers={"Authorization": ""}, json={
+                "fields": PARCEL,
+            }).status_code, 401)
+            self.assertEqual(self.client.post("/v1/lookups/sii/export", json={
+                "fields": PARCEL,
+            }).status_code, 404)
+            invalid = self.client.post(self.sii, json={
+                "fields": {**PARCEL, "lot": -42, "url": "https://invalid.example"},
+            })
+            self.assertEqual(invalid.status_code, 422)
+            self.assertEqual(invalid.json(), {"detail": "invalid_fields"})
+            self.assertEqual(self.client.post(self.sii, json={
+                "fields": PARCEL, "mode": "live",
+            }).status_code, 403)
+            run.assert_not_awaited()
+
+    def test_uses_same_flow_for_repeated_requests(self):
+        key = ("sii", "assessment")
+        with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
+            run.return_value = Result(
+                institution=key[0], operation=key[1], flow_version="1",
+                mode="fixture", status="ok", observed_at=datetime.now(UTC),
+                source_url=CATALOG[key].url, amount_clp=12_345_678,
+            )
+            for fields in (PARCEL, {**PARCEL, "lot": 43}):
+                response = self.client.post(self.sii, json={"fields": fields})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertEqual(response.json()["mode"], "fixture")
+                self.assertIsNone(response.json()["period"])
+            self.assertEqual([call.args[0] for call in run.await_args_list], [key, key])
+            self.assertEqual([call.args[1].lot for call in run.await_args_list], [42, 43])
+
+    def test_enabled_live_is_explicit_and_scoped_by_operation(self):
+        with patch.dict(os.environ, {"FOJASIA_LOOKUP_LIVE": "sii/assessment"}):
+            with TestClient(create_app(), headers={"Authorization": f"Bearer {TOKEN}"}) as client:
+                key = ("sii", "assessment")
+                with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
+                    run.return_value = Result(
+                        institution=key[0], operation=key[1], flow_version="1",
+                        mode="live", status="manual_required", observed_at=datetime.now(UTC),
+                        source_url=CATALOG[key].url,
+                    )
+                    self.assertEqual(client.post(self.sii, json={
+                        "mode": "live", "fields": PARCEL,
+                    }).json()["status"], "manual_required")
+                    self.assertEqual(client.post("/v1/lookups/tgr/contribution-debt", json={
+                        "mode": "live", "fields": {**PARCEL, "region": 13},
+                    }).status_code, 403)
+                    self.assertEqual(run.await_args.args[2], "live")
+
+
+@skipUnless(os.environ.get("FIA054_BROWSER_TESTS") == "1", "requires Chromium")
+class PortalFixtureTests(IsolatedAsyncioTestCase):
+    async def run_flow(self, institution, operation, **params):
+        key = (institution, operation)
+        return await lookup(key, CATALOG[key].model.model_validate(params), "fixture")
+
+    async def test_sii_parses_the_matching_role_and_reuses_the_flow(self):
+        found = await self.run_flow("sii", "assessment", **PARCEL)
+        missing = await self.run_flow("sii", "assessment", **{**PARCEL, "lot": 43})
+        self.assertEqual((found.status, found.amount_clp), ("ok", 12_345_678))
+        self.assertIsNone(found.period)
+        self.assertEqual(missing.status, "not_found")
+        self.assertIsNone(missing.amount_clp)
+        self.assertEqual(found.flow_version, missing.flow_version)
+
+    async def test_cbr_confirms_or_stops_before_submission_when_gated(self):
+        for year, status in ((2021, "ok"), (2022, "manual_required"), (2023, "not_found")):
+            with self.subTest(year=year):
+                result = await self.run_flow("cbr-buin", "property-index", foja=9001, number=42, year=year)
+                self.assertEqual(result.status, status)
+
+    async def test_tgr_confirms_the_pdf_marker_without_exporting_the_payload(self):
+        found = await self.run_flow("tgr", "contribution-debt", region=13, **PARCEL)
+        missing = await self.run_flow("tgr", "contribution-debt", region=13, **{**PARCEL, "lot": 43})
+        self.assertTrue(found.certificate_available)
+        self.assertEqual(found.status, "ok")
+        self.assertEqual(missing.status, "not_found")
+        self.assertNotIn("JVBERi0", json.dumps(found.model_dump(mode="json")))

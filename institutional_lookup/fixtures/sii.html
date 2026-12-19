@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Fixture SII</title>
+<button type="button" onclick="this.remove()">CERRAR</button>
+<input id="comunaR" aria-label="Comuna">
+<button type="button" id="choice" hidden>EL BOSQUE</button>
+<input id="rolR" aria-label="Manzana">
+<input id="nroR" aria-label="Predio">
+<table>
+  <tr><td>Certificado de Avalúo Fiscal Simple</td>
+    <td><label class="easy-checkbox"><input type="checkbox" hidden>Seleccionar</label></td>
+  </tr>
+</table>
+<button id="Rol" type="button">Consultar</button>
+<div id="results"></div>
+<script>
+const commune = document.querySelector('#comunaR');
+const choice = document.querySelector('#choice');
+commune.oninput = () => { choice.hidden = commune.value !== 'EL '; };
+choice.onclick = () => { commune.value = choice.textContent; choice.hidden = true; };
+document.querySelector('#Rol').onclick = () => {
+  const block = document.querySelector('#rolR').value;
+  const lot = document.querySelector('#nroR').value;
+  const results = document.querySelector('#results');
+  if (!document.querySelector('input[type=checkbox]').checked ||
+      commune.value !== 'EL BOSQUE' || block !== '9001' || lot !== '42') {
+    results.textContent = 'No se encontraron resultados.';
+    return;
+  }
+  results.innerHTML = `<table>
+    <thead><tr><th></th><th>Comuna</th><th>Rol</th><th>Dirección</th><th>Destino</th>
+      <th>Avalúo fiscal vigente</th></tr></thead>
+    <tbody><tr><td></td><td>EL BOSQUE</td><td>09001-00042</td><td>Ficticia</td>
+      <td>Habitacional</td><td>$ 12.345.678</td></tr></tbody></table>`;
+};
+</script>
+</html>

@@ -17,6 +17,10 @@ y la escena complementaria FIA-053.
 La [plataforma web] contiene el recorrido autónomo de los ocho casos de uso
 de CN-00 y su configuración de publicación por HTTPS.
 
+El [servicio de consultas institucionales] ejecuta los flujos FIA-054 desde una
+red privada con Playwright.
+
+[servicio de consultas institucionales]: institutional_lookup/README.md
 [carta Gantt]: https://docs.google.com/spreadsheets/d/1yRg7FhkXPGmKn1W-p0Odrccn43YfgBfhIli-7AyJy60/edit
 [bitácora de decisiones]: governance/decisiones-hack.md
 [demo CN-00 y Mis propiedades]: web/property-demo/README.md

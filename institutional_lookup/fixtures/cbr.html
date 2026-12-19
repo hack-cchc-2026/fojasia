@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Fixture CBR</title>
+<section id="foja-tab-pane">
+  <input name="foja" aria-label="Foja">
+  <input name="numero" aria-label="Número">
+  <input name="anho" aria-label="Año">
+  <div id="challenge" hidden class="g-recaptcha">Control interactivo de fixture</div>
+  <button type="button">Buscar</button>
+  <div id="results"></div>
+</section>
+<script>
+const form = document.querySelector('#foja-tab-pane');
+const fields = () => Array.from(form.querySelectorAll('input'), field => field.value);
+form.querySelector('[name=anho]').oninput = () => {
+  document.querySelector('#challenge').hidden = fields()[2] !== '2022';
+};
+form.querySelector('button').onclick = () => {
+  const results = document.querySelector('#results');
+  if (fields().join('/') === '9001/42/2021') {
+    results.innerHTML = `<table><thead><tr><th>Foja</th><th>Número</th><th>Año</th></tr></thead>
+      <tbody><tr><td>9001</td><td>42</td><td>2021</td></tr></tbody></table>`;
+  } else {
+    results.textContent = 'Sin coincidencias';
+  }
+};
+</script>
+</html>

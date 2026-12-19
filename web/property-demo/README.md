@@ -13,7 +13,9 @@ autónomo alternativo. El comando abre un túnel local a Lima en
 [127.0.0.1:18082](http://127.0.0.1:18082/). `--port` permite elegir otro puerto.
 Al detener el comando con Ctrl+C, la demo descarta su base efímera.
 
-1. Abre la página inicial y presenta CN-00 con el expediente FJ-0001. En el
+1. Abre la página inicial y presenta CN-00 con el expediente FJ-0001. Para las
+   consultas institucionales, muestra la procedencia y el estado acreditado de
+   cada portal según la [verificación de FIA-054]. En el
    checklist, muestra el formulario SERVIU simulado iniciado, los datos faltantes
    y la revisión humana. Mantén visible **Entrega pendiente**. Muestra la pausa
    y el rechazo por rol, y la comparación local de original, alterado y sin
@@ -30,11 +32,13 @@ Al detener el comando con Ctrl+C, la demo descarta su base efímera.
    un aviso cuando el servidor vuelve a observar el mismo valor.
 
 La interfaz usa la cuenta sintética del entorno local y el mismo Bearer de
-plataforma. La demo emplea datos y avalúos ficticios. El servicio de consulta
-mediante Playwright queda para FIA-054, después de la hackatón.
+plataforma. Mis propiedades usa datos y avalúos ficticios. El servicio de
+consulta puntual de FIA-054 se ejecuta por separado en la red privada.
 
 ```sh
 sh property_tracking/run-lima.sh test
 ```
 
 [Issue FIA-053]: https://github.com/hack-cchc-2026/fojasia/issues/40
+
+[verificación de FIA-054]: ../../institutional_lookup/README.md#comprobación-institucional-del-19-de-diciembre-de-2026
