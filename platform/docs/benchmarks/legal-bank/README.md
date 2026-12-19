@@ -18,7 +18,9 @@ archivos a un directorio temporal. El modelo E5 fijado debe estar en la
 caché `~/.cache/fojasia/fia028` de la VM existente `tahoe-mac-ci`.
 
 ```sh
-bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026
+bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026 cn00
+bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026 approved
+bash platform/docs/benchmarks/legal-bank/run-lima.sh /ruta/a/copias-fia026 local-cpu
 ```
 
 El script usa el recuperador incluido en FojasIA `6403e009791e3f6271efe83e58f71a3630d8c75b`.
@@ -28,6 +30,17 @@ las diez preguntas originales sin filtrar por la fuente esperada y presenta
 citas con versión o el error del recuperador. Mide desde antes del embedding
 hasta la respuesta de LangChain. Verifica el rechazo de un expediente ajeno
 y elimina los contenedores y el volumen temporal al salir.
+
+El modo `cn00` reproduce el control inicial con las reglas de la API. El
+modo `approved` usa el mismo SQL, con una validación de citas que exige
+coincidencia exacta con las versiones, URLs y páginas del manifiesto. Las
+huellas y desplazamientos de cada fragmento se comparan con una extracción
+de las copias fijadas. La referencia de Drive se exige cuando el manifiesto
+la especifica. El modo `local-cpu` añade el modelo Qwen2.5-0.5B-Instruct fijado
+por FIA-028 y su control de salida de LangChain. Requiere ese modelo en
+`~/.cache/fojasia/fia028/local-llm` y su imagen fijada en Lima. La inferencia
+corre en contenedores desconectados, usando solamente la pregunta y la
+evidencia recuperada. Las fuentes esperadas se usan para medir el resultado.
 
 [registro en #112]: https://github.com/hack-cchc-2026/fojasia/issues/112#issuecomment-7869658549
 [inventario de FIA-026]: ../../../../governance/fia-026-copias-candidatas.md
