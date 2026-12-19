@@ -248,3 +248,36 @@ texto sostiene jurídicamente cada afirmación queda pendiente.
 El [registro sanitizado final](results-grounded-final-2026-12-19.json)
 conserva las métricas por caso. El perfil permanece limitado al banco de
 ensayo en la VM. La integración al recorrido público sigue pendiente en #112.
+
+### Comparación entre avalúo fiscal y dominio
+
+El perfil candidato reconoce esta consulta por la intención de comparar
+la información fiscal con la acreditación del dominio. Para formular la
+respuesta, el servidor exige y contrasta dos pasajes versionados. La
+guía del SII respalda el alcance fiscal del certificado y el artículo 686
+del Código Civil respalda la referencia a la inscripción del título.
+Cada afirmación se construye con redacción fija y se une a su extracto
+literal después de validar su procedencia. El ensayo indica cuándo la
+respuesta proviene de esta composición, del modelo de Hetzner o de una
+abstención del backend.
+
+El mismo comando `run-hetzner.sh … candidate` cubre los diez casos del
+banco y ocho reformulaciones. También ejecuta dos controles adicionales.
+En PostgreSQL temporal se revoca primero la guía del SII y después el
+artículo registral, restaurando cada fuente al terminar su control. Las
+dos consultas deben abstenerse sin citas. RAG-10 conserva el control
+que impide afirmar el estado de un inmueble sin su evidencia registral.
+
+El [informe sanitizado de Hetzner](results-rag04-hetzner-2026-12-19.json)
+registra RAG-04 y sus dos variantes con dos afirmaciones y dos fuentes
+completas. En los dos ensayos con una fuente revocada hubo abstención
+sin citas. RAG-10 conservó su abstención y las ocho reformulaciones
+cumplieron el estado y cobertura esperados. El banco original recuperó
+y citó todas las fuentes esperadas en 8/8 casos positivos, y aprobó 2/2
+casos de abstención. Se mantuvieron los 26 rechazos de citas alteradas,
+el aislamiento por expediente y la salud de CN-00 en la misma revisión.
+
+La prueba confirma la comparación fiscal y registral con sus pasajes
+aprobados. En el banco completo, 4/8 positivos reunieron todas las señales
+automáticas de contenido. Los demás casos todavía requieren revisión
+de sus afirmaciones. El perfil jurídico continúa en el entorno de ensayo.

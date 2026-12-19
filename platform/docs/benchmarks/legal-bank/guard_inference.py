@@ -18,6 +18,9 @@ for record in report["results"]:
         continue
     generated = model["results"][record["id"]]
     record["generationLatencyMs"] = generated["latencyMs"]
+    record["responseOrigin"] = generated.get("responseOrigin", "model")
+    if generated.get("decisionReason"):
+        record["decisionReason"] = generated["decisionReason"]
     record["verifiedClaims"] = generated.get("verifiedClaims", 0)
     record["serverAbstention"] = generated.get("serverAbstention", False)
     record["sourceCompletionAttempted"] = generated.get("sourceCompletionAttempted", False)
