@@ -18,11 +18,15 @@ CASE = {
     "institutional": {
         "chainId": 43113, "rpcProfileId": "fuji-fojasia-institutional",
         "note": "El expediente operativo FJ-0001 no está anclado como caso institucional.",
-        "case": {"status": "pending_registration", "confirmed": False},
-        "handoff": {"status": "pending_registration", "confirmed": False},
-        "approval": {"status": "pending_registration", "confirmed": False},
-        "manifest": {"status": "pending_registration", "confirmed": False},
-        "documents": {"smoke": {"confirmed": True, "version": 1, "txHash": "0x" + "ef" * 32, "verification": "match"}},
+        "binding": "unbound", "freshness": "current", "observedAt": "2026-12-19T12:00:00Z", "blockNumber": 62925735,
+        "case": {"status": "unbound", "confirmed": False},
+        "handoff": {"status": "unbound", "confirmed": False},
+        "approval": {"status": "unbound", "confirmed": False},
+        "manifest": {"status": "unbound", "confirmed": False},
+        "documents": {
+            "expediente": {"status": "unbound", "confirmed": False},
+            "smoke": {"confirmed": True, "version": 1, "txHash": "0x" + "ef" * 32, "verification": "match", "purpose": "infrastructure"},
+        },
         "contracts": {
             "ParticipantRegistry": {"address": "0x" + "11" * 20},
             "HandoffRegistry": {"address": "0x" + "22" * 20},
@@ -83,14 +87,24 @@ class NavigationTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.page.goto(self.base + "#cn-00/expediente")
         self.open_case()
-        expect(self.page.get_by_role("heading", name="Trazabilidad institucional")).to_be_visible()
-        expect(self.page.get_by_text("Pendiente de registro", exact=True)).to_have_count(4)
-        expect(self.page.get_by_text("Confirmada · versión 1", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Trazabilidad blockchain del expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Validación técnica de infraestructura institucional")).to_be_visible()
+        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
         expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("no constituye evidencia del expediente CN-00", exact=False)).to_be_visible()
         expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
         expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
+    def test_institutional_rpc_failure_still_opens_the_operational_case(self):
+        self.case["institutional"] = {
+            "status": "not_verifiable", "reason": "RPC_UNAVAILABLE", "freshness": "not_verifiable",
+        }
+        self.page.goto(self.base + "#cn-00/expediente")
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Inscripción de prueba")).to_be_visible()
+        expect(self.page.get_by_text("No verificable", exact=False)).to_have_count(2)
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
         self.page.goto(self.base)

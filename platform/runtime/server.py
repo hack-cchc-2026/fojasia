@@ -29,7 +29,7 @@ from property_tracking.store import TrackingStore, run_scheduler
 from .browser_lookup import fixture_lookup
 from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
-from .institutional_read import read_institutional
+from .institutional_read import load_binding, read_institutional
 from .reception import reception_state
 from .workflow_plan import check_execution_tool
 
@@ -249,7 +249,7 @@ def create_demo_app():
             "role": next(iter(actor.roles)), "synthetic": True, "document": document,
             "approval": approval, "review": review, "timeline": timeline, "browserLookup": browser_enabled,
             "receptionStatus": reception_state(case, document, approval, review),
-            "institutional": read_institutional(),
+            "institutional": read_institutional(binding=load_binding("FJ-0001")),
             "checklist": [
                 {"label": "Inscripción CBR de prueba", "status": "Disponible" if document else "Pendiente", "owner": "Gestor documental"},
                 {"label": "Hipotecas y gravámenes", "status": "Pendiente de revisión", "owner": "Profesional revisor"},
