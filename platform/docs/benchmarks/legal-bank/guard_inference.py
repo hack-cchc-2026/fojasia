@@ -17,6 +17,8 @@ for record in report["results"]:
         continue
     generated = model["results"][record["id"]]
     record["generationLatencyMs"] = generated["latencyMs"]
+    record["verifiedClaims"] = generated.get("verifiedClaims", 0)
+    record["serverAbstention"] = generated.get("serverAbstention", False)
     if "error" in generated:
         record["generationError"] = generated["error"]
         continue

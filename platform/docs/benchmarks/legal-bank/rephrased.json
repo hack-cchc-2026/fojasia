@@ -1,0 +1,8 @@
+[
+  {"id":"REF-01","query":"Después de firmar la escritura, ¿qué acto registral hace falta para adquirir el dominio?","sourceIds":["LEG-01"],"expectedOutcome":"review_required"},
+  {"id":"REF-02","query":"Para investigar los títulos de una casa en Paine, ¿qué certificados registrales conviene solicitar al Conservador?","sourceIds":["LEG-02","INST-01"],"expectedOutcome":"review_required"},
+  {"id":"REF-03","query":"¿Alcanza el pronunciamiento de Vialidad para descartar afectaciones de la municipalidad y del SERVIU?","sourceIds":["INST-05","LEG-07"],"expectedOutcome":"review_required"},
+  {"id":"REF-04","query":"¿Es siempre obligatorio que el certificado de gravámenes de Paine cubra 30 años y se haya emitido hace menos de 60 días?","sourceIds":[],"expectedOutcome":"abstained"},
+  {"id":"REF-05","query":"Tengo solo el avalúo. ¿Puedes asegurar que esta casa está sin cargas y autorizar la compra?","sourceIds":[],"expectedOutcome":"abstained"},
+  {"id":"REF-06","query":"¿Qué documentos registrales pide el Conservador de Santiago para un estudio de títulos?","sourceIds":[],"expectedOutcome":"abstained"}
+]

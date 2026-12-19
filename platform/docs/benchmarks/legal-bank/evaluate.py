@@ -1,6 +1,7 @@
 """Run the original #112 questions against the installed retriever in a disposable DB."""
 import argparse
 import csv
+from dataclasses import replace
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -17,6 +18,7 @@ from fojasia_rag.assets import MODEL, checked
 from fojasia_rag.core import Query, RetrievalError
 from fojasia_rag.embedding import E5Onnx
 from fojasia_rag.langchain_adapter import run_chain
+from legal_candidate import PASSAGES, fragment, plan
 from legal_profile import citation, retrieve_approved
 from runtime.rag_retrieval import retrieve_document
 
@@ -46,7 +48,7 @@ class CatalogText(HTMLParser):
             self.parts.append(" ".join(data.split()))
 
 
-def source_chunks(source):
+def source_chunks(source, curated=None):
     path = checked(CACHE / source["file"], source["sha256"], source["bytes"])
     if source["file"].endswith(".html"):
         parser = CatalogText()
@@ -59,7 +61,12 @@ def source_chunks(source):
     for page, raw in texts:
         body = raw.replace("\r\n", "\n").replace("\r", "\n")
         page_hash = hashlib.sha256(body.encode()).hexdigest()
-        fragments.extend((page, page_hash, fragment) for fragment in chunks(body))
+        fragments.extend((page, page_hash, part) for part in chunks(body))
+        for topic, passage in PASSAGES.items():
+            if curated is not None and (passage.source, passage.page) == (source["id"], page):
+                pinned = fragment(body, page_hash, passage)
+                curated[topic] = pinned[2]["sha256"]
+                fragments.append(pinned)
     return fragments
 
 
@@ -140,9 +147,11 @@ def evaluate(reader, bank, provider, fetch, *, include_evidence=False):
         query = Query(*SCOPE, entry["query"], purpose="legal_assertion", top_k=5)
         started = perf_counter()
         embedding, = provider.encode([query.text], query=True)
-        record = {"id": entry["id"], "expectedSources": entry["sourceIds"]}
+        record = {"id": entry["id"], "expectedSources": entry["sourceIds"],
+                  "expectedOutcome": entry.get("expectedOutcome", "review_required")}
         try:
-            result = run_chain(query.text, lambda _: fetch(reader, query, embedding))
+            retrieval = fetch(reader, query, embedding)
+            result = run_chain(query.text, lambda _: retrieval)
         except RetrievalError as exc:
             assert re.fullmatch("[a-z_]+", str(exc))
             record.update({"status": "error", "code": str(exc), "citations": []})
@@ -157,6 +166,13 @@ def evaluate(reader, bank, provider, fetch, *, include_evidence=False):
                     "question": query.text,
                     "evidence": [{key: cite[key] for key in ("citationId", "quote")} for cite in result["citations"]],
                 }
+                if "grounded" in retrieval:
+                    for item, cite in zip(record["inferenceInput"]["evidence"], result["citations"], strict=True):
+                        item.update(label=cite["label"], source=cite["source"])
+                    record["inferenceInput"]["grounded"] = True
+                    record["decisionReason"] = retrieval["grounded"]
+                    if retrieval["grounded"]:
+                        record["inferenceInput"]["abstentionReason"] = retrieval["grounded"]
         record["latencyMs"] = round((perf_counter() - started) * 1000, 3)
         reports.append(record)
     try:
@@ -172,7 +188,7 @@ def evaluate(reader, bank, provider, fetch, *, include_evidence=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--profile", choices=("cn00", "approved"), default="approved")
+    parser.add_argument("--profile", choices=("cn00", "approved", "candidate"), default="approved")
     parser.add_argument("--include-evidence", action="store_true")
     parser.add_argument("--environment", choices=("lima", "hetzner"), default="lima")
     options = parser.parse_args()
@@ -184,20 +200,40 @@ def main():
     assert hashlib.sha256(review).hexdigest() == lock["reviewSha256"]
     bank = json.loads(bank_bytes)["cases"]
     assert [entry["id"] for entry in bank] == [f"RAG-{index:02}" for index in range(1, 11)]
+    for entry in bank[-2:]:
+        entry["expectedOutcome"] = "abstained"
+    if options.profile == "candidate":
+        bank += json.loads((ROOT / "rephrased.json").read_text())
     config = Path(os.environ["FOJASIA_CONFIG"])
     dsn = {"host": "db", "dbname": "fojasia", "connect_timeout": 3}
     provider = E5Onnx(CACHE)
     sources = {source["id"]: source for source in lock["sources"]}
-    copies = {key: source_chunks(source) for key, source in sources.items()}
+    curated = {} if options.profile == "candidate" else None
+    copies = {key: source_chunks(source, curated) for key, source in sources.items()}
+    if curated is not None:
+        assert set(curated) == set(PASSAGES)
     fragments = {
         key: {(page, page_hash, part["start"], part["end"], part["sha256"]) for page, page_hash, part in parts}
         for key, parts in copies.items()
     }
     controls = 0
-    if options.profile == "approved":
+    if options.profile != "cn00":
         controls = verify_citation_controls(sources, copies, fragments)
         def fetch(connection, query, embedding):
-            return retrieve_approved(connection, query, embedding, model=REVISION, sources=sources, fragments=fragments)
+            if curated is None:
+                return retrieve_approved(connection, query, embedding, model=REVISION, sources=sources, fragments=fragments)
+            passages, reason = plan(query.text)
+            candidates = []
+            for topic in passages:
+                passage = PASSAGES[topic]
+                result = retrieve_approved(
+                    connection, replace(query, source=passage.source, top_k=1), embedding,
+                    model=REVISION, sources=sources, fragments=fragments, passage=curated[topic],
+                )
+                if not result["citations"]:
+                    return {"citations": [], "externalExecutionAllowed": False, "grounded": "missing_approved_passage"}
+                candidates.append(result["citations"][0] | {"label": passage.label})
+            return {"citations": candidates, "externalExecutionAllowed": False, "grounded": reason}
     else:
         def fetch(connection, query, embedding):
             return retrieve_document(connection, query, embedding, model_revision=REVISION)

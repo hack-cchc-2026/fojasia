@@ -7,7 +7,7 @@ from fojasia_rag.core import RetrievalError, digest, vector
 from fojasia_rag.store import SQL, lexical_query
 
 
-def citation(query, row, sources, fragments, model):
+def citation(query, row, sources, fragments, model, *, full_excerpt=False):
     tenant, case, source_id, version, drive, official, page, page_hash, start, end, content, chunk_hash, review, revision, _, _, _ = row
     if (tenant, case) != (query.tenant, query.case) or (query.source and query.source != source_id):
         raise RetrievalError("citation_out_of_scope")
@@ -23,7 +23,7 @@ def citation(query, row, sources, fragments, model):
     evidence = {
         "source": source_id, "version": version, "officialUrl": official, "page": page,
         "pageSha256": page_hash, "start": start, "end": end, "chunkSha256": chunk_hash,
-        "legalReview": review, "modelRevision": revision, "quote": content[:240],
+        "legalReview": review, "modelRevision": revision, "quote": content if full_excerpt else content[:240],
     }
     if drive:
         evidence["driveUrl"] = drive
@@ -33,14 +33,19 @@ def citation(query, row, sources, fragments, model):
     return evidence
 
 
-def retrieve_approved(connection, query, embedding, *, model, sources, fragments):
+VERSION_FILTER = " AND (%(source)s::text IS NULL OR c.source=%(source)s)"
+PASSAGE_SQL = SQL.replace(VERSION_FILTER, VERSION_FILTER + " AND c.content_sha256=%(passage)s", 1)
+PASSAGE_SQL = PASSAGE_SQL.replace(" FROM eligible WHERE embedding <=> %(vector)s::vector <= 0.25", " FROM eligible", 1)
+
+
+def retrieve_approved(connection, query, embedding, *, model, sources, fragments, passage=None):
     query.validate()
     if query.purpose != "legal_assertion":
         raise RetrievalError("legal_evaluation_purpose_required")
     params = {
         "tenant": query.tenant, "case": query.case, "source": query.source,
         "purpose": query.purpose, "model": model, "vector": json.dumps(vector(embedding)),
-        "lexical": lexical_query(query.text), "limit": query.top_k,
+        "lexical": lexical_query(query.text), "limit": query.top_k, "passage": passage,
     }
     with connection.transaction():
         connection.execute("SET TRANSACTION READ ONLY")
@@ -50,8 +55,8 @@ def retrieve_approved(connection, query, embedding, *, model, sources, fragments
         ).fetchone()
         if scope != (query.tenant, query.case, True):
             raise RetrievalError("unprivileged_scoped_reader_required")
-        rows = connection.execute(SQL, params).fetchall()
+        rows = connection.execute(PASSAGE_SQL if passage else SQL, params).fetchall()
     return {
-        "citations": [citation(query, row, sources, fragments, model) for row in rows],
+        "citations": [citation(query, row, sources, fragments, model, full_excerpt=bool(passage)) for row in rows],
         "externalExecutionAllowed": False,
     }
