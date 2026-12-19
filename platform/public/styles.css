@@ -85,6 +85,11 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .app-main form .btn{margin-top:.8rem}
 .app-main code{overflow-wrap:anywhere}
 .roadmap-list{padding-left:1.25rem}
+.property-alerts{list-style:none;padding:0}
+.property-alerts li{padding:1rem;border:1px solid var(--border);border-radius:var(--r-md);background:var(--hover)}
+.property-alerts dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.35rem 1rem}
+.property-alerts dt{font-weight:600}
+.property-alerts dd{margin:0}
 .page-title{font-size:1.5rem}
 .page-sub{font-size:.875rem;color:var(--muted);margin-top:.25rem}
 .fade{animation:fade .2s ease-out}

@@ -82,6 +82,40 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("link", name="Roadmap", exact=True).click()
         expect(self.page.get_by_role("heading", name="Roadmap")).to_be_visible()
 
+    def test_properties_load_the_persisted_notice_when_reopened(self):
+        state = {"active": False, "notice": False, "reads": 0, "writes": 0}
+        old = {"amount_clp": 70_000_000, "period": "2026-07-01"}
+        new = {"amount_clp": 75_000_000, "period": "2026-12-01", "source": "Adaptador sintético"}
+
+        def list_properties(route):
+            state["reads"] += 1
+            route.fulfill(json={"properties": [{"id": "parcel", "commune": "Buin", "block": 123, "lot": 45,
+                                                "active": state["active"], "latest": new if state["notice"] else None,
+                                                "alerts": [{"previous": old, "current": new, "next_step": "Solicitar revisión"}]
+                                                if state["notice"] else []}]})
+
+        def follow(route):
+            self.assertEqual(route.request.method, "PUT")
+            state["writes"] += 1
+            state["active"] = route.request.post_data_json["active"]
+            route.fulfill(json={"active": state["active"]})
+
+        self.page.route("**/v1/cn-00/mis-propiedades", list_properties)
+        self.page.route("**/v1/cn-00/mis-propiedades/parcel/seguimiento", follow)
+        self.page.goto(self.base + "#mis-propiedades")
+        expect(self.page.get_by_role("heading", name="Mis propiedades")).to_be_visible()
+        self.assertEqual(state["reads"], 0)
+        self.open_case()
+        self.page.get_by_role("button", name="Activar seguimiento").click()
+        expect(self.page.get_by_text("Seguimiento activo", exact=True)).to_be_visible()
+        self.page.get_by_role("link", name="Expediente CN-00").click()
+        state["notice"] = True
+        self.page.get_by_role("link", name="Mis propiedades", exact=True).click()
+        expect(self.page.get_by_text("Cambio de avalúo · Simulación")).to_have_count(1)
+        expect(self.page.get_by_text("julio de 2026", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("diciembre de 2026", exact=False)).to_have_count(2)
+        self.assertEqual(state["writes"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,10 @@
 
   const app = document.querySelector("#app");
   const route = "/v1/cn-00";
+  const propertyRoute = route + "/mis-propiedades";
+  const currency = new Intl.NumberFormat("es-CL", {style: "currency", currency: "CLP"});
+  const periodFormat = new Intl.DateTimeFormat("es-CL", {month: "long", year: "numeric", timeZone: "UTC"});
+  const period = date => periodFormat.format(new Date(date + "T00:00:00Z"));
   const steps = [
     ["expediente", "Expediente"], ["checklist", "Checklist"],
     ["solicitud", "Solicitud CBR"], ["aprobacion", "Aprobación"],
@@ -39,10 +43,12 @@
   let verification = null;
   let proposalKey = null;
   let query = "";
+  let properties = null;
+  let propertiesRequested = false;
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
-    scenario = Object.hasOwn(scenarios, path) || path === "roadmap" ? path : "cn-00";
+    scenario = Object.hasOwn(scenarios, path) || ["roadmap", "mis-propiedades"].includes(path) ? path : "cn-00";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
 
@@ -81,12 +87,47 @@
     dossier = await (await api(route)).json();
   }
 
+  async function loadProperties() {
+    properties = (await (await api(propertyRoute)).json()).properties;
+  }
+
   function button(text, action, disabled = false) {
     return `<button type="button" class="btn primary" data-action="${action}" ${busy || disabled ? "disabled" : ""}>${text}</button>`;
   }
 
   function section(title, body) {
     return `<section class="card"><h3>${title}</h3>${body}</section>`;
+  }
+
+  function renderAccess() {
+    return section("Acceso al expediente", `
+      <p>Ingresa la credencial de Gestor, Aprobador o Profesional para abrir esta sección.</p>
+      <form id="login-form">
+        <label class="field"><span>Credencial de tu rol</span><input name="credential" type="password" autocomplete="off" required></label>
+        <button class="btn primary" ${busy ? "disabled" : ""}>Abrir expediente</button>
+      </form>`);
+  }
+
+  function renderProperties() {
+    return `<h2 class="page-title" id="screen-title" tabindex="-1">Mis propiedades</h2>
+      ${!dossier ? renderAccess() : properties?.length === 0 ? "<p>Esta cuenta no tiene predios autorizados.</p>" : ""}
+      ${dossier ? (properties ?? []).map(property => section(escape(property.commune), `
+        <p>Rol ${escape(property.block)}-${escape(property.lot)} · Manzana ${escape(property.block)}, predio ${escape(property.lot)}</p>
+        <p><span class="badge neutral">Simulación</span>
+        <span class="badge ${property.active ? "green" : "neutral"}">${property.active ? "Seguimiento activo" : "Seguimiento inactivo"}</span></p>
+        <button class="btn secondary" type="button" data-action="tracking" data-property="${escape(property.id)}" ${busy ? "disabled" : ""}>
+          ${property.active ? "Pausar seguimiento" : "Activar seguimiento"}</button>
+        ${property.latest ? `<p>Último avalúo simulado · ${currency.format(property.latest.amount_clp)} CLP · ${period(property.latest.period)}</p>`
+          : "<p>Aún no hay una observación de referencia.</p>"}
+        ${property.last_review_status === "failed" ? "<p>La revisión se reintentará. Se conserva el último avalúo válido.</p>" : ""}
+        <h4>Avisos</h4>
+        ${property.alerts.length ? `<ul class="property-alerts">${property.alerts.map(notice => `
+          <li><strong>Cambio de avalúo · Simulación</strong>
+            <dl><dt>Anterior</dt><dd>${currency.format(notice.previous.amount_clp)} CLP · ${period(notice.previous.period)}</dd>
+            <dt>Nuevo</dt><dd>${currency.format(notice.current.amount_clp)} CLP · ${period(notice.current.period)}</dd></dl>
+            <p>Origen · ${escape(notice.current.source)}</p>
+            <p>Próximo paso · ${escape(notice.next_step)}</p>
+          </li>`).join("")}</ul>` : "<p>Aún no hay avisos de cambio.</p>"}`)).join("") : ""}`;
   }
 
   function deliveryDetails(delivery) {
@@ -158,6 +199,8 @@
   function render() {
     const current = inDossier();
     const delivery = dossier && FojasiaDelivery.evaluate(FojasiaDelivery.fromDossier(dossier.document));
+    const feedback = `${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
+      ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}`;
     app.innerHTML = `
       <header><div class="max pad rowflex between wrap gap app-header">
         <div><h1>FojasIA</h1><div class="sub">Estudio preliminar de títulos · CN-00</div></div>
@@ -166,6 +209,8 @@
             `<option value="${id}" ${scenario === id ? "selected" : ""}>${label}</option>`).join("")}
             <option value="roadmap" ${scenario === "roadmap" ? "selected" : ""}>Roadmap</option></select></label>
           <a class="btn secondary" href="#roadmap" ${scenario === "roadmap" ? 'aria-current="page"' : ""}>Roadmap</a>
+          <a class="btn secondary" href="#mis-propiedades" ${scenario === "mis-propiedades" ? 'aria-current="page"' : ""}>Mis propiedades</a>
+          ${scenario === "mis-propiedades" ? '<a class="btn secondary" href="#cn-00">Expediente CN-00</a>' : ""}
           ${dossier ? `<div class="rowflex wrap gap"><span>${escape(roles[dossier.role])}</span>${button("Cambiar credencial", "logout")}</div>` : ""}
         </div>
       </div>${current ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper max">${steps.map(([id, label], i) =>
@@ -175,14 +220,8 @@
         ${current ? `<div class="callout info rowflex between wrap"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
         ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</div>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
-        ${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
-        ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}
-        ${dossier ? renderStage(delivery) : section("Acceso al expediente", `
-          <p>Ingresa la credencial de Gestor, Aprobador o Profesional para abrir esta etapa.</p>
-          <form id="login-form">
-            <label class="field"><span>Credencial de tu rol</span><input name="credential" type="password" autocomplete="off" required></label>
-            <button class="btn primary" ${busy ? "disabled" : ""}>Abrir expediente</button>
-          </form>`)}` : renderRoadmap()}
+        ${feedback}${dossier ? renderStage(delivery) : renderAccess()}`
+          : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}` : renderRoadmap()}
       </main>`;
   }
 
@@ -202,7 +241,13 @@
     catch (error) { message = explain(error); }
     finally {
       busy = false;
-      render();
+      if (propertiesRequested && scenario === "mis-propiedades" && dossier) {
+        propertiesRequested = false;
+        void perform(loadProperties);
+      } else {
+        propertiesRequested = false;
+        render();
+      }
     }
   }
 
@@ -218,11 +263,21 @@
       verification = null;
       proposalKey = null;
       query = "";
+      properties = null;
       message = "";
       render();
       return;
     }
     void perform(async () => {
+      if (action === "tracking") {
+        const property = properties.find(item => item.id === target.dataset.property);
+        if (!property) return;
+        await api(`${propertyRoute}/${encodeURIComponent(property.id)}/seguimiento`, {
+          method: "PUT", body: {active: !property.active},
+        });
+        await loadProperties();
+        return;
+      }
       if (action === "download") {
         const doc = dossier.document;
         const result = await api(`/v1/expedientes/${dossier.id}/documents/${doc.document_id}/versions/${doc.version}/content`);
@@ -259,6 +314,7 @@
         case "login-form":
           credential = String(fields.get("credential")).trim();
           try { await refresh(); } catch (error) { credential = ""; throw error; }
+          if (scenario === "mis-propiedades") await loadProperties();
           break;
         case "evidence-form":
           query = String(fields.get("question")).trim();
@@ -280,8 +336,13 @@
   });
   window.addEventListener("hashchange", () => {
     selection();
-    render();
+    propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
+    if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
+    else render();
     document.querySelector("#screen-title").focus({preventScroll: true});
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
   });
   selection();
   render();
