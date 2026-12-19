@@ -96,7 +96,10 @@ def request(base, path, token=None, body=None, method="GET"):
         with urlopen(Request(base + path, data=data, headers=headers, method=method), timeout=20) as response:
             return response.status, json.load(response)
     except HTTPError as error:
-        return error.code, json.load(error)
+        try:
+            return error.code, json.load(error)
+        finally:
+            error.close()
 
 
 class EvidenceHttpTests(unittest.TestCase):
@@ -160,6 +163,7 @@ class EvidenceHttpTests(unittest.TestCase):
         self.assertNotIn("body.contractAddress", source)
 
 
+@unittest.skipUnless((GATEWAY / "node_modules" / "ethers").exists(), "gateway dependencies unavailable")
 class LiveInstitutionalPathTests(unittest.TestCase):
     def test_f04_live_fuji_read_uses_confirmed_smoke_without_changing_it(self):
         catalog = load_catalog()
