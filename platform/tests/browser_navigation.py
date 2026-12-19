@@ -126,9 +126,22 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="Inscripción de prueba")).to_be_visible()
         expect(self.page.get_by_text("No verificable", exact=False)).to_have_count(2)
 
+    def test_landing_loads_the_video_and_opens_the_agent(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        with self.page.expect_response("**/video-proceso.mp4") as video:
+            self.page.goto(self.base)
+        self.assertIn("video/mp4", video.value.headers["content-type"])
+        player = self.page.get_by_label("Video del proceso de estudio de títulos")
+        expect(player).to_be_visible()
+        self.page.wait_for_function("document.querySelector('video').readyState >= 1")
+        self.assertTrue(player.evaluate("video => video.controls && video.paused && video.duration > 0"))
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
+        self.page.get_by_role("link", name="Iniciar el agente").click()
+        expect(self.page.get_by_label("Rol predial")).to_be_visible()
+
     def test_public_landing_loads_the_cover_and_keeps_accessible_shortcuts(self):
         with self.page.expect_response("**/portada-predial.jpg") as image:
-            self.page.goto(self.base)
+            self.page.goto(self.base + "#agente")
         self.assertTrue(image.value.ok)
         self.assertIn("image/jpeg", image.value.headers["content-type"])
         expect(self.page.get_by_role("heading", name="¿Qué necesitas de una propiedad?")).to_be_visible()
@@ -141,7 +154,7 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.opened, [])
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
-        self.page.goto(self.base)
+        self.page.goto(self.base + "#agente")
         menu = self.page.get_by_role("navigation", name="Principal", exact=True)
         self.assertEqual(menu.get_by_role("link").all_text_contents(), ["Agente", "Propiedades", "Cero Reparo", "Llaves"])
         self.page.get_by_role("link", name="Antecedentes del predio", exact=False).click()
@@ -167,7 +180,7 @@ class NavigationTest(unittest.TestCase):
                 protected_requests.append(request.url)
 
         self.page.on("request", observe)
-        self.page.goto(self.base)
+        self.page.goto(self.base + "#agente")
         menu = self.page.get_by_role("navigation", name="Principal", exact=True)
         for label, heading in (
             ("Propiedades", "Mis propiedades"),
@@ -193,7 +206,7 @@ class NavigationTest(unittest.TestCase):
     def test_identity_keeps_dark_preferences_readable_and_keyboard_focus_visible(self):
         self.page.emulate_media(color_scheme="dark")
         self.page.set_viewport_size({"width": 320, "height": 740})
-        self.page.goto(self.base)
+        self.page.goto(self.base + "#agente")
         role = self.page.get_by_label("Rol predial")
         for _ in range(20):
             self.page.keyboard.press("Tab")
@@ -247,7 +260,7 @@ class NavigationTest(unittest.TestCase):
             pending.append(route)
 
         self.page.route("**/v1/cn-00", hold_case)
-        self.page.goto(self.base)
+        self.page.goto(self.base + "#agente")
         self.page.get_by_role("button", name="Área de trabajo").click()
         self.page.get_by_label("Código del piloto").fill("local-browser-fixture")
         with self.page.expect_request("**/v1/cn-00"):

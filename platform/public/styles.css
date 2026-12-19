@@ -82,6 +82,12 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .product-stack{display:grid;align-content:start;gap:1rem;min-width:0}
 .product-intro h2{color:var(--navy);font-size:clamp(1.8rem,4vw,3.25rem);font-weight:750;letter-spacing:-.045em;text-wrap:balance}
 .product-intro p{max-width:42rem;margin:.4rem 0 0;color:var(--muted)}
+.landing-hero{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center;gap:clamp(1.25rem,4vw,3.5rem);padding:clamp(1.35rem,4vw,3rem);border-radius:var(--r-xl);background:#091d37;color:white}
+.landing-copy h2{font-size:clamp(1.95rem,4.1vw,3.65rem);letter-spacing:-.045em;text-wrap:balance}
+.landing-copy .product-kicker{color:#ffc5bc}
+.landing-copy p:not(.product-kicker){max-width:32ch;margin:.85rem 0 1.3rem;color:#dceaf7}
+.landing-hero video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:var(--r-lg);background:#061223}
+.landing-hero :focus-visible{outline-color:#a8cff4}
 .product-kicker,.product-intro .product-kicker{margin:0 0 .35rem;color:var(--accent);font-size:.85rem;font-weight:700}
 .card.product-feature{min-height:14rem;background:linear-gradient(110deg,#102a4e 40%,rgb(16 42 78/.79)),url("portada-predial.jpg") center/cover,var(--navy);color:white}
 .card.product-feature h3{font-size:1.35rem}
@@ -121,6 +127,7 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
   .twin-documents .product-nodes{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
 }
 @media(max-width:760px){
+  .landing-hero{grid-template-columns:minmax(0,1fr)}
   .product-grid{grid-template-columns:minmax(0,1fr)}
   .entry-shortcuts{grid-template-columns:minmax(0,1fr);gap:.6rem}
 }

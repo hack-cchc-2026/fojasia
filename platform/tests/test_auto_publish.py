@@ -29,6 +29,7 @@ ASSETS = {name: b"fixture" for name in deploy.ASSETS}
 ASSETS["index.html"] = deploy.MARKER
 ASSETS["copia-sintetica.pdf"] = b"%PDF-fixture"
 ASSETS["portada-predial.jpg"] = b"\xff\xd8\xff-fixture"
+ASSETS["video-proceso.mp4"] = b"\x00\x00\x00\x20ftypisom"
 
 
 class PublishTest(unittest.TestCase):
