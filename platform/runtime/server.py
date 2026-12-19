@@ -26,10 +26,11 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_parcel,
+from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_case_assessment, authorized_parcel,
                              authorized_tgr_parcel, fixture_lookup, live_assessment,
                              live_tgr_certificate, public_parcel)
 from .case_agent import build_agent
+from .case_source_evidence import Observation, register as record_source_observation, with_case_sources
 from .deployments import load_catalog, verify_proof
 from .institutional_read import load_binding, read_institutional, read_public_deployment
 from .participant_ops import (
@@ -251,7 +252,7 @@ def create_demo_app():
     store = PrivateStore(Path(os.environ["FOJASIA_ORIGINALS"]), bytes.fromhex(load_secret("original-key")))
     service = Service(lambda: db("cn00_api"), store)
     app = create_hack_app(service, identity, connect_reader=reader, embed_question=lexical_features,
-                          model_revision=MODEL, retrieve_evidence=with_tgr_evidence(retrieve_document))
+                          model_revision=MODEL, retrieve_evidence=with_tgr_evidence(with_case_sources(retrieve_document)))
     tracking = TrackingStore(service.connect, interval=TRACKING_INTERVAL)
     install_tracking_routes(app, identity, tracking, prefix="/v1/cn-00/mis-propiedades")
     application_lifespan = app.router.lifespan_context
@@ -308,6 +309,13 @@ def create_demo_app():
         except (OSError, ValidationError):
             return None
 
+    def assessment_parcel_for(case, actor):
+        try:
+            return authorized_case_assessment(load_secret("sii-case-access.json"), case["organization_id"],
+                                              case["id"], actor.actor_id)
+        except (OSError, ValidationError):
+            return None
+
     run_agent = build_agent(recover, read_source, read_live_assessment, read_tgr=read_live_tgr)
     public_assessment = PublicAssessmentCache(lambda parcel: run_agent("assessment", case={}, parcel=parcel))
 
@@ -360,6 +368,7 @@ def create_demo_app():
             "role": next(iter(actor.roles)), "synthetic": True, "document": document,
             "approval": approval, "review": review, "timeline": timeline, "browserLookup": browser_enabled,
             "tgrLookup": tgr_parcel_for(case, actor) is not None,
+            "siiEvidenceLookup": assessment_parcel_for(case, actor) is not None,
             "receptionStatus": reception_state(case, document, approval, review),
             "institutional": read_institutional(binding=load_binding("FJ-0001")),
             "checklist": [
@@ -414,6 +423,28 @@ def create_demo_app():
             raise ApiError(403, "tgr_parcel_forbidden")
         response.headers["Cache-Control"] = "no-store"
         return run_agent("tgr", case=agent_scope(case), parcel=parcel)
+
+    @app.post("/v1/cn-00/fuentes/sii")
+    def read_case_assessment(response: Response, actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+        parcel = assessment_parcel_for(case, actor)
+        if parcel is None:
+            raise ApiError(403, "assessment_forbidden")
+        result = run_agent("assessment", case=agent_scope(case), parcel=parcel)
+        try:
+            observed = Observation.from_assessment(result)
+            with service.connect() as conn:
+                current = service.access(conn, actor, CASE)
+                if assessment_parcel_for(current, actor) != parcel:
+                    raise ApiError(403, "assessment_forbidden")
+                conn.row_factory = psycopg.rows.tuple_row
+                version = record_source_observation(conn, current["organization_id"], current["id"], observed)
+        except (psycopg.Error, ValueError, OverflowError):
+            raise ApiError(503, "assessment_unavailable") from None
+        response.headers["Cache-Control"] = "no-store"
+        return result | {"evidenceVersion": version}
 
     @app.post("/v1/cn-00/avaluo")
     def assess_property(query: AssessmentQuery, response: Response, actor: Principal = Depends(principal)):

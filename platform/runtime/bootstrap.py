@@ -61,6 +61,7 @@ def initialize():
             GRANT SELECT ON pre_rag.sources,pre_rag.chunks TO cn00_reader
         """)
         conn.execute(TGR_EVIDENCE_SCHEMA.read_text())
+        conn.execute(Path(__file__).with_name("case_source_evidence.sql").read_text())
         conn.execute("INSERT INTO fojas.organization (id) VALUES (%s) ON CONFLICT DO NOTHING", (ORG,))
         conn.execute("INSERT INTO fojas.expediente(id,organization_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (CASE, ORG))
         for role, actor in ROLES.items():
@@ -74,8 +75,9 @@ def initialize():
                    VALUES (%s,%s,%s,%s,%s,%s,true) ON CONFLICT (organization_id,actor_id,commune,block,lot) DO NOTHING""",
                 (uuid5(CASE, str(actor)), ORG, actor, DEMO_PARCEL.commune, DEMO_PARCEL.block, DEMO_PARCEL.lot),
             )
-        conn.execute("INSERT INTO pre_rag.principals VALUES ('cn00_reader',%s,%s) ON CONFLICT DO NOTHING",
-                     (str(ORG), str(CASE)))
+        for role in ("cn00_reader", "cn00_api"):
+            conn.execute("INSERT INTO pre_rag.principals VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+                         (role, str(ORG), str(CASE)))
         digest = sha256(QUOTE.encode()).hexdigest()
         conn.execute(
             """INSERT INTO pre_rag.sources VALUES

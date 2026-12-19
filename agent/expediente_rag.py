@@ -30,6 +30,8 @@ class Citation(BaseModel):
     officialUrl: str
     page: int | None
     observedAt: datetime | None = None
+    sourceMode: Literal["live", "assisted"] | None = None
+    sourceFlowVersion: str | None = None
     quote: str
 
 

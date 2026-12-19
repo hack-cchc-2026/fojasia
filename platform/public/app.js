@@ -76,6 +76,7 @@
   let draftProposal = null;
   let sourcePreview = null;
   let tgrPreview = null;
+  let siiEvidence = null;
   let toolBlock = null;
   let proposalKey = null;
   let query = "";
@@ -132,6 +133,7 @@
     draftProposal = null;
     sourcePreview = null;
     tgrPreview = null;
+    siiEvidence = null;
     receiptEvidence = null;
   }
 
@@ -204,7 +206,7 @@
           <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
         </div>
         <div class="entry-access">${feedback}${renderAssessment()}</div>
-        ${dossier ? renderAgentEvidence() + renderTgrLookup() : ""}
+        ${dossier ? renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup() : ""}
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
@@ -621,11 +623,15 @@
     const version = `<code>${escape(citation.version.slice(0, 12))}</code>`;
     if (citation.observedAt) {
       const time = new Date(citation.observedAt).toLocaleString("es-CL", {timeZone: "America/Santiago"});
-      const tgr = "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/";
-      const source = citation.officialUrl === tgr
-        ? `<a href="${tgr}" rel="noreferrer">${escape(citation.source)}</a>`
+      const trustedUrls = ["https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/",
+        "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC",
+        "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"];
+      const source = trustedUrls.includes(citation.officialUrl)
+        ? `<a href="${escape(citation.officialUrl)}" rel="noreferrer">${escape(citation.source)}</a>`
         : escape(citation.source);
-      return `<li>${escape(citation.quote)} · ${source} · Consulta oficial ${escape(time)} (Chile) · ${version}</li>`;
+      const mode = citation.sourceMode === "assisted" ? "Consulta asistida" : "Consulta oficial";
+      const flow = citation.sourceFlowVersion ? ` · Flujo ${escape(citation.sourceFlowVersion)}` : "";
+      return `<li>${escape(citation.quote)} · ${source} · ${mode} ${escape(time)} (Chile)${flow} · ${version}</li>`;
     }
     return `<li><q>${escape(citation.quote)}</q> · ${escape(citation.source)} · pág. ${escape(citation.page)} · ${version}</li>`;
   }
@@ -658,6 +664,25 @@
         ${tgrPreview.observedAt ? ` · ${escape(eventDate.format(new Date(tgrPreview.observedAt)))}` : ""}</p></div>` : ""}`);
   }
 
+  function renderSiiEvidence() {
+    if (!dossier?.siiEvidenceLookup) return "";
+    const messages = {
+      not_found: "El SII no encontró un resultado para el predio autorizado.",
+      manual_required: "Revisión asistida. El SII requiere intervención para continuar.",
+      layout_changed: "El lector no pudo confirmar la respuesta del SII.",
+      source_unavailable: "El SII no respondió al lector. Reintenta o consulta el portal oficial.",
+    };
+    const summary = siiEvidence?.status === "ok"
+      ? `${currency.format(siiEvidence.amountClp)} CLP · ${siiEvidence.period || "Período fiscal sin informar"}`
+      : messages[siiEvidence?.status] ?? messages.source_unavailable;
+    return section("Avalúo SII del expediente", `
+      ${button("Consultar avalúo del expediente", "consult-sii-evidence")}
+      ${siiEvidence ? `<div class="callout info" role="status">
+        <p>${escape(summary)}</p>
+        <p><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" rel="noreferrer">Fuente oficial · SII</a>
+        ${siiEvidence.observedAt ? ` · ${escape(eventDate.format(new Date(siiEvidence.observedAt)))}` : ""}</p></div>` : ""}`);
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = dossier.receptionStatus === "received";
@@ -688,7 +713,7 @@
           : `<p>La recepción del documento de prueba requiere una aprobación de la versión vigente.</p>
              ${button("Registrar recepción", "recepcion", dossier.receptionStatus !== "pending_reception" || role !== "gestor")}`);
       case 5:
-        return renderAgentEvidence() + renderTgrLookup();
+        return renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup();
       case 6:
         return section("Revisión profesional", review?.manifest_sha256
           ? `<p>${escape(review.observation)}</p><p>Huella del manifiesto <code>${escape(review.manifest_sha256)}</code></p>`
@@ -886,6 +911,7 @@
     draftProposal = null;
     sourcePreview = null;
     tgrPreview = null;
+    siiEvidence = null;
     toolBlock = null;
     proposalKey = null;
     query = "";
@@ -1072,6 +1098,11 @@
       if (action === "consult-tgr") {
         tgrPreview = null;
         tgrPreview = await (await api(route + "/fuentes/tgr", {method: "POST", timeout: 48000})).json();
+        return;
+      }
+      if (action === "consult-sii-evidence") {
+        siiEvidence = null;
+        siiEvidence = await (await api(route + "/fuentes/sii", {method: "POST", timeout: 48000})).json();
         return;
       }
       if (action === "check-agent-block") {

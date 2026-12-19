@@ -97,6 +97,15 @@ class TgrEvidenceTests(TestCase):
             find(self.connection, self.query, [], model_revision="test")
         fallback.assert_not_called()
 
+    def test_availability_does_not_answer_questions_on_debt(self):
+        fallback = Mock()
+        find = with_tgr_evidence(fallback)
+        self.retrieval((self.read.observed_at, self.read.flow_version, "ok", self.read.version))
+        for question in ("¿Cuánto debo en TGR?", "¿Está sin deuda de contribuciones?", "¿Cuál es el saldo de TGR?"):
+            self.query.text = question
+            self.assertFalse(find(self.connection, self.query, [], model_revision="test")["citations"])
+        fallback.assert_not_called()
+
     def test_other_questions_reuse_the_existing_reader(self):
         fallback = Mock()
         self.query.text = "¿Qué acredita la inscripción?"
