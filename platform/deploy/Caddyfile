@@ -16,16 +16,30 @@ fojasia.layontronic.com {
 	handle @health {
 		respond "FojasIA PRE infrastructure only" 200
 	}
-	@api path /v1 /v1/* /healthz
-	handle @api {
-		respond "FojasIA application integration pending HACK" 503
+	@cn00 path /v1/cn-00 /v1/cn-00/*
+	@operations path_regexp operations ^/v1/expedientes/10000000-0000-4000-8000-000000000001/(evidence-query|approvals/[0-9a-f-]+/decisions|documents/[0-9a-f-]+/versions/[0-9]+/content)$
+	handle @cn00 {
+		request_body {
+			max_size 8KB
+		}
+		reverse_proxy cn00-api:8080
+	}
+	handle @operations {
+		request_body {
+			max_size 8KB
+		}
+		reverse_proxy cn00-api:8080
+	}
+	handle /healthz {
+		rewrite * /v1/cn-00/status
+		reverse_proxy cn00-api:8080
 	}
 	@frontend path / /index.html /app.js /delivery.js /styles.css /copia-sintetica.pdf
 	handle @frontend {
 		root * /srv/fojasia/current
 		header {
 			Cache-Control "no-cache"
-			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 			Referrer-Policy "no-referrer"
 			X-Content-Type-Options "nosniff"
 		}
