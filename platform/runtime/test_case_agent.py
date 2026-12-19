@@ -11,8 +11,10 @@ import uvicorn
 
 from institutional_lookup.api import create_app
 from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_parcel,
-                             fixture_lookup, live_assessment, public_parcel)
+                             authorized_tgr_parcel, fixture_lookup, live_assessment,
+                             live_tgr_certificate, public_parcel)
 from .case_agent import build_agent
+from .tgr_evidence import OFFICIAL_URL
 from .test_workflow_plan import CASE, DOCUMENT, HIT, NOW
 
 
@@ -97,6 +99,49 @@ class CaseAgentTests(unittest.TestCase):
         self.assertEqual((method, url), ("POST", "/v1/lookups/sii/assessment"))
         self.assertEqual(json.loads(body), {"mode": "live", "fields": parcel})
         self.assertEqual(headers["Authorization"], "Bearer service-token")
+
+    def test_tgr_loads_one_grant_for_the_authenticated_case_and_actor(self):
+        organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)
+        parcel = {"region": 13, "commune": "Comuna de prueba", "block": 123, "lot": 45}
+        grant = parcel | {"organization_id": str(organization), "case_id": str(case), "actor_id": str(actor)}
+        config = json.dumps([grant])
+        self.assertEqual(authorized_tgr_parcel(config, organization, case, actor), parcel)
+        for scope in ((UUID(int=4), case, actor), (organization, UUID(int=4), actor),
+                      (organization, case, UUID(int=4))):
+            with self.subTest(scope=scope):
+                self.assertIsNone(authorized_tgr_parcel(config, *scope))
+        self.assertIsNone(authorized_tgr_parcel(json.dumps([grant, grant | {"lot": 46}]), organization, case, actor))
+
+    def test_tgr_agent_calls_only_the_private_reader_and_validates_the_receipt(self):
+        parcel = {"region": 13, "commune": "Comuna de prueba", "block": 123, "lot": 45}
+        response = Mock(status=200)
+        connection = Mock()
+        connection.getresponse.return_value = response
+        read_tgr = lambda fields: live_tgr_certificate("service-token", fields, connect=lambda: connection)
+        retrieve = Mock()
+        agent = build_agent(retrieve, Mock(), read_tgr=read_tgr)
+        payload = {"institution": "tgr", "operation": "contribution-debt", "mode": "live",
+                   "source_url": OFFICIAL_URL, "observed_at": NOW.isoformat(), "flow_version": "2",
+                   "status": "ok", "certificate_available": True}
+        for changes, expected, available in (
+            ({}, "ok", True),
+            ({"status": "manual_required", "certificate_available": None}, "manual_required", None),
+            ({"certificate_available": None}, "source_unavailable", None),
+            ({"mode": "fixture"}, "source_unavailable", None),
+            ({"source_url": "https://example.invalid"}, "source_unavailable", None),
+        ):
+            with self.subTest(changes=changes):
+                response.read.return_value = json.dumps(payload | changes).encode()
+                result = agent("tgr", case=CASE, parcel=parcel)
+                self.assertEqual(result["status"], expected)
+                self.assertIs(result["certificateAvailable"], available)
+                self.assertEqual(result["sourceUrl"], OFFICIAL_URL)
+                self.assertNotIn("commune", result)
+        method, path, body, headers = connection.request.call_args.args
+        self.assertEqual((method, path), ("POST", "/v1/lookups/tgr/contribution-debt"))
+        self.assertEqual(json.loads(body), {"mode": "live", "fields": parcel})
+        self.assertEqual(headers["Authorization"], "Bearer service-token")
+        retrieve.assert_not_called()
 
     def test_proposal_skips_retrieval_without_a_document_and_leaves_approval_to_backend(self):
         retrieve, read_source = Mock(return_value=HIT), Mock()

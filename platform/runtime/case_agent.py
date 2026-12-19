@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from .workflow_plan import prepare_plan
 
 
-Task = Literal["proposal", "source", "assessment"]
+Task = Literal["proposal", "source", "assessment", "tgr"]
 
 
 class AgentState(TypedDict, total=False):
@@ -22,7 +22,8 @@ class AgentState(TypedDict, total=False):
     result: dict
 
 
-def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Callable | None = None) -> Callable:
+def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Callable | None = None, *,
+                read_tgr: Callable | None = None) -> Callable:
     def retrieve_document(state: AgentState):
         return {"evidence": retrieve(state["case"])}
 
@@ -37,8 +38,13 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
             raise ValueError("Consulta predial no configurada")
         return {"result": read_assessment(state["parcel"])}
 
+    def tgr(state: AgentState):
+        if read_tgr is None:
+            raise ValueError("Consulta de TGR no configurada")
+        return {"result": read_tgr(state["parcel"])}
+
     def entry(state: AgentState):
-        if state["task"] in ("source", "assessment"):
+        if state["task"] in ("source", "assessment", "tgr"):
             return state["task"]
         return "retrieve" if state["document"] else "proposal"
 
@@ -47,11 +53,13 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
     graph.add_node("proposal", proposal)
     graph.add_node("source", source)
     graph.add_node("assessment", assessment)
-    graph.add_conditional_edges(START, entry, {name: name for name in ("retrieve", "proposal", "source", "assessment")})
+    graph.add_node("tgr", tgr)
+    graph.add_conditional_edges(START, entry, {name: name for name in ("retrieve", "proposal", "source", "assessment", "tgr")})
     graph.add_edge("retrieve", "proposal")
     graph.add_edge("proposal", END)
     graph.add_edge("source", END)
     graph.add_edge("assessment", END)
+    graph.add_edge("tgr", END)
     compiled = graph.compile()
 
     def run(task: Task, *, case: dict, document: dict | None = None, at: datetime | None = None,

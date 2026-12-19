@@ -28,7 +28,8 @@ from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
 from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_parcel,
-                             fixture_lookup, live_assessment, public_parcel)
+                             authorized_tgr_parcel, fixture_lookup, live_assessment,
+                             live_tgr_certificate, public_parcel)
 from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
 from .institutional_read import load_binding, read_institutional, read_public_deployment
@@ -273,7 +274,21 @@ def create_demo_app():
             raise ApiError(503, "assessment_unavailable") from None
         return live_assessment(token, parcel)
 
-    run_agent = build_agent(recover, read_source, read_live_assessment)
+    def read_live_tgr(parcel):
+        try:
+            token = load_secret("sii-assessment-token")
+        except OSError:
+            raise ApiError(503, "tgr_unavailable") from None
+        return live_tgr_certificate(token, parcel)
+
+    def tgr_parcel_for(case, actor):
+        try:
+            return authorized_tgr_parcel(load_secret("tgr-case-access.json"), case["organization_id"],
+                                         case["id"], actor.actor_id)
+        except (OSError, ValidationError):
+            return None
+
+    run_agent = build_agent(recover, read_source, read_live_assessment, read_tgr=read_live_tgr)
     public_assessment = PublicAssessmentCache(lambda parcel: run_agent("assessment", case={}, parcel=parcel))
 
     def agent_scope(case):
@@ -324,6 +339,7 @@ def create_demo_app():
             "id": CASE, "reference": "FJ-0001", "workflowVersion": case["workflow_version"],
             "role": next(iter(actor.roles)), "synthetic": True, "document": document,
             "approval": approval, "review": review, "timeline": timeline, "browserLookup": browser_enabled,
+            "tgrLookup": tgr_parcel_for(case, actor) is not None,
             "receptionStatus": reception_state(case, document, approval, review),
             "institutional": read_institutional(binding=load_binding("FJ-0001")),
             "checklist": [
@@ -367,6 +383,17 @@ def create_demo_app():
         with service.connect() as conn:
             case = service.access(conn, actor, CASE)
         return run_agent("source", case=agent_scope(case))
+
+    @app.post("/v1/cn-00/fuentes/tgr")
+    def read_case_tgr(response: Response, actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+        parcel = tgr_parcel_for(case, actor)
+        if parcel is None:
+            raise ApiError(403, "tgr_parcel_forbidden")
+        response.headers["Cache-Control"] = "no-store"
+        return run_agent("tgr", case=agent_scope(case), parcel=parcel)
 
     @app.post("/v1/cn-00/avaluo")
     def assess_property(query: AssessmentQuery, response: Response, actor: Principal = Depends(principal)):

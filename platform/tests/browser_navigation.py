@@ -311,6 +311,24 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.locator("html")).to_have_css("color-scheme", "light")
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
+    def test_agent_uses_the_authorized_tgr_parcel_without_asking_again(self):
+        self.case["tgrLookup"] = True
+        calls = []
+
+        def check_tgr(route):
+            calls.append(route.request.method)
+            self.assertIsNone(route.request.post_data)
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            route.fulfill(json={"mode": "live", "status": "manual_required", "certificateAvailable": None})
+
+        self.page.route("**/v1/cn-00/fuentes/tgr", check_tgr)
+        self.page.goto(self.base + "#cn-00/evidencia")
+        self.open_case()
+        self.page.get_by_role("navigation", name="Principal", exact=True).get_by_role("link", name="Agente").click()
+        self.page.get_by_role("button", name="Consultar certificado TGR").click()
+        expect(self.page.get_by_text("Revisión asistida. TGR requiere intervención para continuar.")).to_be_visible()
+        self.assertEqual(calls, ["POST"])
+
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
         self.case["document"] = {"document_type": "cn00_inscripcion", "version": 2, "sha256": "a" * 64}
         api_requests = []

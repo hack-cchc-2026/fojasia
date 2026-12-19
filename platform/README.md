@@ -161,6 +161,19 @@ por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/
 
 ### Evidencia oficial de TGR para el RAG
 
+Cuando la cuenta y el expediente tienen un predio habilitado, **Agente** y
+**CN-00 → Evidencia** muestran **Consultar certificado TGR**. La acción usa
+el predio guardado en el servidor. Devuelve el estado de la consulta y su
+fecha, y muestra la revisión asistida cuando la fuente la requiere.
+
+La autorización se guarda en `tgr-case-access.json` dentro del directorio
+privado `config` de CN-00. Cada entrada de la lista contiene `organization_id`,
+`case_id`, `actor_id`, `region`, `commune`, `block` y `lot`. Se requiere una
+única entrada para la combinación de organización, expediente y cuenta.
+Antes de habilitarla, el operador valida esa relación y prepara el archivo
+privado con los permisos del usuario de servicio. El cliente invoca
+`POST /v1/cn-00/fuentes/tgr` sin enviar los campos del predio.
+
 El operador vincula al expediente autorizado el recibo sanitizado que entrega
 FIA-054. El registro guarda hora, versión del flujo y estado. Una respuesta
 confirmada permite citar la disponibilidad del certificado. El PDF, los datos
