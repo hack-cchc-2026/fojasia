@@ -103,12 +103,30 @@ class FastApiParticipantOpsTests(unittest.TestCase):
         status, payload = request("/v1/cn-00/status")
         if not payload.get("participantOps"):
             self.skipTest("FOJASIA_PARTICIPANT_OPS is off")
+        prepare = request("/v1/cn-00/institutional/registrar/prepare", "gestor", {
+            "operationId": "A5", "request": {"schemaVersion": "1.0.0"},
+        }, "POST")
+        self.assertEqual(prepare[0], 403)
+        self.assertEqual(prepare[1]["code"], "registrar_ingest_denied")
         code, body = request("/v1/cn-00/institutional/registrar/receipt", "gestor", {
             "operationId": "A5", "txHash": "0x" + "11" * 32,
             "request": {"schemaVersion": "1.0.0"},
         }, "POST")
         self.assertEqual(code, 403)
         self.assertEqual(body["code"], "registrar_ingest_denied")
+        authorize = request("/v1/cn-00/institutional/registrar/authorize", "gestor", {
+            "operationId": "A5", "intentId": "10000000-0000-4000-8000-000000000099",
+            "request": {"schemaVersion": "1.0.0"},
+        }, "POST")
+        self.assertEqual(authorize[0], 403)
+        self.assertEqual(authorize[1]["code"], "registrar_ingest_denied")
+        execute = request("/v1/cn-00/institutional/registrar/execute", "gestor", {
+            "operationId": "A5", "intentId": "10000000-0000-4000-8000-000000000099",
+            "authorizationId": "10000000-0000-4000-8000-000000000098",
+            "request": {"schemaVersion": "1.0.0"},
+        }, "POST")
+        self.assertEqual(execute[0], 403)
+        self.assertEqual(execute[1]["code"], "registrar_ingest_denied")
 
     def test_t40_fuji_writes_remain_disabled(self):
         status, payload = request("/v1/cn-00/status")

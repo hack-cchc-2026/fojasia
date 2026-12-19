@@ -112,14 +112,17 @@ class AnvilParticipantOpsTests(unittest.TestCase):
         return reported
 
     def gateway_register(self, operation_id, request):
-        request_file = Path(self.tmp.name) / f"{operation_id}-request.json"
-        request_file.write_text(json.dumps(request))
-        result = subprocess.run(
-            ["node", "scripts/anvil-gateway-register.mjs", self.fixture_file.name, str(request_file)],
-            cwd=GATEWAY, capture_output=True, text=True, timeout=40, check=False,
+        prepared = ops.prepare_registrar("anvil-ingest-token", operation_id, request)
+        self.assertFalse(prepared["submitAllowed"])
+        self.assertGreater(int(prepared["reservedWei"]), 0)
+        authorized = ops.authorize_registrar(
+            "anvil-ingest-token", operation_id, prepared["intentId"], request,
         )
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        payload = json.loads(result.stdout)
+        self.assertTrue(authorized["signatureAuthorized"])
+        self.assertFalse(authorized["submitAllowed"])
+        payload = ops.execute_registrar(
+            "anvil-ingest-token", operation_id, prepared["intentId"], authorized["authorizationId"], request,
+        )
         self.assertEqual(payload["status"], "confirmed", payload)
         ingested = ops.ingest_registrar("anvil-ingest-token", operation_id, request, payload["txHash"])
         self.assertEqual(ingested["status"], "CONFIRMED", ingested)
@@ -209,7 +212,14 @@ class AnvilParticipantOpsTests(unittest.TestCase):
         self.assertEqual(blocked.exception.code, "operation_locked")
 
         a5 = dict(PLAN["registrarRequests"]["A5"])
+        with self.assertRaises(ops.OpsError) as missing:
+            ops.ingest_registrar("anvil-ingest-token", "A5", a5, "0x" + "11" * 32)
+        self.assertEqual(missing.exception.code, "reservation_required")
         self.gateway_register("A5", a5)
+        with self.assertRaises(ops.OpsError) as still_blocked:
+            self.bind("reviewer", self.fixture["deployment"]["roles"]["reviewer"])
+            ops.create_intent(ACTOR, "A7", self.fixture["deployment"]["roles"]["reviewer"], 43113)
+        self.assertEqual(still_blocked.exception.code, "operation_locked")
         digest = ops._run("manifest-digest")["digest"]
         a6 = json.loads(json.dumps(PLAN["registrarRequests"]["A6"]))
         a6["evidence"]["sha256"] = digest
