@@ -5,6 +5,14 @@ Mis propiedades con la credencial del rol. Activa el seguimiento una vez y
 vuelve a la sección después de las revisiones de servidor. El aviso y el
 estado se cargan de PostgreSQL al entrar.
 
+La [captura de Hetzner](evidence/fia-053-hetzner.png) muestra el aviso persistido
+tras reabrir la página con el rol de prueba. El seguimiento se pausó después
+del ensayo y el aviso quedó visible. La revisión desplegada fue
+`5e149800b2a6fd960c7450544a9563aca24a54b8`. El [CD de esa revisión] verificó
+el frontend y la API públicos. En la prueba del planificador, la primera
+lectura estableció la referencia y la segunda, con la pestaña cerrada, agregó
+un aviso. Una revisión posterior dejó ese único aviso.
+
 Desde la raíz de `fojasia`, inicia la demo en la VM Lima `tahoe-mac-ci`:
 
 ```sh
@@ -45,5 +53,6 @@ sh property_tracking/run-lima.sh test
 ```
 
 [Issue FIA-053]: https://github.com/hack-cchc-2026/fojasia/issues/40
+[CD de esa revisión]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50446343143
 
 [verificación de FIA-054]: ../../institutional_lookup/README.md#comprobación-institucional-del-19-de-diciembre-de-2026
