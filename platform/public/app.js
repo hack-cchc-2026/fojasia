@@ -526,7 +526,7 @@
           <a class="btn secondary" href="#cero-reparo">Ver el gemelo digital</a>
         </div>
       </div>
-      <video controls playsinline muted preload="metadata" poster="portada-predial.jpg" aria-label="Video del proceso de estudio de títulos">
+      <video autoplay loop controls playsinline muted preload="metadata" poster="portada-predial.jpg" aria-label="Video del proceso de estudio de títulos">
         <source src="video-proceso.mp4" type="video/mp4">
       </video>
     </section>`;
