@@ -69,3 +69,21 @@ constancia de la confirmación de cierre.
 [Checklist]: https://github.com/hack-cchc-2026/fojasia/issues/47#issuecomment-7861372047
 [Integración]: https://github.com/hack-cchc-2026/fojasia/issues/18#issuecomment-7861366804
 [Aprobaciones]: https://github.com/hack-cchc-2026/fojasia/issues/32#issuecomment-7861927777
+
+## Aceptación visual de la versión publicada · 19/12/2026
+
+Alejandro confirmó la aprobación de Lorenzo y Lautaro sobre la portada y el expediente publicados. La entrega visual se integró en los [PR #95], [PR #132] y [PR #133]. La comprobación de regresión utilizó la [revisión publicada `f14ce778e4ca832617ce1c4a712c29bab6a9ddb6`] y el [CD de Hetzner].
+
+- Chromium en Hetzner comprobó portada, video, menú, tema claro y foco visible a 320, 390 y 1440 px. El expediente autenticado mostró las ocho etapas, entrega pendiente y el formulario de SERVIU pendiente. El agente devolvió una cita y el manifiesto histórico devolvió «Coincide».
+- Pasaron 26 pruebas de navegación, incluido el rechazo y los casos de manifiesto original, copia alterada y resultado no verificable con respuestas de prueba. La comprobación del publicador validó los activos locales. En HTTPS se comprobó que la portada coincidiera con el archivo publicado y que la CSP limitara la carga de imágenes al mismo origen.
+- En la hoja de estilos publicada, el contraste de los botones azul y rojo fue 11,23:1 y 6,18:1. El texto de estados verificado alcanzó al menos 5,75:1, los bordes de campos 3,84:1 y el indicador de foco 9,60:1 sobre blanco.
+
+La aceptación corresponde a la identidad visual de CN-00 durante la hackatón. Los cambios futuros de conversación y la ampliación institucional se gestionan en [#154] y [#80].
+
+[PR #95]: https://github.com/hack-cchc-2026/fojasia/pull/95
+[PR #132]: https://github.com/hack-cchc-2026/fojasia/pull/132
+[PR #133]: https://github.com/hack-cchc-2026/fojasia/pull/133
+[revisión publicada `f14ce778e4ca832617ce1c4a712c29bab6a9ddb6`]: https://github.com/hack-cchc-2026/fojasia/commit/f14ce778e4ca832617ce1c4a712c29bab6a9ddb6
+[CD de Hetzner]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50498386141
+[#154]: https://github.com/hack-cchc-2026/fojasia/issues/154
+[#80]: https://github.com/hack-cchc-2026/fojasia/issues/80
