@@ -18,8 +18,11 @@ CN-00 y CN-01 comparten FJ-0001, también al cambiar de escenario tras entrar.
 CN-02, CN-03 y CN-04 abren su hoja de ruta. Cada etapa admite un enlace directo
 y solicita la credencial antes de mostrar el detalle del expediente.
 
-La verificación del manifiesto consulta la red de pruebas Fuji cuando existe un
-recibo confirmado para su huella. El firmante opera desde su equipo de custodia.
+La bandeja muestra el alcance de aprobación y el historial del expediente.
+La verificación consulta Fuji cuando existe un recibo para el manifiesto
+original. Puedes descargar ese manifiesto y comparar una copia por archivo o
+huella. La respuesta muestra el estado, la red, el contrato y la transacción.
+El firmante opera desde su equipo de custodia.
 Los datos, las solicitudes y la fuente documental corresponden al caso de prueba.
 
 ## Ensayar el servicio integrado
