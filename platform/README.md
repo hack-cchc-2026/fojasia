@@ -454,6 +454,18 @@ identificación predial. La deuda se verifica en el certificado de TGR. El
 comprobar dominio vigente y gravámenes con los documentos correspondientes.
 [Índice de Propiedad](https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php).
 
+El [PR #225](https://github.com/hack-cchc-2026/fojasia/pull/225) integró el
+resumen institucional en `e170244149da92c2dd291420cd466f93edac5194`.
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50547029218).
+El [PR #226](https://github.com/hack-cchc-2026/fojasia/pull/226) incorporó el
+formulario guiado en `d20dc569d132a4738075b4abce581ed0d6e0580f`. El
+[PR #228](https://github.com/hack-cchc-2026/fojasia/pull/228) sincronizó el
+ensayo de Chromium con la carga del área de trabajo. La revisión de publicación
+del formulario y la API es `ab00583dae7d28f60e8525a327340ef0b2c42692`.
+Pasaron 33 pruebas de Chromium y seis integraciones con PostgreSQL y Playwright
+en Lima. La evidencia de publicación y del ensayo por HTTPS se registra en
+[#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
+
 ### Revisión asistida de portales · #201
 
 Cuando una lectura del expediente devuelve **Revisión asistida**, el plan
