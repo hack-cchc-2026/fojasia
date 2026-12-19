@@ -54,6 +54,28 @@ una cuenta autorizada del expediente FJ-0001 y está asociada al [CD público].
 El piloto usa citas y vectores sintéticos. La revisión del corpus jurídico y
 el banco de diez consultas de adopción se conservan en el [seguimiento jurídico].
 
+### Cierre de la integración del piloto
+
+Alejandro confirmó el 19/12/2026 la aceptación del alcance sintético de
+FIA-029. El [PR #3] integra la consulta con el expediente autorizado. El
+[PR #104] corrige el empaquetado del recuperador y quedó instalado en Hetzner
+como `da9d2f5ea805ef4b364c599d5371395f3529bbc1`, según su [CD verificado].
+
+Se revalidó el endpoint de FJ-0001 en Hetzner sobre la revisión instalada
+`cf4395cf3044021702f36c6c2214410405a730ab`. Con la credencial del rol
+profesional, `certificado` devolvió `review_required` y citó
+`cn00-inscripcion`, página 1, versión
+`d9559e571666580212495d473ff8c3ab9a0da270b42d61cc223b489404697385`.
+`astronomía` devolvió `abstained`, sin citas y con revisión humana requerida.
+Ambas respuestas identificaron el modelo léxico de revisión
+`542340bd6e737e49e943e477eadaf43d1ccde610` y el modo `extractive_fallback_no_llm`.
+
+La suite de Chromium comprueba que Evidencia muestra el pasaje, la fuente,
+la página y la versión, y que retira la cita al mostrar la abstención. Las
+cinco pruebas del contrato cubren autorización, límites de entrada, cita
+versionada, abstención y control de ámbito de la conexión. El corpus jurídico
+permanece sin activar. [Seguimiento jurídico].
+
 ## FIA-028 · Diez consultas del piloto sintético
 
 Alejandro aceptó este alcance de cierre para FIA-028. El 19/12/2026 se
@@ -102,7 +124,10 @@ El banco jurídico original sigue en 0/10 ejecutados, con la aprobación de
 respuestas de referencia y la evaluación pendientes. [Issue de FIA-028] ·
 [Seguimiento jurídico].
 
-[Issue de FIA-029]: https://github.com/Grupo-CChdC/cchdc-agent/issues/6
+[Issue de FIA-029]: https://github.com/hack-cchc-2026/fojasia/issues/19
+[PR #3]: https://github.com/hack-cchc-2026/fojasia/pull/3
+[PR #104]: https://github.com/hack-cchc-2026/fojasia/pull/104
+[CD verificado]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50458255346
 [CD público]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50446343143
 [plataforma `ceb425b`]: https://github.com/Grupo-CChdC/cchdc-platform/tree/ceb425b4c5b7ff697b9f475ba752d8e00ec5da6f
 [RAG `9fc4066`]: https://github.com/Grupo-CChdC/cchdc-agent/tree/9fc406692d9c566d26dd0db0b01fc54baa62dc40

@@ -162,6 +162,46 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Propuesta en pausa", exact=True)).to_be_visible()
         expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
 
+    def test_evidence_query_shows_versioned_citation_then_abstains(self):
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        version = "d9559e571666580212495d473ff8c3ab9a0da270b42d61cc223b489404697385"
+        quote = ("Certificado de prueba para CN-00. Revisar la inscripción y cotejar el rol "
+                 "de la propiedad antes de solicitar el antecedente.")
+        questions = iter(("certificado", "astronomía"))
+
+        def evidence(route):
+            question = next(questions)
+            self.assertEqual(route.request.method, "POST")
+            self.assertEqual(route.request.post_data_json, {"question": question})
+            if question == "certificado":
+                route.fulfill(json={
+                    "status": "review_required", "answer": "Fragmentos recuperados para revisión.",
+                    "citations": [{"quote": quote, "source": "cn00-inscripcion", "page": 1, "version": version}],
+                })
+            else:
+                route.fulfill(json={"status": "abstained", "answer": "Sin evidencia suficiente.", "citations": []})
+
+        endpoint = f"**/v1/expedientes/{self.case['id']}/evidence-query"
+        self.page.route(endpoint, evidence)
+        self.page.goto(self.base + "#cn-00/evidencia")
+        expect(self.page.get_by_role("heading", name="Acceso al expediente")).to_be_visible()
+        self.open_case()
+        search = self.page.get_by_label("Pregunta sobre el expediente")
+        submit = self.page.get_by_role("button", name="Consultar evidencia")
+        search.fill("certificado")
+        submit.click()
+        expect(self.page.get_by_text("Revisión humana requerida", exact=True)).to_be_visible()
+        expect(self.page.get_by_text(quote, exact=True)).to_be_visible()
+        expect(self.page.get_by_text("cn00-inscripcion · pág. 1", exact=False)).to_be_visible()
+        expect(self.page.get_by_text(version[:12], exact=True)).to_be_visible()
+        search.fill("astronomía")
+        submit.click()
+        expect(self.page.get_by_text("Abstención", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Sin evidencia suficiente.", exact=False)).to_be_visible()
+        expect(self.page.get_by_text(quote, exact=True)).to_have_count(0)
+        self.assertEqual(list(questions), [])
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
     def test_agent_tool_block_shows_reason_and_next_step_without_a_write(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
         requests = []
