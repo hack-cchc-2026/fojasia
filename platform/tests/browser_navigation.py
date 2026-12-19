@@ -109,6 +109,35 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
         self.assertNotIn("#acceso/", self.page.url)
 
+    def test_public_qr_stays_in_the_common_header(self):
+        public_url = "https://fojasia.layontronic.com/"
+        self.page.set_viewport_size({"width": 1440, "height": 900})
+        header = self.page.get_by_role("banner")
+        qr = header.get_by_role("link", name="Escanea para acceder a FojasIA")
+        canvas = qr.locator("canvas")
+        for route in ("inicio", "agente", "mis-propiedades", "cero-reparo", "llaves", "cn-00/expediente"):
+            self.page.goto(self.base + "#" + route)
+            expect(qr).to_be_visible()
+            expect(qr).to_have_attribute("href", public_url)
+            expect(canvas).to_have_attribute("width", "111")
+            box = qr.bounding_box()
+            menu = header.get_by_role("navigation", name="Principal").bounding_box()
+            self.assertLess(menu["x"] + menu["width"], box["x"])
+
+        self.open_case()
+        expect(qr).to_have_attribute("href", public_url)
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+        box = qr.bounding_box()
+        brand = header.get_by_role("link", name="Inicio de FojasIA").bounding_box()
+        self.assertLess(brand["x"] + brand["width"], box["x"])
+        expect(canvas).to_be_visible()
+        qr.focus()
+        expect(qr).to_be_focused()
+        self.page.route(public_url, lambda route: route.fulfill(body="Demo pública"))
+        self.page.keyboard.press("Enter")
+        expect(self.page).to_have_url(public_url)
+
     def test_institutional_trace_keeps_unregistered_stages_pending(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.page.goto(self.base + "#cn-00/expediente")

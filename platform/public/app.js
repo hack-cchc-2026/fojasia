@@ -7,6 +7,40 @@
   const parcelRolePattern = "[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}";
   const pilotParcel = {commune: "Buin", block: 123, lot: 45};
   const pilotRole = `${pilotParcel.block}-${pilotParcel.lot}`;
+  const publicDemoUrl = "https://fojasia.layontronic.com/";
+  // QR Model 2, level Q, generated locally for publicDemoUrl.
+  const publicDemoQr = [
+    "11111110010010111010101111111",
+    "10000010111001010111001000001",
+    "10111010010111100010001011101",
+    "10111010111001111100101011101",
+    "10111010101000011011001011101",
+    "10000010011111100000101000001",
+    "11111110101010101010101111111",
+    "00000000110100110010000000000",
+    "01011110101000111100011011010",
+    "00011000111101100011010110110",
+    "11101011001111111110011111100",
+    "11000000011111000100000011001",
+    "01000011101111110000111000010",
+    "10010101000000111000001010101",
+    "01011111000011110111011101001",
+    "01101100010101011001000011101",
+    "11011010001011100000100001001",
+    "10011101111010001111100010100",
+    "11101010001111110011100100101",
+    "11010000001010011000011100100",
+    "11001110101101001100111111111",
+    "00000000111000011110100011100",
+    "11111110001101111001101010100",
+    "10000010101010101101100011000",
+    "10111010101001011001111110000",
+    "10111010101111110110000100001",
+    "10111010011001010010110110111",
+    "10000010101110000000010011101",
+    "11111110011000100001101110000",
+  ];
+  const publicDemoCanvas = drawPublicDemoQr();
   const officialPortals = {
     sii: {label: "SII · Avalúo fiscal", url: "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"},
     tgr: {label: "TGR · Certificado de contribuciones", url: "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"},
@@ -1389,6 +1423,30 @@
       <section class="ops-grid">${cards}</section>`;
   }
 
+  function drawPublicDemoQr() {
+    const moduleSize = 3;
+    const quietZone = 4;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = (publicDemoQr.length + 2 * quietZone) * moduleSize;
+    canvas.setAttribute("aria-hidden", "true");
+    const context = canvas.getContext("2d");
+    if (!context) {
+      canvas.hidden = true;
+      return canvas;
+    }
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#000";
+    publicDemoQr.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        if (row[x] === "1") {
+          context.fillRect((x + quietZone) * moduleSize, (y + quietZone) * moduleSize, moduleSize, moduleSize);
+        }
+      }
+    });
+    return canvas;
+  }
+
   function render() {
     const previousComposer = document.activeElement?.matches("#conversation-form textarea") ? document.activeElement : null;
     const previousMode = previousComposer?.form.dataset.workspace;
@@ -1411,6 +1469,7 @@
             : dossier ? `<span>${escape(roles[dossier.role])}</span><a class="btn secondary" href="#cn-00/expediente">Área de trabajo</a>${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}${button("Cerrar sesión", "logout")}`
             : `${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}<a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a>`}
         </div>
+        <a class="demo-qr" href="${publicDemoUrl}"><span>Escanea para acceder a FojasIA</span></a>
       </div>${showScenarios ? `<div class="max pad rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
             `<option value="${id}" ${scenario === id ? "selected" : ""}>${label}</option>`).join("")}
@@ -1434,6 +1493,7 @@
           : scenario === "area-de-trabajo" ? `${feedback}${renderWorkspaceEntry()}`
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
+    app.querySelector(".demo-qr").prepend(publicDemoCanvas);
     if (showingCaseConversation()) {
       updateConversationPanels();
     } else {
