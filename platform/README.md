@@ -176,6 +176,8 @@ respuesta conforme el lector alcanza cada etapa. Al ejecutar «Consulta el
 avalúo fiscal», el mismo panel pasa al portal del SII. El lado derecho conserva
 el plan y los resultados de ambas consultas. Las preguntas informativas
 consultan la evidencia autorizada del expediente y dejan el plan tal como está.
+Los enlaces directos al SII, TGR y CBR de Buin están en **Portales oficiales**,
+debajo del avance en **Interacción del agente**. Se abren en otra pestaña.
 
 La vista de Playwright reconstruye el encabezado o los controles permitidos
 que se reconocen en cada página. Enmascara los campos antes de generar la

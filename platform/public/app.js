@@ -7,6 +7,11 @@
   const parcelRolePattern = "[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}";
   const pilotParcel = {commune: "Buin", block: 123, lot: 45};
   const pilotRole = `${pilotParcel.block}-${pilotParcel.lot}`;
+  const officialPortals = {
+    sii: {label: "SII · Avalúo fiscal", url: "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"},
+    tgr: {label: "TGR · Certificado de contribuciones", url: "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"},
+    cbr: {label: "CBR de Buin · Índice de propiedad", url: "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"},
+  };
   const productMenu = [["agente", "Agente"], ["mis-propiedades", "Propiedades"], ["cero-reparo", "Cero Reparo"], ["llaves", "Llaves"]];
   const sampleDocuments = [
     ["Dominio vigente", "Conservador de Bienes Raíces", "Acredita quién figura como titular de la inscripción."],
@@ -246,7 +251,7 @@
       ${assessment ? `<div class="assessment-result" role="status">
         ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
           : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
-        <p><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
+        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
           ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
         ${assessment.status === "ok" ? '<a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>' : ""}
       </div>` : ""}`);
@@ -429,11 +434,11 @@
       <p>Comprobaciones del 19 de diciembre de 2026 en los portales oficiales.</p>
       ${dossier.conversationalWorkspace ? '<p><a href="#conversacion">Ver la interacción del agente</a></p>' : ""}
       <ul class="delivery-checklist">
-        <li class="delivery-item"><strong><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" rel="noreferrer">SII</a></strong>
+        <li class="delivery-item"><strong><a href="${officialPortals.sii.url}" rel="noreferrer">SII</a></strong>
           <span class="badge neutral">Lectura asistida</span><p>Se observó avalúo vigente. El listado dejó el período fiscal sin informar.</p></li>
-        <li class="delivery-item"><strong><a href="https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php" rel="noreferrer">CBR de Buin</a></strong>
+        <li class="delivery-item"><strong><a href="${officialPortals.cbr.url}" rel="noreferrer">CBR de Buin</a></strong>
           <span class="badge orange">Intervención humana</span><p>El índice requiere un control interactivo. La coincidencia registral sigue pendiente.</p></li>
-        <li class="delivery-item"><strong><a href="https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/" rel="noreferrer">TGR</a></strong>
+        <li class="delivery-item"><strong><a href="${officialPortals.tgr.url}" rel="noreferrer">TGR</a></strong>
           <span class="badge orange">Revisión asistida</span><p>Confirmación pendiente del certificado.</p></li>
       </ul>${dossier.browserLookup ? button("Consultar fuente de prueba con el agente", "preview-source") : ""}
       ${renderSourcePreview()}`);
@@ -628,10 +633,7 @@
     const version = `<code>${escape(citation.version.slice(0, 12))}</code>`;
     if (citation.observedAt) {
       const time = new Date(citation.observedAt).toLocaleString("es-CL", {timeZone: "America/Santiago"});
-      const trustedUrls = ["https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/",
-        "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC",
-        "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"];
-      const source = trustedUrls.includes(citation.officialUrl)
+      const source = Object.values(officialPortals).some(portal => portal.url === citation.officialUrl)
         ? `<a href="${escape(citation.officialUrl)}" rel="noreferrer">${escape(citation.source)}</a>`
         : escape(citation.source);
       const mode = citation.sourceMode === "assisted" ? "Consulta asistida" : "Consulta oficial";
@@ -665,7 +667,7 @@
       ${button("Consultar certificado TGR", "consult-tgr")}
       ${tgrPreview ? `<div class="callout info" role="status">
         <p>${messages[tgrPreview.status] ?? messages.source_unavailable}</p>
-        <p><a href="https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/" rel="noreferrer">Fuente oficial de TGR</a>
+        <p><a href="${officialPortals.tgr.url}" rel="noreferrer">Fuente oficial de TGR</a>
         ${tgrPreview.observedAt ? ` · ${escape(eventDate.format(new Date(tgrPreview.observedAt)))}` : ""}</p></div>` : ""}`);
   }
 
@@ -684,7 +686,7 @@
       ${button("Consultar avalúo del expediente", "consult-sii-evidence")}
       ${siiEvidence ? `<div class="callout info" role="status">
         <p>${escape(summary)}</p>
-        <p><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" rel="noreferrer">Fuente oficial · SII</a>
+        <p><a href="${officialPortals.sii.url}" rel="noreferrer">Fuente oficial · SII</a>
         ${siiEvidence.observedAt ? ` · ${escape(eventDate.format(new Date(siiEvidence.observedAt)))}` : ""}</p></div>` : ""}`);
   }
 
@@ -714,7 +716,12 @@
             <textarea name="text" maxlength="256" required>${escape(conversationDraft)}</textarea></label>
             <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form></section>
         <section class="card" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
-          <div id="conversation-interaction" aria-live="polite"></div></section>
+          <div id="conversation-interaction" aria-live="polite"></div>
+          <nav class="conversation-portals" aria-labelledby="conversation-portals-title">
+            <h4 id="conversation-portals-title">Portales oficiales</h4>
+            <ul>${Object.values(officialPortals).map(({label, url}) =>
+              `<li><a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a></li>`).join("")}</ul>
+          </nav></section>
         <aside class="card" aria-labelledby="conversation-right"><h3 id="conversation-right">Plan y actividad</h3>
           <div id="conversation-plan"></div></aside>
       </div>`;
@@ -724,8 +731,6 @@
     if (!step) return "<p>Las consultas del plan aparecerán aquí al ejecutarlas.</p>";
     const result = step.result;
     const phase = step.phase ? workspaceLabels[step.phase] : workspaceLabels[step.status];
-    const source = step.tool === "tgr" ? "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"
-      : "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC";
     const mode = step.mode === "fixture" ? "Simulación · Portal de prueba" : "Lectura oficial";
     return `<p><strong>${escape(step.institution)} · ${escape(step.title)}</strong></p>
       <p>${escape(phase)}${step.mode ? ` · ${mode}` : ""}</p>
@@ -734,8 +739,7 @@
       ${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
       ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
       ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
-      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}
-      ${step.mode === "fixture" ? "" : `<p><a href="${source}" rel="noreferrer">Fuente · ${escape(step.institution)}</a></p>`}`;
+      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
   }
 
   function updateConversationPanels() {

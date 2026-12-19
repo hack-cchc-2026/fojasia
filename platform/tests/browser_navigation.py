@@ -395,10 +395,21 @@ class NavigationTest(unittest.TestCase):
         self.open_case()
         self.page.get_by_role("link", name="Agente", exact=True).first.click()
         self.page.get_by_role("link", name="Abrir conversación").click()
+        center = self.page.get_by_role("region", name="Interacción del agente")
+        portals = center.get_by_role("navigation", name="Portales oficiales")
+        for title, url in (
+            ("SII · Avalúo fiscal", "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"),
+            ("TGR · Certificado de contribuciones", "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"),
+            ("CBR de Buin · Índice de propiedad", "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"),
+        ):
+            link = portals.get_by_role("link", name=title)
+            expect(link).to_be_visible()
+            expect(link).to_have_attribute("href", url)
+            expect(link).to_have_attribute("target", "_blank")
+            expect(link).to_have_attribute("rel", "noopener noreferrer")
         self.page.get_by_label("Mensaje al agente").fill("Consulta el certificado TGR")
         self.page.get_by_role("button", name="Enviar mensaje").click()
         self.page.get_by_role("button", name="Ejecutar lectura").click()
-        center = self.page.get_by_role("region", name="Interacción del agente")
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
         expect(center.get_by_text("Simulación · Portal de prueba", exact=False)).to_be_visible()
         step.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
@@ -414,7 +425,8 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("button", name="Ejecutar lectura").click()
         expect(center.get_by_text("SII · Consultar avalúo fiscal")).to_be_visible()
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
-        expect(center.get_by_text("TGR", exact=False)).to_have_count(0)
+        expect(center.locator("#conversation-interaction").get_by_text("TGR", exact=False)).to_have_count(0)
+        expect(portals.get_by_role("link")).to_have_count(3)
         assessment.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
         state.update(revision=7)
         expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
