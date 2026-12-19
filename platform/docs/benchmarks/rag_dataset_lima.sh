@@ -4,7 +4,7 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)
 cd "$repo"
 rev=$(git rev-parse "${1:-HEAD}")
 rag_checkout=${RAG_CHECKOUT:-"$repo/../cchdc-agent"}
-dataset_revision=c3a1193
+dataset_revision=c3a1193d8c93a9a08edc8130d72ba3703fcb17fa
 bundle=$(mktemp -d /tmp/fojasia-next-bundle.XXXXXX)
 trap 'rm -rf -- "$bundle"' EXIT
 COPYFILE_DISABLE=1 bash platform/runtime/package.sh "$rev" "$bundle"
@@ -42,6 +42,7 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$bundle" -cf - . |
     compose run --rm -T --no-deps -v "$FOJASIA_STATE/postgres:/run/fojasia-postgres:ro" api python -m runtime.bootstrap
     compose up -d --no-build api
     compose exec -T api python -m runtime.smoke --wait
+    compose exec -T api python -m runtime.smoke_tracking
     mkdir -m 0755 "$root/dataset"
     cache="$HOME/.cache/fojasia/fia028"
     python3 -c '\''import json, sys; print("\n".join(item["id"] + ".pdf" for item in json.load(open(sys.argv[1]))["sources"]))'\'' "$root/benchmark/drive-corpus.lock.json" |
