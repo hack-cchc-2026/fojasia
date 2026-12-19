@@ -4,7 +4,9 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
 from pathlib import Path
+import re
 from threading import Thread
 import unittest
 
@@ -80,9 +82,9 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00", dossier)
 
-    def open_case(self):
-        self.page.get_by_label("Credencial de tu rol").fill("local-browser-fixture")
-        self.page.get_by_role("button", name="Abrir expediente").click()
+    def open_case(self, properties=False):
+        self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
+        self.page.get_by_role("button", name="Entrar a Mis propiedades" if properties else "Abrir expediente").click()
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
 
     def test_institutional_trace_keeps_unregistered_stages_pending(self):
@@ -130,7 +132,7 @@ class NavigationTest(unittest.TestCase):
         shortcuts = self.page.get_by_role("navigation", name="Accesos al expediente")
         shortcuts.get_by_role("link", name="Integridad del manifiesto", exact=False).click()
         expect(self.page.get_by_role("heading", name="Verificar en Fuji", exact=True)).to_be_visible()
-        expect(self.page.get_by_label("Credencial de tu rol")).to_be_visible()
+        expect(self.page.get_by_label("Credencial de acceso")).to_be_visible()
         self.assertEqual(self.opened, [])
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
@@ -153,7 +155,7 @@ class NavigationTest(unittest.TestCase):
         self.page.emulate_media(color_scheme="dark")
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.page.goto(self.base)
-        credential = self.page.get_by_label("Credencial de tu rol")
+        credential = self.page.get_by_label("Credencial de acceso")
         for _ in range(20):
             self.page.keyboard.press("Tab")
             if credential.evaluate("input => input === document.activeElement"):
@@ -207,7 +209,7 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00", hold_case)
         self.page.goto(self.base)
-        self.page.get_by_label("Credencial de tu rol").fill("local-browser-fixture")
+        self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
         with self.page.expect_request("**/v1/cn-00"):
             self.page.get_by_role("button", name="Abrir expediente").click()
         expect(self.page.get_by_text("Esperando respuesta del servidor…")).to_be_visible()
@@ -331,6 +333,52 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("No verificable", exact=True)).to_be_visible()
         expect(transaction).to_have_count(0)
 
+    def test_property_role_filters_only_the_authenticated_property_list(self):
+        role = environ.get("FOJASIA_E2E_PARCEL_ROLE", "223-554")
+        self.assertIsNotNone(re.fullmatch(r"[1-9][0-9]{0,5}-[1-9][0-9]{0,5}", role))
+        block, lot = map(int, role.split("-"))
+        compact_role = role.replace("-", "")
+        requests = []
+
+        def list_properties(route):
+            requests.append((route.request.method, route.request.headers.get("authorization")))
+            route.fulfill(json={"properties": [
+                {"id": "target", "commune": "Comuna de prueba", "block": block, "lot": lot,
+                 "active": False, "latest": None, "alerts": []},
+                {"id": "other", "commune": "Otra comuna de prueba", "block": 800000, "lot": 800001,
+                 "active": False, "latest": None, "alerts": []},
+            ]})
+
+        self.page.route("**/v1/cn-00/mis-propiedades", list_properties)
+        self.page.goto(self.base + "#mis-propiedades")
+        access = self.page.get_by_label("Credencial de acceso")
+        field = self.page.get_by_label("Rol predial")
+        expect(access).to_have_attribute("type", "password")
+        expect(field).to_have_count(0)
+        access.fill(compact_role)
+        self.page.get_by_role("button", name="Entrar a Mis propiedades").click()
+        expect(self.page.get_by_text("La credencial no es válida.")).to_be_visible()
+        self.assertEqual(requests, [])
+
+        self.open_case(properties=True)
+        expect(field).to_be_visible()
+        target = self.page.get_by_role("heading", name="Comuna de prueba", exact=True)
+        other = self.page.get_by_role("heading", name="Otra comuna de prueba", exact=True)
+        expect(other).to_be_visible()
+        for candidate in (compact_role, role):
+            field.fill(candidate)
+            self.page.get_by_role("button", name="Filtrar predios").click()
+            expect(target).to_be_visible()
+            expect(other).to_have_count(0)
+
+        field.fill("999999-999998")
+        self.page.get_by_role("button", name="Filtrar predios").click()
+        expect(self.page.get_by_text("Ningún predio autorizado coincide con ese rol.")).to_be_visible()
+        self.page.get_by_role("button", name="Quitar filtro").click()
+        expect(target).to_be_visible()
+        expect(other).to_be_visible()
+        self.assertEqual(requests, [("GET", "Bearer local-browser-fixture")])
+
     def test_properties_load_the_persisted_notice_when_reopened(self):
         state = {"active": False, "notice": False, "reads": 0, "writes": 0}
         old = {"amount_clp": 70_000_000, "period": "2026-07-01"}
@@ -352,9 +400,9 @@ class NavigationTest(unittest.TestCase):
         self.page.route("**/v1/cn-00/mis-propiedades", list_properties)
         self.page.route("**/v1/cn-00/mis-propiedades/parcel/seguimiento", follow)
         self.page.goto(self.base + "#mis-propiedades")
-        expect(self.page.get_by_role("heading", name="Mis propiedades")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Mis propiedades", exact=True)).to_be_visible()
         self.assertEqual(state["reads"], 0)
-        self.open_case()
+        self.open_case(properties=True)
         self.page.get_by_role("button", name="Activar seguimiento").click()
         expect(self.page.get_by_text("Seguimiento activo", exact=True)).to_be_visible()
         self.page.get_by_role("link", name="Expediente CN-00").click()
