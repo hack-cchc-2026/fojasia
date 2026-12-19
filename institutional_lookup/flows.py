@@ -233,7 +233,8 @@ async def portal_preview(page: Page, stage: str, preview: Preview) -> str | None
             browser = page.context.browser
             if browser is None:
                 return None
-            isolated = await browser.new_context(viewport={"width": 460, "height": 222}, java_script_enabled=False)
+            isolated = await browser.new_context(viewport={"width": 460, "height": 222},
+                                                 device_scale_factor=2, java_script_enabled=False)
             try:
                 view = await isolated.new_page()
                 await view.set_content(f'''<!doctype html><html lang="es"><meta charset="utf-8">

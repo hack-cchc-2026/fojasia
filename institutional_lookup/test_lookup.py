@@ -1,7 +1,9 @@
 import json
 import os
+from base64 import b64decode
 from datetime import UTC, datetime
 from pathlib import Path
+from struct import unpack
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
@@ -175,8 +177,11 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
                 result = await lookup(key, CATALOG[key].model.model_validate(fields), "fixture", progress=observe)
                 self.assertEqual((result.institution, result.status), (key[0], "ok"))
                 self.assertEqual([step for step, _ in milestones], ["portal", "form", "waiting"])
-                self.assertTrue(milestones[0][1].startswith("iVBOR"))
-                self.assertTrue(milestones[1][1].startswith("iVBOR"))
+                for _, encoded in milestones[:2]:
+                    png = b64decode(encoded, validate=True)
+                    self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                    self.assertEqual(unpack(">II", png[16:24]), (920, 444))
+                    self.assertLessEqual(len(png), 48 * 1024)
                 self.assertNotEqual(milestones[0][1], milestones[1][1])
                 self.assertIsNone(milestones[2][1])
                 portal_images.append(milestones[0][1])
