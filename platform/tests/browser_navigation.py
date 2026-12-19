@@ -148,6 +148,21 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("button", name="Verificar copia").click()
         expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
 
+    def test_stage_navigation_and_approval_fit_a_narrow_viewport(self):
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.case["approval"] = {"status": "pending", "expiresAt": "2030-01-01T01:00:00Z",
+                                 "eventId": "approval-event", "workflowVersion": 2,
+                                 "scopeSha256": "a" * 64, "destination": "synthetic:cn00-cbr"}
+        self.page.goto(self.base + "#cn-00/checklist")
+        self.open_case()
+        expect(self.page.get_by_text("Formulario iniciado", exact=True)).to_be_visible()
+        nav = self.page.get_by_role("navigation", name="Etapas del expediente")
+        expect(nav.get_by_role("link")).to_have_count(8)
+        nav.get_by_role("link", name="Aprobación").click()
+        expect(self.page.get_by_role("heading", name="Bandeja de aprobación")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Aprobar")).to_be_disabled()
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
 
 if __name__ == "__main__":
     unittest.main()
