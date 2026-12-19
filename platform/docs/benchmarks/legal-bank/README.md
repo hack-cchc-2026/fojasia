@@ -314,5 +314,8 @@ directorio y se validó con el mismo `tar` de la VM.
 Tres consultas originales llegaron al modelo y pasaron el validador de
 LangChain. Se verificaron también el rechazo de otro expediente, el retiro
 del entorno temporal de ejecución y la salud de CN-00 en la misma revisión
-pública antes y después del ensayo. La adopción queda pendiente de la
-decisión profesional por caso y de la autorización correspondiente.
+pública antes y después del ensayo.
+
+El 19/12/2026 Alejandro confirmó que Lautaro revisó y aprobó las diez
+respuestas del banco original. [Constancia de revisión jurídica](https://github.com/hack-cchc-2026/fojasia/issues/112#issuecomment-7871300646).
+La adopción en la aplicación y la extensión multidominio siguen en [#112].
