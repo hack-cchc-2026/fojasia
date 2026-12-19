@@ -16,7 +16,7 @@ class TrackingSettings(BaseModel):
     active: StrictBool
 
 
-def install_routes(app: FastAPI, identity: FixtureIdentity, store: TrackingStore):
+def install_routes(app: FastAPI, identity: FixtureIdentity, store: TrackingStore, *, prefix="/v1/mis-propiedades"):
     bearer = HTTPBearer(auto_error=False)
 
     def principal(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
@@ -24,11 +24,11 @@ def install_routes(app: FastAPI, identity: FixtureIdentity, store: TrackingStore
         Service.permission(actor, "case:read")
         return actor
 
-    @app.get("/v1/mis-propiedades")
+    @app.get(prefix)
     def list_properties(actor=Depends(principal)):
         return {"properties": store.properties(actor)}
 
-    @app.put("/v1/mis-propiedades/{property_id}/seguimiento", response_model=TrackingSettings)
+    @app.put(prefix + "/{property_id}/seguimiento", response_model=TrackingSettings)
     def set_tracking(property_id: UUID, settings: TrackingSettings, actor=Depends(principal)):
         result = store.set_active(actor, property_id, settings.active)
         if result is None:

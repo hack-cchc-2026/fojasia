@@ -17,3 +17,8 @@
 !platform/runtime/**
 !platform/public/
 !platform/public/copia-sintetica.pdf
+!property_tracking/
+!property_tracking/api.py
+!property_tracking/schema.sql
+!property_tracking/source.py
+!property_tracking/store.py
