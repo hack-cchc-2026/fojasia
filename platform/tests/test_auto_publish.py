@@ -47,7 +47,7 @@ class PublishTest(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(deploy, "download", side_effect=self.download))
         self.https = self.enterContext(patch.object(deploy, "verify_https"))
 
-    def github(self, path):
+    def github(self, path, *, fresh=False):
         if path.startswith("actions/"):
             return {"workflow_runs": self.runs}
         if path == f"commits/{NEW}/pulls":
