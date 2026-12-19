@@ -24,7 +24,8 @@ evidencia sintética. El formulario SERVIU aparece pendiente en el checklist.
 La navegación pública sigue las referencias de `Data Bien Raiz - disenos`, en
 `02-diseno-de-producto/vistas`. **Agente** consulta el avalúo fiscal por rol
 predial (manzana y predio separados por un guion) y comuna.
-La portada presenta el video de `03-landing-hero` con reproducción a petición.
+La portada reproduce automáticamente y en bucle el video de `03-landing-hero`.
+El video arranca sin sonido y conserva los controles de reproducción.
 **Propiedades** muestra el predio de ejemplo. **Cero Reparo** presenta sus
 documentos y **Llaves** enlaza la vista móvil de solo consulta. Estas vistas
 pueden recorrerse sin iniciar sesión. La ficha pública usa el ejemplo de Buin,
