@@ -104,6 +104,7 @@ for name in "${files[@]:1}"; do
   "${https[@]}" --fail "https://$site/$name" | cmp - "$release/$name"
 done
 test "$("${https[@]}" --fail "https://$site/infra-healthz")" = 'FojasIA PRE infrastructure only'
-test "$("${https[@]}" -o /dev/null -w '%{http_code}' "https://$site/v1/expedientes")" = 503
+"${https[@]}" --fail "https://$site/v1/cn-00/status" | /usr/bin/python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "ok"'
+test "$("${https[@]}" -o /dev/null -w '%{http_code}' "https://$site/v1/cn-00")" = 401
 restore=false
 printf 'frontend_revision=%s https=%s\n' "$revision" "https://$site/"
