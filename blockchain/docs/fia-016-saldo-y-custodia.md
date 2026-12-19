@@ -37,9 +37,19 @@ de Fuji. La dirección coincidió con la del contrato en la tabla anterior.
 - El contenido recuperado coincidió con el original. La prueba se ejecutó
   en memoria, sin conexiones remotas ni transacciones.
 
-La prueba acredita la restauración local del firmante real. [FIA-016] sigue
-en progreso hasta acreditar la recuperación desde una copia que sobreviva a
-la pérdida del equipo de origen.
+La prueba acredita la restauración local del firmante real.
+
+## Respaldo externo
+
+El 19 de diciembre de 2026 se guardó el paquete cifrado en Google Drive, en
+una carpeta con acceso exclusivo del custodio. Se comprobó que el archivo
+estaba disponible para descarga y que el tamaño y la suma de verificación
+informados por Drive coincidían con los del paquete verificado localmente.
+La contraseña de recuperación se mantuvo fuera de Drive.
+
+[FIA-016] sigue en progreso. Falta descargar y restaurar el firmante desde
+un equipo de confianza que pueda obtener la contraseña de recuperación por
+separado si el Mac original se pierde.
 
 La separación de Owner y Registrar para el despliegue institucional sigue
 en el [preflight de Fuji]. El saldo anterior corresponde al registrador
