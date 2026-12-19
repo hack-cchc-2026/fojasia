@@ -1,0 +1,37 @@
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+fojasia.layontronic.com {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	@health path /infra-healthz
+	handle @health {
+		respond "FojasIA PRE infrastructure only" 200
+	}
+	@api path /v1 /v1/* /healthz
+	handle @api {
+		respond "FojasIA application integration pending HACK" 503
+	}
+	@frontend path / /index.html /app.js /styles.css /copia-sintetica.pdf
+	handle @frontend {
+		root * /srv/fojasia/current
+		header {
+			Cache-Control "no-cache"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+			Referrer-Policy "no-referrer"
+			X-Content-Type-Options "nosniff"
+		}
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}
