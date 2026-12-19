@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -27,7 +28,8 @@ class Citation(BaseModel):
     source: str
     version: str
     officialUrl: str
-    page: int
+    page: int | None
+    observedAt: datetime | None = None
     quote: str
 
 
@@ -45,7 +47,8 @@ class EvidenceResponse(BaseModel):
     externalExecutionAllowed: Literal[False]
 
 
-def recover_evidence(case, question, *, connect_reader, embed_question, model_revision):
+def recover_evidence(case, question, *, connect_reader, embed_question, model_revision,
+                     retrieve_evidence=retrieve):
     query = Query(case["organizationId"], case["id"], question)
     try:
         query.validate()
@@ -57,7 +60,7 @@ def recover_evidence(case, question, *, connect_reader, embed_question, model_re
             raise RetrievalError("query_changed")
         vector = embed_question(candidate)
         with connect_reader(query.tenant, query.case) as connection:
-            return retrieve(connection, query, vector, model_revision=model_revision)
+            return retrieve_evidence(connection, query, vector, model_revision=model_revision)
 
     try:
         return run_chain(query.text, fetch)
@@ -72,6 +75,7 @@ def create_hack_app(
     connect_reader: Callable[[str, str], AbstractContextManager[Connection]],
     embed_question: Callable[[str], list[float]],
     model_revision: str,
+    retrieve_evidence: Callable = retrieve,
 ) -> FastAPI:
     """Compose the platform app with a server-configured, case-scoped reader."""
     app = create_app(service, identity)
@@ -86,7 +90,8 @@ def create_hack_app(
         principal = identity.authenticate(credentials.credentials if credentials else None)
         case = service.get_case(principal, case_id)
         result = recover_evidence(case, body.question, connect_reader=connect_reader,
-                                  embed_question=embed_question, model_revision=model_revision)
+                                  embed_question=embed_question, model_revision=model_revision,
+                                  retrieve_evidence=retrieve_evidence)
         return EvidenceResponse(
             expedienteId=case_id,
             workflowVersion=case["workflowVersion"],

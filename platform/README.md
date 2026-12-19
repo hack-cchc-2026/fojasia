@@ -159,6 +159,36 @@ y credenciales propios.
 La suite `runtime.test_case_agent` ejecuta el grafo y el servicio Playwright
 por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/fojasia/issues/127).
 
+### Evidencia oficial de TGR para el RAG
+
+El operador vincula al expediente autorizado el recibo sanitizado que entrega
+FIA-054. El registro guarda hora, versión del flujo y estado. Una respuesta
+confirmada permite citar la disponibilidad del certificado. El PDF, los datos
+del predio y la información de deuda quedan en el canal privado del operador.
+
+En la VM, después de instalar la revisión de CN-00 con el bootstrap habitual,
+usar las rutas y el entorno de los dos proyectos privados ya instalados.
+`TGR_PILOT_INPUT` es el archivo privado autorizado para el expediente identificado
+por `CN00_ORGANIZATION_ID` y `CN00_CASE_ID`. El operador comprueba esa relación
+antes de la consulta. `LOOKUP_COMPOSE_DIR` y `CN00_COMPOSE_FILE` identifican
+los archivos Compose de sus respectivos proyectos.
+
+```bash
+set -o pipefail
+docker compose -p fojasia-institutional \
+  -f "$LOOKUP_COMPOSE_DIR/compose.fixture.yml" -f "$LOOKUP_COMPOSE_DIR/compose.live.yml" \
+  exec -T lookup python -m institutional_lookup.read tgr/contribution-debt < "$TGR_PILOT_INPUT" |
+docker compose -p fojasia-cn00 -f "$CN00_COMPOSE_FILE" run --rm -T --no-deps \
+  -v "$FOJASIA_STATE/postgres:/run/fojasia-postgres:ro" \
+  api python -m runtime.tgr_evidence "$CN00_ORGANIZATION_ID" "$CN00_CASE_ID"
+```
+
+En **CN-00 → Evidencia**, preguntar «¿Está disponible el certificado de
+contribuciones de TGR?». Si la respuesta oficial confirmó la disponibilidad,
+el agente cita a TGR con fecha de consulta y versión. Si la última lectura
+queda sin confirmar, se abstiene. Reimportar el mismo recibo conserva una
+sola observación. [Validación real de FIA-054](https://github.com/hack-cchc-2026/fojasia/issues/93).
+
 ## Publicar en la VM existente
 
 Cada push a `main` ejecuta [FojasIA CI]. El temporizador de Hetzner busca una
