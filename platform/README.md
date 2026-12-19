@@ -85,7 +85,9 @@ canal privado autorizado.
 
 El módulo de operaciones institucionales permanece apagado salvo
 `FOJASIA_PARTICIPANT_OPS=1`. El envío Fuji sigue bloqueado en el servidor.
-La documentación de arquitectura, operación y pruebas está en
+La lectura institucional no autoriza ejecución. La wallet debe demostrar
+control con un desafío firmado. La documentación de arquitectura,
+operación y pruebas está en
 [fia-080-r4-participant-signing.md](docs/fia-080-r4-participant-signing.md).
 
 ## Agente CN-00 con LangGraph y Playwright

@@ -1,4 +1,4 @@
-"""Discover FIA-080-R4 participant signing tests from the Platform suite."""
+"""Discover FIA-080 participant signing tests from the Platform suite."""
 
 from pathlib import Path
 import sys

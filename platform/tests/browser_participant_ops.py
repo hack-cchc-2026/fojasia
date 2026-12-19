@@ -68,6 +68,18 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
         self.page.route("**/v1/cn-00/institutional/wallet", lambda route: route.fulfill(json={
             "account": REQUESTER, "role": "requester", "enabled": True, "writable": True, "reason": None,
         }))
+        self.page.route("**/v1/cn-00/institutional/wallet/challenge", lambda route: route.fulfill(json={
+            "nonce": "10000000-0000-4000-8000-000000000099",
+            "message": "FojasIA institutional wallet binding\ndomain: fojasia.institutional.ops\naccount: " + REQUESTER,
+            "expiresAt": "2099-01-01T00:00:00+00:00", "domain": "fojasia.institutional.ops",
+            "account": REQUESTER, "role": "requester",
+        }))
+        self.page.route("**/v1/cn-00/institutional/wallet/bind", lambda route: route.fulfill(json={
+            "bound": True, "account": REQUESTER, "role": "requester", "writable": True,
+        }))
+        self.page.route("**/v1/cn-00/institutional/simulate", lambda route: route.fulfill(json={
+            "operationId": "R1", "readOnly": True, "simulation": "ok", "submitAllowed": False,
+        }))
 
     def install_wallet(self, chain="0xa869", reject=False):
         self.page.add_init_script(f"""
@@ -75,6 +87,7 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
             request: async ({{method}}) => {{
               if (method === 'eth_requestAccounts') return ['{REQUESTER}'];
               if (method === 'eth_chainId') return '{chain}';
+              if (method === 'personal_sign') return '0x' + 'cd'.repeat(65);
               if (method === 'eth_sendTransaction') {{
                 if ({str(reject).lower()}) {{ const error = new Error('rejected'); error.code = 4001; throw error; }}
                 return '0x' + 'ab'.repeat(32);
@@ -87,7 +100,7 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
 
     def open_ops(self):
         self.page.goto(self.base + "#operaciones")
-        self.page.get_by_label("Credencial de tu rol").fill("local-browser-fixture")
+        self.page.get_by_label("Credencial de acceso").fill("local-browser-fixture")
         self.page.get_by_role("button", name="Abrir expediente").click()
         expect(self.page.get_by_role("heading", name="Operaciones institucionales").first).to_be_visible()
 
@@ -111,6 +124,7 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
         self.open_ops()
         self.page.get_by_role("button", name="Conectar wallet").click()
         expect(self.page.get_by_text("Rol on-chain · requester")).to_be_visible()
+        expect(self.page.get_by_text("control demostrado")).to_be_visible()
         expect(self.page.get_by_text("Core Wallet · detectada")).to_be_visible()
 
     def test_t03_wrong_chain_blocks_role_use(self):
@@ -134,6 +148,9 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
         self.page.goto(self.base + "#operaciones")
         expect(self.page.get_by_role("heading", name="Acceso al expediente")).to_be_visible()
         expect(self.page.get_by_role("button", name="Conectar wallet")).to_have_count(0)
+
+    def test_t41_operations_keep_government_identity_at_320px(self):
+        self.test_t20_operations_keep_government_identity_at_320px()
 
     def test_fuji_sign_button_stays_disabled(self):
         self.install_wallet()

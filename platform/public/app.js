@@ -69,7 +69,7 @@
   let participantOps = false;
   let opsCatalog = null;
   let opsMessage = "";
-  let wallet = {provider: null, account: "", chainId: 0, role: null, reason: "", core: false};
+  let wallet = {provider: null, account: "", chainId: 0, role: null, reason: "", core: false, bound: false};
   const FUJI_CHAIN = "0xa869";
   const opsRoute = route + "/institutional";
 
@@ -510,6 +510,7 @@
     provider.on("accountsChanged", accounts => {
       wallet.account = accounts?.[0] || "";
       wallet.role = null;
+      wallet.bound = false;
       if (scenario === "operaciones") void perform(loadOperations);
     });
     provider.on("chainChanged", chainId => {
@@ -542,13 +543,30 @@
     const identified = await (await api(opsRoute + "/wallet", {method: "POST", body: {account: wallet.account, chainId: 43113}})).json();
     wallet.role = identified.role;
     wallet.reason = identified.reason || "";
-    opsMessage = identified.enabled ? "" : "La wallet no tiene un rol institucional habilitado.";
+    wallet.bound = false;
+    if (!identified.enabled) {
+      opsMessage = "La wallet no tiene un rol institucional habilitado.";
+      return;
+    }
+    const challenge = await (await api(opsRoute + "/wallet/challenge", {method: "POST", body: {
+      account: wallet.account, chainId: 43113,
+    }})).json();
+    const signature = await wallet.provider.request({
+      method: "personal_sign",
+      params: ["0x" + Array.from(new TextEncoder().encode(challenge.message)).map(byte => byte.toString(16).padStart(2, "0")).join(""), wallet.account],
+    });
+    const bound = await (await api(opsRoute + "/wallet/bind", {method: "POST", body: {
+      account: wallet.account, chainId: 43113, nonce: challenge.nonce, signature,
+    }})).json();
+    wallet.bound = Boolean(bound.bound);
+    opsMessage = wallet.bound ? "Wallet vinculada al actor autenticado." : "No se pudo demostrar el control de la wallet.";
   }
 
   function disconnectWallet() {
     wallet.account = "";
     wallet.role = null;
     wallet.reason = "";
+    wallet.bound = false;
     opsMessage = "Wallet desconectada de esta sesión.";
   }
 
@@ -567,8 +585,8 @@
     const chainOk = wallet.chainId === 43113;
     const operations = opsCatalog?.operations || [];
     const cards = operations.map(item => {
-      const ready = item.status === "READY" && wallet.role === item.role && chainOk && item.submitAllowed;
-      const simulate = item.status === "READY" && wallet.role === item.role && chainOk && item.custody === "participant";
+      const ready = item.status === "READY" && wallet.role === item.role && wallet.bound && chainOk && item.submitAllowed;
+      const simulate = item.status === "READY" && wallet.role === item.role && wallet.bound && chainOk && item.custody === "participant";
       return `<article class="card ops-card"><h3>${escape(item.id)} · ${escape(item.purpose)}</h3>
         <dl class="proof-list">
           <dt>Método</dt><dd><code>${escape(item.method)}</code></dd>
@@ -593,7 +611,7 @@
     return `<section class="card">
       <p>Cada integrante firma solo con su wallet. La conexión no sustituye la credencial del servidor.</p>
       <p>Core Wallet · ${detected.core ? "detectada" : "no detectada"} · ${wallet.account ? `<code>${escape(wallet.account)}</code>` : "sin cuenta"} · chain ${escape(wallet.chainId || "—")}</p>
-      <p>Rol on-chain · ${escape(wallet.role || "sin rol")} ${wallet.reason ? "· " + escape(wallet.reason) : ""}</p>
+      <p>Rol on-chain · ${escape(wallet.role || "sin rol")} ${wallet.reason ? "· " + escape(wallet.reason) : ""} · ${wallet.bound ? "control demostrado" : "sin vinculación"}</p>
       <div class="rowflex wrap gap">${button("Conectar wallet", "ops-connect")}${button("Desconectar", "ops-disconnect", !wallet.account)}</div>
       ${opsMessage ? `<p class="callout warn" role="status">${escape(opsMessage)}</p>` : ""}
       ${opsCatalog ? `<p>Plan <code>${escape(opsCatalog.planHash)}</code> · escrituras Fuji ${opsCatalog.fujiWritesEnabled ? "habilitadas" : "bloqueadas"}</p>` : "<p>Cargando operaciones…</p>"}
@@ -697,23 +715,35 @@
     if (action === "ops-simulate" || action === "ops-sign") {
       void perform(async () => {
         if (!wallet.account || wallet.chainId !== 43113) throw {status: 409, code: "wrong_chain"};
+        if (!wallet.bound) throw {status: 403, code: "wallet_unbound"};
+        if (action === "ops-simulate") {
+          const simulated = await (await api(opsRoute + "/simulate", {method: "POST", body: {
+            operationId: target.dataset.operation, account: wallet.account, chainId: 43113,
+          }})).json();
+          opsMessage = `Simulación de solo lectura lista para ${simulated.operationId}.`;
+          await loadOperations();
+          return;
+        }
         const intent = await (await api(opsRoute + "/intents", {method: "POST", body: {
           operationId: target.dataset.operation, account: wallet.account, chainId: 43113,
         }})).json();
         const checked = await (await api(opsRoute + "/intents/revalidate", {method: "POST", body: {
           intentId: intent.intentId, account: wallet.account, chainId: 43113,
         }})).json();
-        if (action === "ops-simulate" || !checked.submitAllowed) {
-          opsMessage = checked.submitAllowed
-            ? `Simulación lista para ${checked.operationId}.`
-            : "El servidor bloqueó la firma y el envío en Fuji.";
+        if (!checked.submitAllowed) {
+          opsMessage = "El servidor bloqueó la firma y el envío en Fuji.";
           await loadOperations();
           return;
         }
         try {
           const txHash = await wallet.provider.request({
             method: "eth_sendTransaction",
-            params: [{from: checked.account, to: checked.to, data: checked.data, value: "0x0", chainId: FUJI_CHAIN}],
+            params: [checked.walletTx || {
+              from: checked.account, to: checked.to, data: checked.data, value: "0x0",
+              chainId: FUJI_CHAIN, nonce: "0x" + Number(checked.nonce).toString(16),
+              gas: "0x" + Number(checked.gasLimit).toString(16),
+              gasPrice: "0x" + BigInt(checked.gasPrice).toString(16),
+            }],
           });
           await api(opsRoute + "/intents/report", {method: "POST", body: {
             intentId: checked.intentId, account: wallet.account, chainId: 43113, txHash,
@@ -725,7 +755,10 @@
             }});
             opsMessage = "Firma rechazada en la wallet.";
           } else {
-            opsMessage = "El envío quedó incierto. No se reintentará automáticamente.";
+            await api(opsRoute + "/intents/uncertain", {method: "POST", body: {
+              intentId: checked.intentId, account: wallet.account, chainId: 43113,
+            }});
+            opsMessage = "El envío quedó incierto. Conciliar antes de cualquier otra acción. No repetir la operación.";
           }
         }
         await loadOperations();

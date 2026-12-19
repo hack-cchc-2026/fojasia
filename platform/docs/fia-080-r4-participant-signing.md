@@ -1,7 +1,7 @@
-# FIA-080-R4 · Interfaz de firma de participantes
+# FIA-080-R4.1 · Interfaz de firma de participantes
 
-Esta fase construye la interfaz. No autoriza escrituras en Fuji, no fusiona
-el PR y no cierra #80, #31 ni #34.
+Esta fase cierra los hallazgos F01–F07 sobre la interfaz R4. No autoriza
+escrituras en Fuji, no fusiona el PR y no cierra #80, #31 ni #34.
 
 ## Arquitectura
 
@@ -14,34 +14,75 @@ El servidor carga el plan canónico
 `blockchain/deployments/fuji-c-chain/fojasia-institutional/`. El navegador
 no elige RPC, contratos, ABI, `caseId`, `handoffId` ni calldata.
 
-La wallet se conecta por EIP-1193. Core se detecta por EIP-6963
-(`app.core.extension`) o `window.avalanche`. La conexión no sustituye la
-credencial FastAPI ni el permiso `case:read`.
+## Autorización y wallet
+
+`case:read` permite observar el catálogo, identificar una wallet y simular.
+Crear, revalidar, rechazar, informar o conciliar una intención exige un
+permiso de ejecución institucional derivado de `approval:request`,
+`approval:decide` o `document:upload`. El rol profesional queda en lectura.
+
+La dirección recibida por HTTP no prueba control. El actor debe firmar un
+desafío con dominio `fojasia.institutional.ops`, nonce único, expiración y
+protección contra replay. Esa firma es distinta de la firma de transacción.
+La relación persona-wallet no se publica. Verifier permanece en lectura.
+
+Cada intención queda ligada a actor, organización, ámbito `FJ-0001-E2E`,
+wallet, rol y operación. Un segundo actor no puede modificarla aunque
+conozca el UUID.
+
+## Journal persistente
+
+`OperationStore` en memoria se sustituye por SQLite transaccional en
+`FOJASIA_OPS_JOURNAL`. Se prefiere un archivo propio porque el esquema
+PostgreSQL de CN-00 pertenece al paquete fijado de Platform y los journals
+de despliegue, smoke y gateway histórico no deben reutilizarse.
+
+El journal persiste deployment, planHash, operación, intención, actor,
+wallet, nonce, calldata, gas, comisión, recibo, bloque, transiciones y
+conciliación. No almacena claves, semillas ni material de firma.
+
+## Validación y conciliación
+
+Antes de pedir firma se revalidan actor, wallet, rol, planHash, chain,
+codeHash, nonce latest/pending, destino, calldata congelado, valor cero,
+dependencias, expiración, simulación exacta, estimación de gas y límites
+de comisión. R4 y A4 congelan `expiresAt` a partir del bloque observado.
+Una simulación fallida no se omite.
+
+La wallet recibe nonce, gas y `gasPrice`. Si Core permite editar esos
+campos en su interfaz, Platform no puede impedirlo; el envío Fuji sigue
+bloqueado. El backend tampoco puede impedir una transacción que el
+titular envíe fuera de Platform.
+
+La conciliación exige chain, recibo, remitente, nonce, destino, calldata,
+valor cero, bloque canónico, eventos con argumentos completos y estado
+en ese bloque. A5/A6 comprueban referenceId, versión, digest,
+`DocumentRegistered` y `getHash`. A7 comprueba `ManifestClosed` y
+`CaseClosed`. No hay retransmisión automática.
+
+## Registrar
+
+A5 y A6 se incorporan por `POST /v1/cn-00/institutional/registrar/receipt`
+con el encabezado privado `X-FojasIA-Registrar-Ingest`. El navegador no
+puede declarar esas operaciones confirmadas. La evidencia se contrasta
+con el plan, los request IDs e idempotency keys existentes, el descriptor
+y la cadena. A6 obtiene el digest desde `manifestBytes`.
 
 ## Controles de envío
 
-`fuji_writes_enabled()` permanece en falso. El informe de una transacción
-Fuji responde `fuji_write_blocked`. Las pruebas de escritura usan Anvil en
-loopback y wallets sintéticas.
-
-A5 y A6 siguen en custodia institucional. La interfaz solo muestra estado
-público. Verifier es de solo lectura. Owner queda excluido.
-
-## Operación futura
-
-1. Cada integrante entra con su credencial de Platform.
-2. Conecta únicamente su Core Wallet en Fuji 43113.
-3. Revisa método, rol, destino, calldata derivado por el servidor, nonce y
-   comisión.
-4. Firma en su wallet solo cuando exista una autorización independiente.
-5. Si el envío queda incierto, no repetir: conciliar por hash, remitente y
-   nonce.
-
-Esta revisión no habilita esa firma en Fuji.
+`fuji_writes_enabled()` permanece en falso. Las pruebas de escritura usan
+Anvil en loopback y wallets sintéticas.
 
 ## Pruebas
 
-- Mocks de autorización e intención: `platform/runtime/test_participant_ops.py`
+- Unitarias y mocks: `platform/runtime/test_participant_ops.py`
 - Anvil: `platform/runtime/test_participant_ops_anvil.py`
+- FastAPI real: `platform/tests/test_fia080_r4_1_fastapi.py` con
+  `FOJASIA_FASTAPI_URL` y `FOJASIA_CONFIG`
 - Chromium: `platform/tests/browser_participant_ops.py`
-- Lecturas Fuji: solo observación, sin transacciones
+- Lecturas Fuji: solo observación
+- Core Wallet real: `NOT_RUN` si la extensión no está disponible
+
+CI no ejecuta Anvil, FastAPI institucional ni Chromium de esta interfaz
+porque el workflow no tiene esas dependencias y no hay autorización para
+modificarlo. Esas pruebas se ejecutan en local.

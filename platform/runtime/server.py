@@ -31,9 +31,10 @@ from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
 from .institutional_read import load_binding, read_institutional
 from .participant_ops import (
-    OpsError, catalog as institutional_catalog, create_intent, feature_enabled, identify as identify_wallet,
+    OpsError, bind_wallet, catalog as institutional_catalog, create_intent, feature_enabled,
+    identify as identify_wallet, ingest_registrar, issue_challenge, mark_uncertain,
     observe as observe_institutional_ops, reconcile as reconcile_operation, reject_signature,
-    report_submission, revalidate as revalidate_intent,
+    report_submission, revalidate as revalidate_intent, simulate_operation,
 )
 from .reception import reception_state
 from .workflow_plan import check_execution_tool
@@ -111,9 +112,25 @@ class IntentAction(WalletAccount):
 
 
 class SubmissionReport(IntentAction):
-    txHash: str = Field(pattern=r"^0x[0-9a-fA-F]{64}$")
+    txHash: str | None = Field(default=None, pattern=r"^0x[0-9a-fA-F]{64}$")
     to: str | None = Field(default=None, pattern=r"^0x[0-9a-fA-F]{40}$")
     data: str | None = Field(default=None, pattern=r"^0x[0-9a-fA-F]*$")
+
+
+class WalletChallenge(WalletAccount):
+    pass
+
+
+class WalletBinding(WalletAccount):
+    nonce: str = Field(min_length=36, max_length=36)
+    signature: str = Field(pattern=r"^0x[0-9a-fA-F]+$")
+
+
+class RegistrarReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operationId: str = Field(pattern=r"^A[56]$")
+    txHash: str = Field(pattern=r"^0x[0-9a-fA-F]{64}$")
+    request: dict
 
 
 def latest_document(conn):
@@ -434,6 +451,11 @@ def create_demo_app():
         require_ops()
         service.permission(actor, "case:read")
 
+    def require_executor(actor):
+        require_reader(actor)
+        if not ({"approval:request", "approval:decide", "document:upload"} & set(actor.permissions)):
+            raise ApiError(403, "institutional_execute_denied")
+
     def ops_call(operation):
         try:
             return operation()
@@ -452,30 +474,58 @@ def create_demo_app():
             raise ApiError(409, "wrong_chain")
         return ops_call(lambda: identify_wallet(body.account))
 
+    @app.post("/v1/cn-00/institutional/wallet/challenge")
+    def institutional_challenge(body: WalletChallenge, actor: Principal = Depends(principal)):
+        require_reader(actor)
+        return ops_call(lambda: issue_challenge(actor, body.account, body.chainId))
+
+    @app.post("/v1/cn-00/institutional/wallet/bind")
+    def institutional_bind(body: WalletBinding, actor: Principal = Depends(principal)):
+        require_reader(actor)
+        return ops_call(lambda: bind_wallet(actor, body.account, body.chainId, body.nonce, body.signature))
+
+    @app.post("/v1/cn-00/institutional/simulate")
+    def institutional_simulate(body: IntentRequest, actor: Principal = Depends(principal)):
+        require_reader(actor)
+        return ops_call(lambda: simulate_operation(actor, body.operationId, body.account, body.chainId))
+
     @app.post("/v1/cn-00/institutional/intents")
     def institutional_intent(body: IntentRequest, actor: Principal = Depends(principal)):
-        require_reader(actor)
+        require_executor(actor)
         return ops_call(lambda: create_intent(actor, body.operationId, body.account, body.chainId))
 
     @app.post("/v1/cn-00/institutional/intents/revalidate")
     def institutional_revalidate(body: IntentAction, actor: Principal = Depends(principal)):
-        require_reader(actor)
-        return ops_call(lambda: revalidate_intent(body.intentId, body.account, body.chainId))
+        require_executor(actor)
+        return ops_call(lambda: revalidate_intent(actor, body.intentId, body.account, body.chainId))
 
     @app.post("/v1/cn-00/institutional/intents/reject")
     def institutional_reject(body: IntentAction, actor: Principal = Depends(principal)):
-        require_reader(actor)
-        return ops_call(lambda: reject_signature(body.intentId))
+        require_executor(actor)
+        return ops_call(lambda: reject_signature(actor, body.intentId, body.account, body.chainId))
 
     @app.post("/v1/cn-00/institutional/intents/report")
     def institutional_report(body: SubmissionReport, actor: Principal = Depends(principal)):
-        require_reader(actor)
-        return ops_call(lambda: report_submission(body.intentId, body.model_dump()))
+        require_executor(actor)
+        return ops_call(lambda: report_submission(actor, body.intentId, body.model_dump()))
+
+    @app.post("/v1/cn-00/institutional/intents/uncertain")
+    def institutional_uncertain(body: IntentAction, actor: Principal = Depends(principal)):
+        require_executor(actor)
+        return ops_call(lambda: mark_uncertain(actor, body.intentId, body.account, body.chainId))
 
     @app.post("/v1/cn-00/institutional/reconcile")
     def institutional_reconcile(body: IntentRequest, actor: Principal = Depends(principal)):
-        require_reader(actor)
-        return ops_call(lambda: reconcile_operation(body.operationId))
+        require_executor(actor)
+        return ops_call(lambda: reconcile_operation(actor, body.operationId))
+
+    @app.post("/v1/cn-00/institutional/registrar/receipt")
+    def institutional_registrar_receipt(
+        body: RegistrarReceipt, actor: Principal = Depends(principal),
+        ingest: str | None = Header(default=None, alias="X-FojasIA-Registrar-Ingest"),
+    ):
+        require_executor(actor)
+        return ops_call(lambda: ingest_registrar(ingest, body.operationId, body.request, body.txHash))
 
     @app.get("/v1/cn-00/institutional/observe")
     def institutional_observe(actor: Principal = Depends(principal)):

@@ -27,10 +27,12 @@ services:
       FOJASIA_CONFIG: /run/fojasia
       FOJASIA_ORIGINALS: /var/lib/fojasia/originals
       FOJASIA_PROOFS: /var/lib/fojasia/proofs
+      FOJASIA_OPS_JOURNAL: /var/lib/fojasia/e2e-ops/operations.sqlite
     volumes:
       - ${FOJASIA_STATE:?}/config:/run/fojasia:ro
       - ${FOJASIA_STATE:?}/originals:/var/lib/fojasia/originals
       - ${FOJASIA_STATE:?}/proofs:/var/lib/fojasia/proofs:ro
+      - ${FOJASIA_STATE:?}/e2e-ops:/var/lib/fojasia/e2e-ops
     depends_on:
       db:
         condition: service_healthy

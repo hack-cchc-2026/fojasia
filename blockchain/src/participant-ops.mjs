@@ -3,7 +3,7 @@
  * cambia activeProfile. El navegador no elige RPC, contratos ni calldata.
  */
 import { createHash } from 'node:crypto';
-import { Interface, ZeroAddress, ZeroHash, keccak256, sha256 } from 'ethers';
+import { Interface, ZeroAddress, ZeroHash, keccak256, sha256, verifyMessage } from 'ethers';
 import { address, ensure, GatewayError, jsonFile, profile } from './common.mjs';
 import { Rpc } from './rpc.mjs';
 
@@ -212,8 +212,12 @@ async function encodeOperation(operationId) {
     ensure(sameAddress(target.address, planned.to), 'DESTINATION_MISMATCH');
     ensure(sameAddress(expectedSender(deployment, spec.role), planned.from), 'SENDER_MISMATCH');
   }
+  const code = await rpc.call('eth_getCode', [target.address, 'latest']);
+  const codeHash = keccak256(code);
+  const expectedHash = deployment.contracts[spec.contract].codeHash;
+  ensure(expectedHash && codeHash.toLowerCase() === expectedHash.toLowerCase(), 'CONTRACT_CODE_MISMATCH');
   return {
-    operationId, spec, planned, deployment, rpc, target, args, data,
+    operationId, spec, planned, deployment, rpc, target, args, data, codeHash,
     from: expectedSender(deployment, spec.role),
     gasLimit: planned.gasLimit,
   };
@@ -251,7 +255,8 @@ async function simulate(operationId, from) {
   } catch (error) {
     revertReason = error.code || 'SIMULATION_REVERTED';
   }
-  const nonce = Number(BigInt(await prepared.rpc.call('eth_getTransactionCount', [prepared.from, 'pending'])));
+  const nonceLatest = Number(BigInt(await prepared.rpc.call('eth_getTransactionCount', [prepared.from, 'latest'])));
+  const noncePending = Number(BigInt(await prepared.rpc.call('eth_getTransactionCount', [prepared.from, 'pending'])));
   return {
     operationId,
     from: prepared.from,
@@ -259,9 +264,12 @@ async function simulate(operationId, from) {
     data: prepared.data,
     value: '0',
     chainId: 43113,
-    nonce,
+    nonce: noncePending,
+    nonceLatest,
+    noncePending,
     method: prepared.spec.method,
     contract: prepared.spec.contract,
+    codeHash: prepared.codeHash,
     decoded: prepared.args.map(value => typeof value === 'bigint' ? value.toString() : value),
     simulation: callOk ? 'ok' : 'reverted',
     revertReason,
@@ -270,59 +278,149 @@ async function simulate(operationId, from) {
   };
 }
 
-function eventMatches(receipt, spec, contracts, ids) {
+async function revalidateExact({ operationId, from, to, data, nonce, gasLimit, codeHash }) {
+  const prepared = await encodeOperation(operationId);
+  ensure(sameAddress(from, prepared.from), 'WRONG_SIGNER');
+  ensure(sameAddress(to, prepared.target.address), 'DESTINATION_MISMATCH');
+  if (codeHash) ensure(prepared.codeHash.toLowerCase() === String(codeHash).toLowerCase(), 'CONTRACT_CODE_MISMATCH');
+  const quote = await feeQuote(prepared.rpc, prepared.from, prepared.target.address, data, gasLimit ?? prepared.gasLimit);
+  let callOk = false;
+  let revertReason = null;
+  try {
+    await prepared.rpc.call('eth_call', [{
+      from: prepared.from, to: prepared.target.address, data, value: '0x0',
+    }, 'latest']);
+    callOk = true;
+  } catch (error) {
+    revertReason = error.code || 'SIMULATION_REVERTED';
+  }
+  const nonceLatest = Number(BigInt(await prepared.rpc.call('eth_getTransactionCount', [prepared.from, 'latest'])));
+  const noncePending = Number(BigInt(await prepared.rpc.call('eth_getTransactionCount', [prepared.from, 'pending'])));
+  if (operationId === 'R4' || operationId === 'A4') {
+    const decoded = prepared.target.abi.decodeFunctionData('decide', data);
+    const block = await latestBlock(prepared.rpc);
+    ensure(BigInt(decoded[2]) > BigInt(block.timestamp), 'INTENT_EXPIRED');
+  }
+  return {
+    operationId,
+    from: prepared.from,
+    to: prepared.target.address,
+    data,
+    value: '0',
+    chainId: 43113,
+    nonce: noncePending,
+    nonceLatest,
+    noncePending,
+    method: prepared.spec.method,
+    contract: prepared.spec.contract,
+    codeHash: prepared.codeHash,
+    decoded: prepared.args.map(value => typeof value === 'bigint' ? value.toString() : value),
+    simulation: callOk ? 'ok' : 'reverted',
+    revertReason,
+    fee: quote,
+    planHash: PLAN_HASH,
+    expectedNonce: Number(nonce),
+  };
+}
+
+function eventMatches(receipt, spec, contracts, ids, expected = {}) {
   const target = contracts[spec.contract];
   const topic = target.abi.getEvent(spec.event).topicHash;
-  return (receipt.logs || []).some(log => {
+  const matched = (receipt.logs || []).some(log => {
     if (!sameAddress(log.address, target.address) || log.topics?.[0] !== topic) return false;
     try {
       const parsed = target.abi.parseLog(log);
-      if (spec.event === 'CaseOpened') return hex(parsed.args.caseId) === hex(ids.caseId);
-      if (spec.event === 'Delivered' || spec.event === 'Acknowledged' || spec.event === 'Decided') {
-        return hex(parsed.args.handoffId) === hex(ids.handoffId);
+      if (spec.event === 'CaseOpened') {
+        return hex(parsed.args.caseId) === hex(ids.caseId)
+          && sameAddress(parsed.args.actor, expected.from)
+          && hex(parsed.args.requester) === hex(expected.requester)
+          && hex(parsed.args.source) === hex(expected.source)
+          && hex(parsed.args.recipient) === hex(expected.recipient);
       }
-      if (spec.event === 'DocumentRegistered') return true;
-      if (spec.event === 'ManifestClosed') return hex(parsed.args.caseId) === hex(ids.caseId);
+      if (spec.event === 'Delivered') {
+        return hex(parsed.args.handoffId) === hex(ids.handoffId)
+          && hex(parsed.args.caseId) === hex(ids.caseId)
+          && parsed.args.version === 1n
+          && sameAddress(parsed.args.actor, expected.from);
+      }
+      if (spec.event === 'Acknowledged') {
+        return hex(parsed.args.handoffId) === hex(ids.handoffId) && sameAddress(parsed.args.actor, expected.from);
+      }
+      if (spec.event === 'Decided') {
+        return hex(parsed.args.handoffId) === hex(ids.handoffId)
+          && sameAddress(parsed.args.reviewer, expected.from)
+          && parsed.args.approved === Boolean(expected.approved)
+          && parsed.args.expiresAt === BigInt(expected.expiresAt ?? parsed.args.expiresAt);
+      }
+      if (spec.event === 'DocumentRegistered') {
+        return hex(parsed.args.referenceId) === hex(expected.referenceId)
+          && parsed.args.version === 1n
+          && hex(parsed.args.digest) === hex(expected.digest)
+          && sameAddress(parsed.args.registrar, expected.from);
+      }
+      if (spec.event === 'ManifestClosed') {
+        return hex(parsed.args.caseId) === hex(ids.caseId)
+          && parsed.args.version === 1n
+          && hex(parsed.args.handoffId) === hex(ids.handoffId)
+          && hex(parsed.args.referenceId) === hex(ids.manifestReference)
+          && hex(parsed.args.digest) === hex(expected.digest);
+      }
       return false;
     } catch {
       return false;
     }
   });
+  if (spec.event !== 'ManifestClosed') return matched;
+  const closed = contracts.CaseRegistry;
+  const closedTopic = closed.abi.getEvent('CaseClosed').topicHash;
+  const caseClosed = (receipt.logs || []).some(log => {
+    if (!sameAddress(log.address, closed.address) || log.topics?.[0] !== closedTopic) return false;
+    try {
+      const parsed = closed.abi.parseLog(log);
+      return hex(parsed.args.caseId) === hex(ids.caseId) && parsed.args.version === 1n;
+    } catch {
+      return false;
+    }
+  });
+  return matched && caseClosed;
 }
 
-async function resultingState(operationId) {
+async function resultingState(operationId, blockTag = 'latest') {
   const spec = OPERATIONS[operationId];
   const ids = SCENARIO[spec.scenario];
   const { deployment, rpc } = runtime();
   const contracts = loadedContracts(deployment);
   if (operationId.endsWith('1')) {
-    const current = (await read(rpc, contracts.CaseRegistry, 'getCase', [ids.caseId]))[0];
+    const current = (await read(rpc, contracts.CaseRegistry, 'getCase', [ids.caseId], blockTag))[0];
     return { openedBy: current.openedBy, closedVersion: current.closedVersion.toString(), open: current.openedBy !== ZeroAddress };
   }
   if (operationId.endsWith('2') || operationId.endsWith('3')) {
-    const current = (await read(rpc, contracts.HandoffRegistry, 'getHandoff', [ids.handoffId]))[0];
+    const current = (await read(rpc, contracts.HandoffRegistry, 'getHandoff', [ids.handoffId], blockTag))[0];
     return {
       deliveredBy: current.deliveredBy, acknowledgedBy: current.acknowledgedBy,
       delivered: current.deliveredBy !== ZeroAddress, acknowledged: current.acknowledgedBy !== ZeroAddress,
     };
   }
   if (operationId === 'R4' || operationId === 'A4') {
-    const decision = await read(rpc, contracts.ApprovalRegistry, 'decisions', [ids.handoffId]);
-    const approved = Boolean((await read(rpc, contracts.ApprovalRegistry, 'isApproved', [ids.handoffId]))[0]);
+    const decision = await read(rpc, contracts.ApprovalRegistry, 'decisions', [ids.handoffId], blockTag);
+    const approved = Boolean((await read(rpc, contracts.ApprovalRegistry, 'isApproved', [ids.handoffId], blockTag))[0]);
     return { reviewer: decision[0], approved: decision[1], expiresAt: decision[2].toString(), isApproved: approved };
   }
   if (operationId === 'A5') {
-    const digest = (await read(rpc, contracts.DocumentRegistry, 'getHash', [ids.documentReference, 1]))[0];
-    return { digest, registered: digest !== ZeroHash };
+    const digest = (await read(rpc, contracts.DocumentRegistry, 'getHash', [ids.documentReference, 1], blockTag))[0];
+    return { digest, registered: digest !== ZeroHash, referenceId: ids.documentReference, version: 1 };
   }
   if (operationId === 'A6') {
-    const digest = (await read(rpc, contracts.DocumentRegistry, 'getHash', [ids.manifestReference, 1]))[0];
-    return { digest, registered: digest !== ZeroHash };
+    const digest = (await read(rpc, contracts.DocumentRegistry, 'getHash', [ids.manifestReference, 1], blockTag))[0];
+    return { digest, registered: digest !== ZeroHash, referenceId: ids.manifestReference, version: 1 };
   }
   if (operationId === 'A7') {
-    const current = (await read(rpc, contracts.CaseRegistry, 'getCase', [ids.caseId]))[0];
-    const manifest = await read(rpc, contracts.ManifestRegistry, 'manifests', [ids.caseId]);
-    return { closedVersion: current.closedVersion.toString(), manifestVersion: manifest[0].toString() };
+    const current = (await read(rpc, contracts.CaseRegistry, 'getCase', [ids.caseId], blockTag))[0];
+    const manifest = await read(rpc, contracts.ManifestRegistry, 'manifests', [ids.caseId], blockTag);
+    return {
+      closedVersion: current.closedVersion.toString(), manifestVersion: manifest[0].toString(),
+      handoffId: manifest[1], referenceId: manifest[2], digest: manifest[3],
+    };
   }
   return {};
 }
@@ -334,31 +432,75 @@ function stateConfirms(operationId, state) {
   if (operationId === 'R4') return state.reviewer !== ZeroAddress && state.approved === false && state.isApproved === false;
   if (operationId === 'A4') return state.reviewer !== ZeroAddress && state.approved === true;
   if (operationId === 'A5' || operationId === 'A6') return state.registered === true;
-  if (operationId === 'A7') return state.closedVersion === '1';
+  if (operationId === 'A7') return state.closedVersion === '1' && state.manifestVersion === '1';
   return false;
+}
+
+async function expectedEventArgs(operationId, prepared, data) {
+  const ids = SCENARIO[prepared.spec.scenario];
+  const deployment = prepared.deployment;
+  if (operationId.endsWith('1')) {
+    return {
+      from: prepared.from, requester: deployment.organizations.requester,
+      source: deployment.organizations.source, recipient: deployment.organizations.recipient,
+    };
+  }
+  if (operationId === 'R4' || operationId === 'A4') {
+    const decoded = prepared.target.abi.decodeFunctionData('decide', data);
+    return { from: prepared.from, approved: Boolean(decoded[1]), expiresAt: decoded[2].toString() };
+  }
+  if (operationId === 'A5') {
+    return { from: prepared.from, referenceId: ids.documentReference, digest: ids.documentDigest };
+  }
+  if (operationId === 'A6') {
+    const decoded = prepared.target.abi.decodeFunctionData('register', data);
+    return { from: prepared.from, referenceId: ids.manifestReference, digest: decoded[2] };
+  }
+  if (operationId === 'A7') {
+    const manifests = loadedContracts(deployment).ManifestRegistry;
+    const preimage = (await read(prepared.rpc, manifests, 'manifestBytes', [ids.handoffId, ids.manifestReference]))[0];
+    return { from: prepared.from, digest: sha256(preimage) };
+  }
+  return { from: prepared.from };
 }
 
 async function reconcile({ operationId, txHash, from, nonce, to, data }) {
   const prepared = await encodeOperation(operationId);
   const { rpc, deployment } = runtime();
+  await rpc.checkChain(43113);
   ensure(typeof txHash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(txHash), 'INVALID_TX_HASH');
   const tx = await rpc.call('eth_getTransactionByHash', [txHash]);
   if (!tx) return { status: 'UNCERTAIN', reason: 'TX_NOT_FOUND' };
   const receipt = await rpc.call('eth_getTransactionReceipt', [txHash]);
   if (!receipt) return { status: 'PENDING', txHash, nonce: Number(BigInt(tx.nonce)) };
+  const chainOk = tx.chainId === undefined || Number(BigInt(tx.chainId)) === 43113;
   const senderOk = sameAddress(tx.from, from) && sameAddress(tx.from, prepared.from);
   const destOk = sameAddress(tx.to, to) && sameAddress(tx.to, prepared.target.address);
   const dataOk = hex(tx.input) === hex(data);
   const nonceOk = Number(BigInt(tx.nonce)) === Number(nonce);
   const valueOk = BigInt(tx.value) === 0n;
-  if (!senderOk || !destOk || !dataOk || !nonceOk || !valueOk) {
+  if (!chainOk || !senderOk || !destOk || !dataOk || !nonceOk || !valueOk) {
     return { status: 'UNCERTAIN', reason: 'TX_MISMATCH', txHash };
+  }
+  const block = await rpc.call('eth_getBlockByNumber', [receipt.blockNumber, false]);
+  if (!block || hex(block.hash) !== hex(receipt.blockHash) || Number(BigInt(block.number)) !== Number(BigInt(receipt.blockNumber))) {
+    return { status: 'NOT_VERIFIABLE', reason: 'NON_CANONICAL_BLOCK', txHash, blockNumber: Number(BigInt(receipt.blockNumber)), blockHash: receipt.blockHash };
   }
   const contracts = loadedContracts(deployment);
   const ids = SCENARIO[prepared.spec.scenario];
-  const eventOk = eventMatches(receipt, prepared.spec, contracts, ids);
-  const state = await resultingState(operationId);
-  const confirmed = Number(receipt.status) === 1 && eventOk && stateConfirms(operationId, state);
+  const expected = await expectedEventArgs(operationId, prepared, data);
+  const eventOk = eventMatches(receipt, prepared.spec, contracts, ids, expected);
+  const blockTag = receipt.blockNumber;
+  const state = await resultingState(operationId, blockTag);
+  let digestOk = true;
+  if (operationId === 'A5') digestOk = hex(state.digest) === hex(ids.documentDigest);
+  if (operationId === 'A6') digestOk = hex(state.digest) === hex(expected.digest);
+  if (operationId === 'A7') {
+    digestOk = hex(state.handoffId) === hex(ids.handoffId)
+      && hex(state.referenceId) === hex(ids.manifestReference)
+      && hex(state.digest) === hex(expected.digest);
+  }
+  const confirmed = Number(receipt.status) === 1 && eventOk && digestOk && stateConfirms(operationId, state);
   const fee = (BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice ?? tx.gasPrice ?? 0)).toString();
   return {
     status: Number(receipt.status) === 1 ? (confirmed ? 'CONFIRMED' : 'UNCERTAIN') : 'REVERTED',
@@ -366,6 +508,7 @@ async function reconcile({ operationId, txHash, from, nonce, to, data }) {
     from: tx.from,
     to: tx.to,
     nonce: Number(BigInt(tx.nonce)),
+    chainId: 43113,
     blockNumber: Number(BigInt(receipt.blockNumber)),
     blockHash: receipt.blockHash,
     receiptStatus: Number(receipt.status),
@@ -373,6 +516,8 @@ async function reconcile({ operationId, txHash, from, nonce, to, data }) {
     eventConfirmed: eventOk,
     state,
     feeWei: fee,
+    gasUsed: receipt.gasUsed,
+    effectiveGasPrice: receipt.effectiveGasPrice ?? tx.gasPrice,
     reason: confirmed ? null : (Number(receipt.status) === 1 ? 'STATE_OR_EVENT_MISMATCH' : 'RECEIPT_REVERTED'),
   };
 }
@@ -480,10 +625,34 @@ const commands = {
     custody: prepared.spec.custody,
   })),
   simulate: input => simulate(input.operationId, input.from),
+  revalidate: input => revalidateExact(input),
+  'verify-message': input => {
+    try {
+      return { account: verifyMessage(input.message, input.signature) };
+    } catch {
+      throw new GatewayError('WALLET_CONTROL_UNPROVEN');
+    }
+  },
+  'manifest-digest': async () => {
+    const { deployment, rpc } = runtime();
+    const manifests = loadedContracts(deployment).ManifestRegistry;
+    const ids = SCENARIO.approval;
+    const preimage = (await read(rpc, manifests, 'manifestBytes', [ids.handoffId, ids.manifestReference]))[0];
+    return { digest: sha256(preimage).slice(2), preimage };
+  },
+  tx: async input => {
+    const { rpc } = runtime();
+    await rpc.checkChain(43113);
+    const tx = await rpc.call('eth_getTransactionByHash', [input.txHash]);
+    ensure(tx, 'TX_NOT_FOUND');
+    return { from: tx.from, nonce: Number(BigInt(tx.nonce)), to: tx.to, data: tx.input, chainId: 43113 };
+  },
   nonce: async input => {
     const { rpc } = runtime();
     await rpc.checkChain(43113);
-    return { nonce: Number(BigInt(await rpc.call('eth_getTransactionCount', [address(input.account), 'pending']))) };
+    const latest = Number(BigInt(await rpc.call('eth_getTransactionCount', [address(input.account), 'latest'])));
+    const pending = Number(BigInt(await rpc.call('eth_getTransactionCount', [address(input.account), 'pending'])));
+    return { nonce: pending, nonceLatest: latest, noncePending: pending };
   },
   reconcile,
   observe,
