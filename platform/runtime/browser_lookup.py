@@ -1,5 +1,6 @@
-"""Constrained client for the private institutional assessment service."""
+"""Constrained client for the private institutional lookup service."""
 
+from contextlib import closing
 from datetime import datetime
 from http.client import HTTPConnection, HTTPException
 import json
@@ -9,6 +10,8 @@ from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
+
+from .tgr_evidence import OFFICIAL_URL, OPERATION, TgrRead
 
 _FIXTURE = {"commune": "El Bosque", "block": 9001, "lot": 42}
 _SOURCE_URL = "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"
@@ -31,6 +34,21 @@ class AssessmentParcel(BaseModel):
 
 class AssessmentGrant(AssessmentParcel):
     actor_id: UUID
+
+
+class TgrGrant(AssessmentGrant):
+    organization_id: UUID
+    case_id: UUID
+    region: int = Field(strict=True, ge=1, le=16)
+
+
+def authorized_tgr_parcel(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
+    grants = TypeAdapter(list[TgrGrant]).validate_json(grants_json)
+    scope = (organization_id, case_id, actor_id)
+    matches = [grant for grant in grants if (grant.organization_id, grant.case_id, grant.actor_id) == scope]
+    if len(matches) != 1:
+        return None
+    return matches[0].model_dump(include={"region", "commune", "block", "lot"})
 
 
 def matching_parcel(parcels, query: AssessmentQuery):
@@ -144,3 +162,40 @@ def _connect_live():
 
 def live_assessment(token: str, fields: dict, *, connect=_connect_live):
     return _read_assessment(token, "live", fields, connect)
+
+
+def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):
+    base = {"mode": "live", "sourceUrl": OFFICIAL_URL}
+    unavailable = base | {"status": "source_unavailable", "certificateAvailable": None}
+    try:
+        with closing(connect()) as connection:
+            request = json.dumps({"mode": "live", "fields": parcel}).encode()
+            connection.request("POST", f"/v1/lookups/tgr/{OPERATION}", request, {
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/json",
+            })
+            response = connection.getresponse()
+            if response.status != 200:
+                return unavailable
+            payload = response.read(4097)
+        result = json.loads(payload) if len(payload) <= 4096 else None
+        if not isinstance(result, dict):
+            return unavailable
+        observed = TgrRead.from_receipt({
+            "institution": result.get("institution"),
+            "operation": result.get("operation"),
+            "mode": result.get("mode"),
+            "status": result.get("status"),
+            "source_url": result.get("source_url"),
+            "observed_at": result.get("observed_at"),
+            "flow_version": result.get("flow_version"),
+            "amount_present": result.get("amount_clp") is not None,
+            "period_present": result.get("period") is not None,
+            "certificate_available": result.get("certificate_available"),
+        })
+    except (HTTPException, OSError, ValueError, OverflowError):
+        return unavailable
+    return base | {
+        "status": observed.status, "observedAt": observed.observed_at.isoformat(),
+        "flowVersion": observed.flow_version, "certificateAvailable": result.get("certificate_available"),
+    }

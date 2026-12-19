@@ -75,6 +75,7 @@
   let receiptEvidence = null;
   let draftProposal = null;
   let sourcePreview = null;
+  let tgrPreview = null;
   let toolBlock = null;
   let proposalKey = null;
   let query = "";
@@ -130,6 +131,7 @@
     dossier = await (await api(route)).json();
     draftProposal = null;
     sourcePreview = null;
+    tgrPreview = null;
     receiptEvidence = null;
   }
 
@@ -202,7 +204,7 @@
           <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
         </div>
         <div class="entry-access">${feedback}${renderAssessment()}</div>
-        ${dossier ? renderAgentEvidence() : ""}
+        ${dossier ? renderAgentEvidence() + renderTgrLookup() : ""}
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
@@ -639,6 +641,23 @@
       <ul>${evidence.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}`);
   }
 
+  function renderTgrLookup() {
+    if (!dossier?.tgrLookup) return "";
+    const messages = {
+      ok: "TGR confirmó que el certificado está disponible.",
+      not_found: "TGR no encontró un resultado para el predio autorizado.",
+      manual_required: "Revisión asistida. TGR requiere intervención para continuar.",
+      layout_changed: "El lector no pudo confirmar la respuesta de TGR.",
+      source_unavailable: "TGR no respondió al lector.",
+    };
+    return section("Certificado de contribuciones", `
+      ${button("Consultar certificado TGR", "consult-tgr")}
+      ${tgrPreview ? `<div class="callout info" role="status">
+        <p>${messages[tgrPreview.status] ?? messages.source_unavailable}</p>
+        <p><a href="https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/" rel="noreferrer">Fuente oficial de TGR</a>
+        ${tgrPreview.observedAt ? ` · ${escape(eventDate.format(new Date(tgrPreview.observedAt)))}` : ""}</p></div>` : ""}`);
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = dossier.receptionStatus === "received";
@@ -669,7 +688,7 @@
           : `<p>La recepción del documento de prueba requiere una aprobación de la versión vigente.</p>
              ${button("Registrar recepción", "recepcion", dossier.receptionStatus !== "pending_reception" || role !== "gestor")}`);
       case 5:
-        return renderAgentEvidence();
+        return renderAgentEvidence() + renderTgrLookup();
       case 6:
         return section("Revisión profesional", review?.manifest_sha256
           ? `<p>${escape(review.observation)}</p><p>Huella del manifiesto <code>${escape(review.manifest_sha256)}</code></p>`
@@ -866,6 +885,7 @@
     receiptEvidence = null;
     draftProposal = null;
     sourcePreview = null;
+    tgrPreview = null;
     toolBlock = null;
     proposalKey = null;
     query = "";
@@ -877,6 +897,8 @@
   if (error.code === "assessment_role_format") return "Ingresa la manzana y el predio, ambos mayores que cero, separados por un guion.";
   if (error.code === "assessment_not_public") return "La versión publicada todavía limita la consulta a los predios habilitados. Puedes consultar el avalúo en el portal oficial del SII.";
     if (error.code === "assessment_unavailable") return "La consulta del SII está temporalmente indisponible.";
+    if (error.code === "tgr_parcel_forbidden") return "Tu cuenta no tiene un predio habilitado para consultar TGR en este expediente.";
+    if (error.code === "tgr_unavailable") return "La consulta de TGR está temporalmente indisponible.";
     if (error.code === "workspace_invite_invalid") return "El enlace de acceso venció o ya se usó. Solicita uno nuevo al equipo.";
     if (error.status === 401) return "La sesión del área de trabajo terminó. Abre un enlace de acceso vigente.";
     if ([403, 404].includes(error.status)) return "Tu cuenta no tiene acceso a esta operación.";
@@ -1045,6 +1067,11 @@
       if (action === "preview-source") {
         sourcePreview = null;
         sourcePreview = await (await api(route + "/fuentes/prueba", {method: "POST"})).json();
+        return;
+      }
+      if (action === "consult-tgr") {
+        tgrPreview = null;
+        tgrPreview = await (await api(route + "/fuentes/tgr", {method: "POST", timeout: 48000})).json();
         return;
       }
       if (action === "check-agent-block") {
