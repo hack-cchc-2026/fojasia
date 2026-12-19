@@ -119,6 +119,10 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
   .entry-shortcuts{grid-template-columns:minmax(0,1fr);gap:.6rem}
 }
 .roadmap-list{padding-left:1.25rem}
+.property-filter{display:flex;flex-wrap:wrap;align-items:end;gap:.65rem}
+.property-filter .field{flex:1 1 14rem}
+.app-main .property-filter .btn{margin-top:0}
+.property-filter p{flex:1 0 100%;margin:0;color:var(--muted);font-size:.875rem}
 .property-alerts{list-style:none;padding:0}
 .property-alerts li{padding:1rem;border:1px solid var(--border);border-radius:var(--r-md);background:var(--hover)}
 .property-alerts dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.35rem 1rem}
