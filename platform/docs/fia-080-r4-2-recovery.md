@@ -35,6 +35,9 @@ El journal SQLite conserva estado, `txHash` si ya existía, reserva e
 identidad de despliegue. Tras reiniciar Platform, repetir la recuperación
 autenticada. No crear una intención nueva para la misma operación incierta.
 
+El [procedimiento de instalación en Hetzner](fia-080-r4-2-hetzner.md)
+registra las comprobaciones de persistencia y reversión de la versión R4.2.
+
 ## Conciliación institucional
 
 El actor dueño puede conciliar su operación. Otro ejecutor de la misma
