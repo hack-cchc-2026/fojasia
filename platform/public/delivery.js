@@ -32,9 +32,18 @@
     };
   }
 
-  function evaluate({asOf, registration, fiscal, cbr, serviu}) {
-    const hasRegistration = Array.isArray(registration) && registration.length === 3 &&
-      registration.every(value => /^\d{1,8}$/.test(value));
+  function fromDossier(document) {
+    const input = deliveryChecklist({});
+    // The integrated API identifies the attached synthetic inscription separately
+    // from the outstanding title certificate and fiscal documents.
+    input.registrationRecorded = document?.document_type === 'cn00_inscripcion';
+    return input;
+  }
+
+  function evaluate({asOf, registration, registrationRecorded, fiscal, cbr, serviu}) {
+    const hasRegistration = registrationRecorded === true || (
+      Array.isArray(registration) && registration.length === 3 && registration.every(value => /^\d{1,8}$/.test(value))
+    );
     const current = document => document.received === true &&
       typeof document.validUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(document.validUntil) &&
       document.validUntil >= asOf;
@@ -76,5 +85,5 @@
     };
   }
 
-  globalThis.FojasiaDelivery = Object.freeze({deliveryChecklist, evaluate});
+  globalThis.FojasiaDelivery = Object.freeze({deliveryChecklist, fromDossier, evaluate});
 })();

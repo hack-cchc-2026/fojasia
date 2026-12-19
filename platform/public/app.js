@@ -89,7 +89,22 @@
     return `<section class="card"><h3>${title}</h3>${body}</section>`;
   }
 
-  function renderStage() {
+  function deliveryDetails(delivery) {
+    const states = {pending: "Pendiente", blocked: "Bloqueado", review: "Revisión humana", expired: "Vencido", valid: "Vigente"};
+    return `<ul class="delivery-checklist">${delivery.items.map(item => `
+      <li class="delivery-item">
+        <strong>${escape(item.label)}</strong> <span class="badge ${item.state === "valid" ? "green" : "orange"}">${states[item.state]}</span>
+        <p>${escape(item.source)} · ${escape(item.version)}</p>
+        <p>Responsable · ${escape(item.owner)}</p>
+        ${item.started ? "<p>Formulario iniciado</p>" : ""}
+        ${item.missing.length ? `<p>Datos faltantes · ${escape(item.missing.join(" y "))}</p>` : ""}
+        <p>Próximo paso · ${escape(item.nextStep)}</p>
+      </li>`).join("")}</ul>
+      ${delivery.findings.length ? `<ul>${delivery.findings.map(finding => `<li>${escape(finding)}</li>`).join("")}</ul>` : ""}
+      <p>Objetivo del expediente · preparar la entrega para revisión y aprobación por rol.</p>`;
+  }
+
+  function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = Boolean(review?.received_at);
     switch (step) {
@@ -98,9 +113,7 @@
           ? `<p>Versión ${original.version} guardada en el expediente.</p><code>${escape(original.sha256)}</code>`
           : `<p>Asocia el documento sintético de Buin al expediente.</p>${button("Registrar inscripción", "inscripcion", role !== "gestor")}`);
       case 1:
-        return section("Antecedentes del expediente", `<ul>${dossier.checklist.map(item => (
-          `<li><strong>${escape(item.label)}</strong> · ${escape(item.status)} · ${escape(item.owner)}</li>`
-        )).join("")}</ul><p>Entrega pendiente de completar los requisitos.</p>`);
+        return section("Antecedentes del expediente", deliveryDetails(delivery));
       case 2:
         return section("Solicitud de antecedente CBR", `<p>Destino de prueba. La solicitud queda en revisión humana.</p>
           ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved")}`);
@@ -144,6 +157,7 @@
 
   function render() {
     const current = inDossier();
+    const delivery = dossier && FojasiaDelivery.evaluate(FojasiaDelivery.fromDossier(dossier.document));
     app.innerHTML = `
       <header><div class="max pad rowflex between wrap gap app-header">
         <div><h1>FojasIA</h1><div class="sub">Estudio preliminar de títulos · CN-00</div></div>
@@ -158,11 +172,12 @@
         `<li><a href="#${scenario}/${id}" data-step="${i}" class="${step === i ? "active" : ""}" ${step === i ? 'aria-current="step"' : ""}>${escape(label)}</a></li>`
       ).join("")}</ol></nav>` : ""}</header>
       <main class="app-main">
-        ${current ? `<div class="callout info"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div></div>
+        ${current ? `<div class="callout info rowflex between wrap"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
+        ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</div>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
         ${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
         ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}
-        ${dossier ? renderStage() : section("Acceso al expediente", `
+        ${dossier ? renderStage(delivery) : section("Acceso al expediente", `
           <p>Ingresa la credencial de Gestor, Aprobador o Profesional para abrir esta etapa.</p>
           <form id="login-form">
             <label class="field"><span>Credencial de tu rol</span><input name="credential" type="password" autocomplete="off" required></label>

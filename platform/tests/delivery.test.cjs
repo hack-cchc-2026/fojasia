@@ -2,8 +2,17 @@ const assert = require('node:assert/strict');
 const {test} = require('node:test');
 require('../public/delivery.js');
 
-const {deliveryChecklist, evaluate} = globalThis.FojasiaDelivery;
+const {deliveryChecklist, fromDossier, evaluate} = globalThis.FojasiaDelivery;
 const demoCase = {reference: ['12848', '821', '2021'], received: true, detected: true, corrected: true};
+
+test('a recorded inscription unlocks the CBR prerequisite without establishing fiscal or SERVIU receipt', () => {
+  const before = evaluate(fromDossier(null));
+  assert.equal(before.items[0].state, 'blocked');
+  const after = evaluate(fromDossier({document_type: 'cn00_inscripcion'}));
+  assert.deepEqual(after.items.map(item => item.state), ['pending', 'pending', 'pending']);
+  assert.equal(after.label, 'Entrega pendiente');
+  assert.equal(after.canSend, false);
+});
 
 test('the CN-00 fixture retains the pending SERVIU form with accountable next steps', () => {
   const outcome = evaluate(deliveryChecklist(demoCase));

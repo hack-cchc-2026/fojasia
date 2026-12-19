@@ -64,6 +64,10 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.opened, [])
         self.open_case()
         expect(self.page.get_by_role("heading", name="Antecedentes del expediente")).to_be_visible()
+        expect(self.page.get_by_text("Entrega pendiente", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Formulario iniciado", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("SERVIU-DEMO-v1", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Folio de formulario de prueba", exact=False)).to_be_visible()
         expect(nav.get_by_role("link", name="Checklist")).to_have_attribute("aria-current", "step")
 
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
