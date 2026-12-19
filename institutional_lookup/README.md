@@ -83,12 +83,36 @@ revisión y estado. El token permanece en el directorio privado.
 
 ### Operaciones reales del piloto
 
-Para el piloto privado, configurar `FOJASIA_LOOKUP_LIVE="sii/assessment cbr-buin/property-index tgr/contribution-debt"`
-con las operaciones habilitadas y enviar `mode=live` con los campos autorizados del expediente.
-El modo real exige el sandbox de Chromium. Para contenedores, construir con
-`docker build -f institutional_lookup/Dockerfile -t fojasia-institutional .` y usar un perfil
-[seccomp con espacios de nombres de usuario](https://playwright.dev/python/docs/docker)
-compatible con el sandbox. Mantener el puerto en la red interna.
+La configuración adicional `compose.live.yml` habilita solo SII y TGR,
+con salida HTTPS a sus portales y sin puertos publicados. CBR queda para el
+canal asistido. El modo real requiere el sandbox de Chromium. Preparar el
+[perfil oficial seccomp de Playwright 1.62.0] en el directorio privado y
+comprobar su SHA-256
+`cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849`.
+
+```sh
+export FOJASIA_LOOKUP_SECCOMP="$FOJASIA_LOOKUP_STATE/seccomp_profile.json"
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
+  -f institutional_lookup/compose.live.yml up -d --build --wait
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
+  -f institutional_lookup/compose.live.yml exec -T lookup python -m institutional_lookup.smoke
+```
+
+Con el perfil real, el smoke repite los casos ficticios usando el sandbox.
+Las comprobaciones de la puerta de acceso real usan una solicitud inválida
+y una operación deshabilitada antes de abrir Chromium. Para una consulta
+real, un operador autorizado entrega los campos en un JSON privado por
+entrada estándar, fuera de Git y de los argumentos de consola:
+
+```sh
+docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
+  -f institutional_lookup/compose.live.yml exec -T lookup \
+  python -m institutional_lookup.read sii/assessment < "$ARCHIVO_PRIVADO_AUTORIZADO"
+```
+
+Para TGR se usa `tgr/contribution-debt` y su esquema de campos. La salida
+de este comando conserva modo, estado, versión, fecha y procedencia. El
+importe y los campos del caso siguen en el canal privado del piloto.
 
 ## Comprobación institucional del 19 de diciembre de 2026
 
@@ -117,6 +141,7 @@ el backend del piloto corresponden a FIA-054.
 
 [Issue FIA-049]: https://github.com/hack-cchc-2026/fojasia/issues/36
 [PR #57]: https://github.com/hack-cchc-2026/fojasia/pull/57
+[perfil oficial seccomp de Playwright 1.62.0]: https://github.com/microsoft/playwright/blob/v1.62.0/utils/docker/seccomp_profile.json
 
 En la demo de **Mis propiedades**, usar el [adaptador simulado de FIA-052](../property_tracking/README.md)
 y la [escena de FIA-053](../web/property-demo/README.md). Su programación y deduplicación

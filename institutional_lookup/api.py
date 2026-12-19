@@ -66,6 +66,6 @@ def create_app() -> FastAPI:
             raise HTTPException(503, "service_busy", headers={"Retry-After": "3"})
         response.headers["Cache-Control"] = "no-store"
         async with slot:
-            return await lookup(key, form, request.mode)
+            return await lookup(key, form, request.mode, sandbox_fixture=bool(enabled))
 
     return app

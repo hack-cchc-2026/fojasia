@@ -16,6 +16,7 @@ services:
         bind:
           create_host_path: false
     networks: [fixtures]
+    init: true
     read_only: true
     tmpfs: [/tmp:size=96m,mode=1777]
     shm_size: 128m

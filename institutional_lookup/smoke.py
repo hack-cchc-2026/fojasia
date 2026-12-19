@@ -1,6 +1,7 @@
 """Check an isolated fixture deployment without logging its token or supplied fields."""
 
 import json
+import os
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -26,7 +27,12 @@ def main():
     parcel = {"commune": "El Bosque", "block": 9001, "lot": 42}
     sii = "sii/assessment"
     request(sii, parcel, 401, authenticated=False)
-    assert request(sii, parcel, 403, mode="live")["detail"] == "live_operation_disabled"
+    if os.environ.get("FOJASIA_LOOKUP_LIVE"):
+        # Validate the gate without making an institutional request.
+        assert request(sii, parcel | {"lot": -1}, 422, mode="live")["detail"] == "invalid_fields"
+        assert request("cbr-buin/property-index", {}, 403, mode="live")["detail"] == "live_operation_disabled"
+    else:
+        assert request(sii, parcel, 403, mode="live")["detail"] == "live_operation_disabled"
     request("sii/unknown", parcel, 404)
     result = request(sii, parcel)
     assert (result["mode"], result["status"], result["amount_clp"]) == ("fixture", "ok", 12_345_678)
@@ -39,7 +45,7 @@ def main():
     assert request(cbr, index | {"year": 2023})["status"] == "not_found"
     result = request("tgr/contribution-debt", parcel | {"region": 13})
     assert result["mode"] == "fixture" and result["status"] == "ok" and result["certificate_available"]
-    print("FIA-054: tres portales ficticios, coincidencias, intervención manual, autenticación y acceso real deshabilitado.")
+    print("FIA-054: tres portales ficticios, coincidencias, intervención manual, autenticación y alcance real verificados.")
 
 
 if __name__ == "__main__":

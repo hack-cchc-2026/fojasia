@@ -1,0 +1,10 @@
+services:
+  lookup:
+    environment:
+      FOJASIA_LOOKUP_LIVE: "sii/assessment tgr/contribution-debt"
+    networks: [fixtures, egress]
+    security_opt:
+      - seccomp=${FOJASIA_LOOKUP_SECCOMP:?}
+
+networks:
+  egress: {}
