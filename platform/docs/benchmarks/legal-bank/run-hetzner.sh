@@ -27,7 +27,8 @@ cp "$sources"/LEG-{01,02,05,06,07}.pdf "$sources"/INST-{04,05}.pdf "$sources/INS
 chmod -R a+rX "$bundle"
 
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$bundle" -cf - . |
-  ssh -S "$socket" -o BatchMode=yes fojasia-mvp "profile=$profile;" '
+  ssh -S "$socket" -o BatchMode=yes -o ConnectTimeout=7 -o ServerAliveInterval=5 \
+    -o ServerAliveCountMax=2 fojasia-mvp "profile=$profile;" '
     set -eu
     umask 077
     stage=$(mktemp -d /tmp/fojasia-legal-hetzner.XXXXXX)

@@ -167,3 +167,35 @@ El [informe sanitizado](results-hetzner-2026-12-19.json) conserva los resultados
 por caso, las latencias y los controles, sin respuestas ni fragmentos.
 
 [#112]: https://github.com/hack-cchc-2026/fojasia/issues/112
+
+## Perfil jurídico con pasajes aprobados
+
+`candidate` conserva las ocho copias fijadas y añade extractos localizados
+por página y huella. El catálogo de pasajes clasifica ventas, tradición,
+registro local, avalúo, documentos electrónicos, urbanismo y Vialidad. Los
+temas y la jurisdicción seleccionan el ámbito de búsqueda. PostgreSQL
+recupera los fragmentos elegibles dentro de ese ámbito con el lector de
+expediente y las mismas comprobaciones de procedencia.
+
+El backend registra abstención cuando el catálogo carece de una regla
+temporal aprobada o cuando se requiere acreditar el estado de un predio
+determinado. En las consultas que llegan al modelo, cada afirmación elige
+una referencia a un segmento. El servidor adjunta el extracto original y
+verifica su coincidencia literal con el pasaje, normalizando espacios de
+maquetación. La
+coincidencia valida la procedencia del texto de apoyo. Las señales de
+contenido se calculan después de la inferencia y no sustituyen la revisión
+profesional de si la cita respalda la afirmación completa.
+
+La comparación usa las mismas copias y el mismo Qwen2.5-1.5B del ensayo
+anterior. Las seis reformulaciones se evalúan junto al banco congelado.
+La tabla de respuestas esperadas permanece fuera del enrutamiento y del
+prompt. El informe exportado desde Hetzner contiene solo métricas.
+
+```sh
+python3 -B -m unittest discover -s platform/docs/benchmarks/legal-bank -p 'test_*.py'
+FOJASIA_SSH_CONTROL_SOCKET=/ruta/al/socket-ssh \
+  bash platform/docs/benchmarks/legal-bank/run-hetzner.sh /ruta/a/copias-fia026 candidate
+```
+
+El perfil `approved` permite repetir el ensayo anterior.

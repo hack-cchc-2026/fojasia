@@ -74,7 +74,9 @@ print(json.dumps({
     "documents": len(report["sourceChunks"]), "fragments": sum(report["sourceChunks"].values()),
     "changedCitationsDenied": report["tamperedCitationsDenied"], "otherCaseDenied": report["distinctScopeDenied"],
     "profile": report["profile"],
-    "validModelOutputs": sum(case["model"] != "error" for case in original),
+    "originalModelCalls": sum(not case["serverAbstention"] for case in original),
+    "validModelOutputs": sum(case["model"] != "error" and not case["serverAbstention"] for case in original),
+    "validPipelineOutputs": sum(case["model"] != "error" for case in original),
     "rephrasedPassed": sum(case["model"] == case["expectedOutcome"] and case["modelCompleteSources"] is not False for case in rephrased),
     "rephrasedTotal": len(rephrased),
     "positiveModelCasesWithAllSignals": sum(

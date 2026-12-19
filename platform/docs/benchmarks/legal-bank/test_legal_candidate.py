@@ -1,7 +1,7 @@
 """Regressions for the legal evidence gate and verbatim citation check."""
 import unittest
 
-from infer_hetzner import OutputRejected, verified_claims
+from infer_hetzner import OutputRejected, evidence_segments, verified_claims
 from legal_candidate import plan
 
 
@@ -20,16 +20,23 @@ class LegalCandidateTests(unittest.TestCase):
         self.assertEqual(plan("¿Puedes asegurar que mi casa está sin cargas?"),
                          ((), "requires_property_evidence"))
 
-    def test_exact_excerpt_accepts_layout_whitespace(self):
-        result = {"abstained": False, "claims": [
-            {"ref": "1", "statement": "Texto de prueba.", "support": "Texto de prueba válido para citar."},
-        ]}
-        fragments = [{"quote": "Texto de prueba\n válido para citar.", "source": "test"}]
-        accepted = verified_claims(result, fragments, {"1": "test-id"})
+    def test_reference_attaches_server_excerpt_and_rejects_unknown_reference(self):
+        result = {"abstained": False, "claims": [{"ref": "1.1", "statement": "Texto de prueba."}]}
+        fragments = [{"quote": "Texto de prueba\n válido para citar.", "source": "test",
+                      "citationId": "test-id", "label": "Fixture"}]
+        segments = evidence_segments(fragments)
+        accepted = verified_claims(result, segments)
         self.assertEqual(accepted["verifiedClaims"], 1)
-        result["claims"][0]["support"] = "Texto de prueba alterado para citar."
-        with self.assertRaisesRegex(OutputRejected, "nonverbatim_claim_support"):
-            verified_claims(result, fragments, {"1": "test-id"})
+        self.assertEqual(accepted["claimEvidence"][0]["excerpt"], "Texto de prueba válido para citar.")
+        result["claims"][0]["ref"] = "1.2"
+        with self.assertRaisesRegex(OutputRejected, "invalid_claim_reference"):
+            verified_claims(result, segments)
+
+    def test_two_segments_merge_short_tail_without_losing_text(self):
+        excerpt = ("Una oración reproducible y suficientemente extensa " * 5).strip() + ". Artículo final."
+        source = {"quote": excerpt, "source": "test", "citationId": "test-id", "label": "Fixture"}
+        segments = evidence_segments([source])
+        self.assertEqual([x["quote"] for x in segments.values()], [excerpt])
 
 
 if __name__ == "__main__":
