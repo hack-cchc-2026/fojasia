@@ -1391,7 +1391,15 @@
           : scenario === "area-de-trabajo" ? `${feedback}${renderWorkspaceEntry()}`
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
-    if (showingCaseConversation()) updateConversationPanels();
+    if (showingCaseConversation()) {
+      updateConversationPanels();
+    } else {
+      const log = app.querySelector("#conversation-messages .conversation-messages");
+      const latest = log?.lastElementChild;
+      if (latest && log.scrollHeight > log.clientHeight) {
+        log.scrollTop = latest.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
+      }
+    }
     updateBrowserPane();
     scheduleConversationPoll();
     const composer = app.querySelector("#conversation-form textarea");
