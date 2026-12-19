@@ -263,6 +263,15 @@ las vistas de SII y TGR con el lector de prueba y PostgreSQL.
 [Evidencia de los recorridos](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872859556) ·
 [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50525898462).
 
+El [PR #190](https://github.com/hack-cchc-2026/fojasia/pull/190) publicó la
+repetición y descarga del video en Hetzner con el frontend
+`cf3517e8d5d6931a4ac5d9a24154a60e711ea65c`. Chromium verificó por HTTPS
+una consulta oficial al SII, la repetición en el panel y la descarga WebM.
+El ensayo sintético verificó la reproducción del video nativo de Playwright
+y del archivo descargado.
+[Evidencia de la prueba](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7873049167) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50527624255).
+
 ### Avalúo del SII y comprobación asistida de CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
