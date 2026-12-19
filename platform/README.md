@@ -172,11 +172,17 @@ por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/
 
 Abre **Agente** para ver **Conversación**, **Interacción del agente** y
 **Plan y actividad**. En escritorio, el navegador del agente ocupa la
-columna más ancha. En móvil los paneles se apilan. Desde el primer panel,
-la consulta pública por rol y comuna muestra en el navegador central las
-pantallas reconocidas del SII mientras el lector avanza. El resultado y
-los enlaces oficiales quedan debajo. Una consulta en caché muestra el
-resultado sin abrir una nueva navegación.
+columna más ancha. En móvil los paneles se apilan. En la conversación
+pública puedes escribir «Consulta el avalúo del rol 123-45 en Buin» o usar
+el formulario de rol y comuna. El campo de mensaje sigue disponible para
+escribir durante la consulta y conserva el borrador al terminar. También
+puedes preguntar por el resultado y su fuente. El resto de las consultas
+del expediente está disponible con la sesión del área de trabajo.
+
+El navegador central reproduce una señal de video durante la consulta,
+con las vistas sanitizadas y estados que emite el lector Playwright.
+El resultado y los enlaces oficiales quedan debajo. Una consulta en
+caché muestra el resultado sin abrir una nueva navegación.
 
 Tras una consulta nueva, **Reproducir recorrido** resume las etapas
 observadas en el panel central. **Guardar video** exporta ese resumen desde
