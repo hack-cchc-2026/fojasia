@@ -104,6 +104,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
 
     def test_agent_tool_block_shows_reason_and_next_step_without_a_write(self):
+        self.page.set_viewport_size({"width": 320, "height": 740})
         requests = []
 
         def block(route):
@@ -119,6 +120,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("la decisión de aprobación corresponde", exact=False)).to_be_visible()
         expect(self.page.get_by_text("Revisa la propuesta y solicita aprobación", exact=False)).to_be_visible()
         self.assertEqual(requests, ["GET"])
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
     def test_properties_load_the_persisted_notice_when_reopened(self):
         state = {"active": False, "notice": False, "reads": 0, "writes": 0}

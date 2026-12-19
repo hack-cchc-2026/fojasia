@@ -244,9 +244,9 @@
           ${button("Comprobar bloqueo del agente", "check-agent-block")}</div>
           ${renderProposal()}
           ${toolBlock?.status === "blocked" && toolBlock.reason === "tool_not_allowed" && toolBlock.nextStep === "request_human_approval"
-            ? `<div class="callout warn" role="status"><p><strong>Herramienta bloqueada</strong></p>
+            ? `<div class="callout warn" role="status"><div><p><strong>Herramienta bloqueada</strong></p>
                <p>La política del agente permite preparar propuestas. La decisión de aprobación corresponde al rol aprobador de la plataforma.</p>
-               <p>Próximo paso · Revisa la propuesta y solicita aprobación.</p></div>` : ""}`);
+               <p>Próximo paso · Revisa la propuesta y solicita aprobación.</p></div></div>` : ""}`);
       case 3:
         return renderApproval(approval, role);
       case 4:
