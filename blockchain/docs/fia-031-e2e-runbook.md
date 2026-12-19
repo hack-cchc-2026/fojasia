@@ -57,9 +57,14 @@ Cada persona usa solo su custodia. No se intercambian claves privadas.
    después de A5 y A6 confirmadas.
 5. Verifier no firma. Lee `getCase`, `getHandoff`, `decisions`,
    `isApproved`, `getHash` y `manifests` en el mismo bloque de observación.
-6. Registrar firma A5 y A6 con el gateway y un journal aislado nuevo.
-   No reutiliza el journal del despliegue ni el del smoke. A6 usa el digest
-   `SHA-256(manifestBytes)` leído de Fuji, no el digest de Anvil.
+6. Registrar prepara A5 y A6 con
+   `POST /v1/cn-00/institutional/registrar/prepare` antes de firmar.
+   Esa preparación reserva presupuesto y no autoriza escrituras Fuji.
+   Después firma con el gateway y un journal aislado nuevo. No reutiliza
+   el journal del despliegue ni el del smoke. A6 usa el digest
+   `SHA-256(manifestBytes)` leído de Fuji, no el digest de Anvil. El
+   ingest posterior exige la reserva, el nonce reservado y la identidad
+   del Registrar.
 
 ## Conciliación y registro
 
@@ -77,6 +82,19 @@ Para cada transacción:
 No se marca ninguna vinculación de expediente como confirmada hasta que
 exista esa evidencia.
 
+## Matriz de evidencia R4.3
+
+| Capa | Estado |
+| --- | --- |
+| Pruebas locales G01–G03, SQLite y FastAPI | ejecutadas en esta preparación |
+| Anvil R1–R4 y A1–A7 con wallets sintéticas | ejecutadas; gateway real de Anvil |
+| Lecturas Fuji de los seis contratos | ejecutadas; solo observación |
+| Escrituras Fuji | no ejecutadas |
+| `planHash` | `3b887b74990630017a7e784952202b5c0b77681b70df1d161b9736f657aa1527` |
+| `activeProfile` | `fuji-c-chain` |
+| `fuji_writes_enabled()` | falso |
+
 ## Pendiente
 
 Autorización del CTO, firma individual y registro de resultados en #31.
+La preparación R4.3 no sustituye esa autorización.

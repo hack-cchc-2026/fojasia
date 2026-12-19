@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from uuid import uuid4
 import json
 import os
+import re
 import subprocess
 
 from .ops_journal import ACTIVE, JOURNAL, JournalError, OpsJournal
@@ -42,6 +43,8 @@ STATES = (
     "SUBMITTED", "PENDING", "CONFIRMED", "REVERTED", "UNCERTAIN", "NOT_VERIFIABLE",
 )
 DOMAIN = "fojasia.institutional.ops"
+TX_HASH = re.compile(r"^0x[0-9a-fA-F]{64}$")
+REGISTRAR_ORG = "10000000-0000-4000-8000-000000000002"
 
 
 def feature_enabled():
@@ -208,6 +211,51 @@ def _now():
 
 def _parse_time(value):
     return datetime.fromisoformat(value)
+
+
+def valid_tx_hash(tx_hash):
+    return isinstance(tx_hash, str) and bool(TX_HASH.fullmatch(tx_hash))
+
+
+def _zero_value(value):
+    if value in {None, 0, "0", "0x0", "0x00", "0x"}:
+        return True
+    try:
+        text = str(value)
+        return int(text, 16 if text.startswith(("0x", "0X")) else 10) == 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _observed_matches(observed, expected):
+    if not observed:
+        return False
+    if str(observed.get("from", "")).lower() != str(expected["from"]).lower():
+        return False
+    if int(observed.get("nonce")) != int(expected["nonce"]):
+        return False
+    if str(observed.get("to", "")).lower() != str(expected["to"]).lower():
+        return False
+    if str(observed.get("data", "")).lower() != str(expected["data"]).lower():
+        return False
+    if int(observed.get("chainId", 43113)) != 43113:
+        return False
+    if not _zero_value(observed.get("value", "0")):
+        return False
+    return True
+
+
+def _require_ingest_token(token):
+    expected = os.environ.get("FOJASIA_REGISTRAR_INGEST")
+    if not expected or token != expected:
+        raise OpsError(403, "registrar_ingest_denied")
+
+
+def _hash_owner(tx_hash, operation_id):
+    owner = journal().operation_by_hash(tx_hash)
+    if owner and owner["operation_id"] != operation_id:
+        raise OpsError(409, "duplicate_tx_hash")
+    return owner
 
 
 def actor_context(actor):
@@ -842,7 +890,7 @@ def reconcile(actor, operation_id):
 
 def recover_submission(actor, intent_id, account, chain_id, tx_hash):
     context, intent = _owned_intent(actor, intent_id, account, chain_id)
-    if not isinstance(tx_hash, str) or len(tx_hash) != 66 or not tx_hash.startswith("0x"):
+    if not valid_tx_hash(tx_hash):
         raise OpsError(422, "invalid_tx_hash")
     with journal().transaction():
         current_intent = journal().intent(intent_id)
@@ -861,6 +909,71 @@ def recover_submission(actor, intent_id, account, chain_id, tx_hash):
         _assert_transition(record, current_intent, context, {"UNCERTAIN", "SUBMITTED", "PENDING", "AWAITING_SIGNATURE"})
         if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
             raise OpsError(409, "tx_hash_conflict")
+        _hash_owner(tx_hash, intent["operationId"])
+        snapshot = {
+            "intentId": current_intent["intentId"],
+            "status": current_intent.get("status"),
+            "account": current_intent["account"],
+            "nonce": current_intent["nonce"],
+            "to": current_intent["to"],
+            "data": current_intent["data"],
+            "planHash": current_intent.get("planHash"),
+            "deploymentId": current_intent.get("deploymentId"),
+            "reserved": record.get("reserved_wei"),
+            "operationStatus": record.get("status"),
+            "txHash": record.get("tx_hash"),
+        }
+        if record.get("status") != "UNCERTAIN":
+            record.update({
+                "operation_id": intent["operationId"], "status": "UNCERTAIN", "intent_id": intent_id,
+                "actor": intent["actor"], "organization_id": intent["organizationId"], "scope": SCOPE,
+                "wallet": intent["account"], "role": intent["role"], "nonce": intent["nonce"],
+                "chain_id": 43113, "destination": intent["to"], "calldata": intent["data"], "value": "0",
+                "signature_requested": 1, "gas_limit": intent["gasLimit"],
+                "gas_price": intent.get("gasPrice"), "max_fee_wei": intent.get("maxFeeWei"),
+                "reserved_wei": record.get("reserved_wei"),
+            })
+            journal().save_operation(record)
+            current_intent["status"] = "UNCERTAIN"
+            current_intent["signatureRequested"] = True
+            journal().save_intent(current_intent)
+    try:
+        observed = _run("tx", {"txHash": tx_hash})
+    except OpsError:
+        return {
+            "status": "UNCERTAIN", "operationId": intent["operationId"], "reason": "tx_not_found",
+            "note": "La operación sigue incierta. No retransmitir. Conservar la reserva hasta conciliar.",
+        }
+    expected = {
+        "from": snapshot["account"], "nonce": snapshot["nonce"],
+        "to": snapshot["to"], "data": snapshot["data"],
+    }
+    if not _observed_matches(observed, expected):
+        raise OpsError(409, "tx_mismatch" if int(observed.get("chainId", 43113)) == 43113 else "wrong_chain")
+    with journal().transaction():
+        current_intent = journal().intent(intent_id)
+        record = journal().operation(intent["operationId"]) or {}
+        if not current_intent:
+            raise OpsError(409, "intent_stale")
+        if (
+            current_intent["intentId"] != snapshot["intentId"]
+            or current_intent["account"].lower() != snapshot["account"].lower()
+            or int(current_intent["nonce"]) != int(snapshot["nonce"])
+            or current_intent["to"].lower() != snapshot["to"].lower()
+            or current_intent["data"].lower() != snapshot["data"].lower()
+            or current_intent.get("planHash") != snapshot["planHash"]
+            or current_intent.get("deploymentId") != snapshot["deploymentId"]
+        ):
+            raise OpsError(409, "intent_stale")
+        if record.get("status") == "CONFIRMED":
+            if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
+                raise OpsError(409, "confirmed_immutable")
+            stored = json.loads(record["receipt"]) if record.get("receipt") else None
+            return {"operationId": intent["operationId"], "status": "CONFIRMED", "receipt": stored}
+        _assert_transition(record, current_intent, context, {"UNCERTAIN", "SUBMITTED", "PENDING", "AWAITING_SIGNATURE"})
+        if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
+            raise OpsError(409, "tx_hash_conflict")
+        _hash_owner(tx_hash, intent["operationId"])
         journal().save_operation({
             **record,
             "operation_id": intent["operationId"], "status": "UNCERTAIN", "intent_id": intent_id,
@@ -869,23 +982,10 @@ def recover_submission(actor, intent_id, account, chain_id, tx_hash):
             "chain_id": 43113, "destination": intent["to"], "calldata": intent["data"], "value": "0",
             "tx_hash": tx_hash, "signature_requested": 1, "gas_limit": intent["gasLimit"],
             "gas_price": intent.get("gasPrice"), "max_fee_wei": intent.get("maxFeeWei"),
-            "reserved_wei": record.get("reserved_wei"),
+            "reserved_wei": record.get("reserved_wei") or snapshot["reserved"],
         })
-    try:
-        observed = _run("tx", {"txHash": tx_hash})
-    except OpsError:
-        return {
-            "status": "UNCERTAIN", "operationId": intent["operationId"], "reason": "tx_not_found",
-            "note": "La operación sigue incierta. No retransmitir. Conservar la reserva hasta conciliar.",
-        }
-    if observed["from"].lower() != intent["account"].lower():
-        raise OpsError(409, "tx_mismatch")
-    if int(observed["nonce"]) != int(intent["nonce"]):
-        raise OpsError(409, "tx_mismatch")
-    if observed["to"].lower() != intent["to"].lower() or observed["data"].lower() != intent["data"].lower():
-        raise OpsError(409, "tx_mismatch")
-    if int(observed.get("chainId", 43113)) != 43113:
-        raise OpsError(409, "wrong_chain")
+        current_intent["status"] = "UNCERTAIN"
+        journal().save_intent(current_intent)
     return reconcile(actor, intent["operationId"])
 
 
@@ -910,65 +1010,213 @@ def _request_matches(operation_id, request):
     return expected
 
 
-def ingest_registrar(token, operation_id, request, tx_hash):
-    expected = os.environ.get("FOJASIA_REGISTRAR_INGEST")
-    if not expected or token != expected:
-        raise OpsError(403, "registrar_ingest_denied")
+def _reservation_payload(reservation, record=None):
+    record = record or journal().operation(reservation["operation_id"]) or {}
+    return {
+        "operationId": reservation["operation_id"],
+        "intentId": reservation["intent_id"],
+        "requestId": reservation["request_id"],
+        "idempotencyKey": reservation["idempotency_key"],
+        "deploymentId": reservation["deployment_id"],
+        "planHash": reservation["plan_hash"],
+        "registrar": reservation["registrar"],
+        "nonce": reservation["nonce"],
+        "to": reservation["destination"],
+        "data": reservation["calldata"],
+        "reservedWei": reservation["reserved_wei"],
+        "status": record.get("status") or reservation["status"],
+        "fujiWritesEnabled": False,
+        "submitAllowed": False,
+        "note": "La preparación reserva presupuesto. No autoriza escrituras en Fuji.",
+    }
+
+
+def prepare_registrar(token, operation_id, request):
+    _require_ingest_token(token)
     if operation_id not in {"A5", "A6"}:
         raise OpsError(404, "unknown_operation")
     spec = _spec(operation_id)
-    if spec["status"] not in {"READY", "LOCKED", "SUBMITTED", "PENDING", "UNCERTAIN"} and spec["status"] != "CONFIRMED":
-        raise OpsError(409, "operation_locked")
+    if spec["status"] == "CONFIRMED":
+        record = journal().operation(operation_id) or {}
+        stored = json.loads(record["receipt"]) if record.get("receipt") else {}
+        return {"operationId": operation_id, "status": "CONFIRMED", "receipt": stored, "submitAllowed": False}
     if any(not _confirmed(dep) for dep in spec["dependsOn"]):
         raise OpsError(409, "operation_locked")
-    _request_matches(operation_id, request)
-    if not isinstance(tx_hash, str) or len(tx_hash) != 66:
-        raise OpsError(422, "invalid_tx_hash")
+    expected = _request_matches(operation_id, request)
+    existing = journal().reservation(operation_id)
+    record = journal().operation(operation_id)
+    if record and record["status"] == "CONFIRMED":
+        stored = json.loads(record["receipt"]) if record.get("receipt") else {}
+        return {"operationId": operation_id, "status": "CONFIRMED", "receipt": stored, "submitAllowed": False}
+    if existing:
+        if (
+            existing["request_id"] != expected["operationId"]
+            or existing["idempotency_key"] != expected["idempotencyKey"]
+            or existing["deployment_id"] != DEPLOYMENT_ID
+            or existing["plan_hash"] != PLAN_HASH
+        ):
+            raise OpsError(409, "registrar_request_mismatch")
+        return _reservation_payload(existing, record)
+    if record and record["status"] in ACTIVE:
+        raise OpsError(409, "operation_locked")
     prepared = _run("prepare", {"operationId": operation_id})
     reserved = int(prepared.get("maxFeeWei") or 0)
+    if reserved <= 0:
+        raise OpsError(409, "zero_reservation")
+    if reserved > MAX_TX_WEI:
+        raise OpsError(409, "fee_limit")
+    nonce_info = _run("nonce", {"account": prepared["from"]})
+    nonce = int(nonce_info["nonce"])
+    intent_id = str(uuid4())
+    reservation = {
+        "operation_id": operation_id,
+        "intent_id": intent_id,
+        "request_id": expected["operationId"],
+        "idempotency_key": expected["idempotencyKey"],
+        "deployment_id": DEPLOYMENT_ID,
+        "plan_hash": PLAN_HASH,
+        "registrar": prepared["from"],
+        "nonce": nonce,
+        "destination": prepared["to"],
+        "calldata": prepared["data"],
+        "reserved_wei": str(reserved),
+        "status": "AWAITING_SIGNATURE",
+    }
+    with journal().transaction():
+        current = journal().operation(operation_id)
+        current_reservation = journal().reservation(operation_id)
+        if current and current["status"] == "CONFIRMED":
+            stored = json.loads(current["receipt"]) if current.get("receipt") else {}
+            return {"operationId": operation_id, "status": "CONFIRMED", "receipt": stored, "submitAllowed": False}
+        if current_reservation:
+            return _reservation_payload(current_reservation, current)
+        if current and current["status"] in ACTIVE:
+            raise OpsError(409, "operation_locked")
+        if journal().active_intent(operation_id):
+            raise OpsError(409, "intent_conflict")
+        if journal().spent_wei() + journal().reserved_wei() + reserved > MAX_AGGREGATE_WEI:
+            raise OpsError(409, "aggregate_fee_limit")
+        journal().set_budget(journal().spent_wei(), journal().reserved_wei() + reserved)
+        journal().save_reservation(reservation)
+        journal().save_intent({
+            "intentId": intent_id, "operationId": operation_id, "actor": "registrar-ingest",
+            "organizationId": REGISTRAR_ORG, "scope": SCOPE, "account": prepared["from"],
+            "role": "registrar", "status": "AWAITING_SIGNATURE",
+            "expiresAt": (_now() + INTENT_TTL).isoformat(), "signatureRequested": False,
+            "planHash": PLAN_HASH, "deploymentId": DEPLOYMENT_ID, "chainId": 43113,
+            "to": prepared["to"], "data": prepared["data"], "nonce": nonce,
+            "requestId": expected["operationId"], "idempotencyKey": expected["idempotencyKey"],
+        })
+        journal().save_operation({
+            "operation_id": operation_id, "status": "AWAITING_SIGNATURE", "intent_id": intent_id,
+            "actor": "registrar-ingest", "organization_id": REGISTRAR_ORG, "scope": SCOPE,
+            "wallet": prepared["from"], "role": "registrar", "nonce": nonce, "chain_id": 43113,
+            "destination": prepared["to"], "calldata": prepared["data"], "value": "0",
+            "gas_limit": prepared["gasLimit"], "gas_price": prepared.get("gasPrice"),
+            "max_fee_wei": prepared.get("maxFeeWei"), "estimate": prepared.get("estimate"),
+            "reserved_wei": str(reserved), "signature_requested": 0,
+        })
+    return _reservation_payload(reservation)
+
+
+def ingest_registrar(token, operation_id, request, tx_hash):
+    _require_ingest_token(token)
+    if operation_id not in {"A5", "A6"}:
+        raise OpsError(404, "unknown_operation")
+    spec = _spec(operation_id)
+    if any(not _confirmed(dep) for dep in spec["dependsOn"]):
+        raise OpsError(409, "operation_locked")
+    expected = _request_matches(operation_id, request)
+    if not valid_tx_hash(tx_hash):
+        raise OpsError(422, "invalid_tx_hash")
     record = journal().operation(operation_id)
     if record and record["status"] == "CONFIRMED":
         if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
             raise OpsError(409, "confirmed_immutable")
         stored = json.loads(record["receipt"]) if record.get("receipt") else {}
         return {"operationId": operation_id, "status": "CONFIRMED", "receipt": stored}
+    reservation = journal().reservation(operation_id)
+    if not reservation:
+        raise OpsError(409, "reservation_required")
+    if (
+        reservation["request_id"] != expected["operationId"]
+        or reservation["idempotency_key"] != expected["idempotencyKey"]
+        or reservation["deployment_id"] != DEPLOYMENT_ID
+        or reservation["plan_hash"] != PLAN_HASH
+    ):
+        raise OpsError(409, "registrar_request_mismatch")
+    if int(reservation["reserved_wei"] or 0) <= 0:
+        raise OpsError(409, "zero_reservation")
+    if record and record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
+        raise OpsError(409, "tx_hash_conflict")
+    _hash_owner(tx_hash, operation_id)
+    try:
+        observed = _run("tx", {"txHash": tx_hash})
+    except OpsError:
+        with journal().transaction():
+            current = journal().operation(operation_id) or {}
+            if current.get("status") == "CONFIRMED":
+                stored = json.loads(current["receipt"]) if current.get("receipt") else {}
+                return {"operationId": operation_id, "status": "CONFIRMED", "receipt": stored}
+            current.update({
+                "operation_id": operation_id, "status": "UNCERTAIN",
+                "reserved_wei": current.get("reserved_wei") or reservation["reserved_wei"],
+                "wallet": reservation["registrar"], "nonce": reservation["nonce"],
+                "destination": reservation["destination"], "calldata": reservation["calldata"],
+                "role": "registrar", "actor": "registrar-ingest", "organization_id": REGISTRAR_ORG,
+                "scope": SCOPE, "chain_id": 43113, "value": "0",
+            })
+            journal().save_operation(current)
+        return {
+            "status": "UNCERTAIN", "operationId": operation_id, "reason": "tx_not_found",
+            "note": "La operación sigue incierta. No retransmitir. Conservar la reserva hasta conciliar.",
+        }
+    if not _observed_matches(observed, {
+        "from": reservation["registrar"], "nonce": reservation["nonce"],
+        "to": reservation["destination"], "data": reservation["calldata"],
+    }):
+        raise OpsError(409, "tx_mismatch" if int(observed.get("chainId", 43113)) == 43113 else "wrong_chain")
     with journal().transaction():
-        current = journal().operation(operation_id)
-        already = int((current or {}).get("reserved_wei") or 0)
-        if not already and reserved:
-            if reserved > MAX_TX_WEI:
-                raise OpsError(409, "fee_limit")
-            if journal().spent_wei() + journal().reserved_wei() + reserved > MAX_AGGREGATE_WEI:
-                reserved_to_store = "0"
-            else:
-                journal().set_budget(journal().spent_wei(), journal().reserved_wei() + reserved)
-                reserved_to_store = str(reserved)
-        else:
-            reserved_to_store = (current or {}).get("reserved_wei") or str(already)
-        journal().save_operation({
-            "operation_id": operation_id, "status": "SUBMITTED", "wallet": prepared["from"],
-            "role": "registrar", "nonce": current["nonce"] if current and current.get("tx_hash") else None,
-            "chain_id": 43113, "destination": prepared["to"], "calldata": prepared["data"], "value": "0",
-            "tx_hash": tx_hash, "gas_limit": prepared["gasLimit"], "scope": SCOPE,
-            "gas_price": prepared.get("gasPrice"),
-            "max_fee_wei": prepared.get("maxFeeWei"),
-            "reserved_wei": reserved_to_store, "organization_id": "10000000-0000-4000-8000-000000000002",
-            "actor": "registrar-ingest",
+        current = journal().operation(operation_id) or {}
+        current_reservation = journal().reservation(operation_id)
+        if current.get("status") == "CONFIRMED":
+            if current.get("tx_hash") and current["tx_hash"].lower() != tx_hash.lower():
+                raise OpsError(409, "confirmed_immutable")
+            stored = json.loads(current["receipt"]) if current.get("receipt") else {}
+            return {"operationId": operation_id, "status": "CONFIRMED", "receipt": stored}
+        if not current_reservation or current_reservation["intent_id"] != reservation["intent_id"]:
+            raise OpsError(409, "intent_stale")
+        if current.get("tx_hash") and current["tx_hash"].lower() != tx_hash.lower():
+            raise OpsError(409, "tx_hash_conflict")
+        _hash_owner(tx_hash, operation_id)
+        current.update({
+            "operation_id": operation_id, "status": "SUBMITTED", "intent_id": reservation["intent_id"],
+            "actor": "registrar-ingest", "organization_id": REGISTRAR_ORG, "scope": SCOPE,
+            "wallet": reservation["registrar"], "role": "registrar", "nonce": reservation["nonce"],
+            "chain_id": 43113, "destination": reservation["destination"],
+            "calldata": reservation["calldata"], "value": "0", "tx_hash": tx_hash,
+            "reserved_wei": current.get("reserved_wei") or reservation["reserved_wei"],
+            "signature_requested": 1,
         })
-    # Nonce is taken from the mined transaction during reconcile.
-    observed = _run("tx", {"txHash": tx_hash})
-    with journal().transaction():
-        current = journal().operation(operation_id)
-        current["nonce"] = observed["nonce"]
-        current["wallet"] = observed["from"]
         journal().save_operation(current)
+        intent = journal().intent(reservation["intent_id"])
+        if intent:
+            intent["status"] = "SUBMITTED"
+            journal().save_intent(intent)
+        current_reservation["status"] = "SUBMITTED"
+        journal().save_reservation(current_reservation)
     result = _run("reconcile", {
-        "operationId": operation_id, "txHash": tx_hash, "from": prepared["from"],
-        "nonce": observed["nonce"], "to": prepared["to"], "data": prepared["data"],
-        "gasLimit": prepared["gasLimit"],
-        "maxFeeWei": prepared.get("maxFeeWei"),
+        "operationId": operation_id, "txHash": tx_hash, "from": reservation["registrar"],
+        "nonce": reservation["nonce"], "to": reservation["destination"], "data": reservation["calldata"],
+        "gasLimit": (record or {}).get("gas_limit"),
+        "maxFeeWei": (record or {}).get("max_fee_wei"),
     })
-    return _apply_reconcile(operation_id, result, "registrar-ingest")
+    applied = _apply_reconcile(operation_id, result, "registrar-ingest")
+    reservation = journal().reservation(operation_id)
+    if reservation:
+        reservation["status"] = applied["status"]
+        journal().save_reservation(reservation)
+    return applied
 
 
 def observe():

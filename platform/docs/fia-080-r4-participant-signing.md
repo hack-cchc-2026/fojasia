@@ -80,11 +80,16 @@ La recuperación de un `txHash` perdido está en
 
 ## Registrar
 
-A5 y A6 se incorporan por `POST /v1/cn-00/institutional/registrar/receipt`
-con el encabezado privado `X-FojasIA-Registrar-Ingest`. El navegador no
-puede declarar esas operaciones confirmadas. La evidencia se contrasta
-con el plan, los request IDs e idempotency keys existentes, el descriptor
-y la cadena. A6 obtiene el digest desde `manifestBytes`.
+A5 y A6 se preparan por `POST /v1/cn-00/institutional/registrar/prepare`
+y se incorporan por `POST /v1/cn-00/institutional/registrar/receipt`,
+ambos con el encabezado privado `X-FojasIA-Registrar-Ingest`. La
+preparación reserva presupuesto y no autoriza escrituras en Fuji. El
+ingest exige esa reserva, una sola intención activa y el nonce del
+Registrar. El navegador no puede declarar esas operaciones confirmadas.
+La evidencia se contrasta con el plan, los request IDs e idempotency
+keys existentes, el descriptor y la cadena. A6 obtiene el digest desde
+`manifestBytes`. El detalle de G01–G03 está en
+`platform/docs/fia-080-r4-3-execution-readiness.md`.
 
 ## Controles de envío
 
@@ -94,6 +99,7 @@ Anvil en loopback y wallets sintéticas.
 ## Pruebas
 
 - Unitarias y mocks: `platform/runtime/test_participant_ops.py`
+- G01–G03: `platform/runtime/test_participant_ops_r43.py`
 - Anvil: `platform/runtime/test_participant_ops_anvil.py`
 - FastAPI real: `platform/tests/test_fia080_r4_1_fastapi.py` con
   `FOJASIA_FASTAPI_URL` y `FOJASIA_CONFIG`

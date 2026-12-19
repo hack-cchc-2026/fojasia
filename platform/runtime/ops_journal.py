@@ -101,6 +101,21 @@ CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS registrar_reservations (
+  operation_id TEXT PRIMARY KEY,
+  intent_id TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  deployment_id TEXT NOT NULL,
+  plan_hash TEXT NOT NULL,
+  registrar TEXT NOT NULL,
+  nonce INTEGER NOT NULL,
+  destination TEXT NOT NULL,
+  calldata TEXT NOT NULL,
+  reserved_wei TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 """
 
 
@@ -233,7 +248,10 @@ class OpsJournal:
 
     def reset(self):
         with self.transaction():
-            for table in ("operations", "intents", "challenges", "bindings", "transitions", "fees"):
+            for table in (
+                "operations", "intents", "challenges", "bindings", "transitions", "fees",
+                "registrar_reservations",
+            ):
                 self.db.execute(f"DELETE FROM {table}")
             self.db.execute("UPDATE meta SET value='0' WHERE key IN ('spent_wei', 'reserved_wei')")
 
@@ -284,6 +302,43 @@ class OpsJournal:
         with self.lock:
             row = self.db.execute("SELECT * FROM operations WHERE operation_id=?", (operation_id,)).fetchone()
             return dict(row) if row else None
+
+    def operation_by_hash(self, tx_hash):
+        with self.lock:
+            row = self.db.execute(
+                "SELECT * FROM operations WHERE lower(tx_hash)=?",
+                (str(tx_hash).lower(),),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def reservation(self, operation_id):
+        with self.lock:
+            row = self.db.execute(
+                "SELECT * FROM registrar_reservations WHERE operation_id=?",
+                (operation_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def save_reservation(self, record):
+        with self.lock:
+            self.db.execute(
+                """INSERT INTO registrar_reservations(
+                     operation_id, intent_id, request_id, idempotency_key, deployment_id, plan_hash,
+                     registrar, nonce, destination, calldata, reserved_wei, status, created_at
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(operation_id) DO UPDATE SET
+                     intent_id=excluded.intent_id, request_id=excluded.request_id,
+                     idempotency_key=excluded.idempotency_key, deployment_id=excluded.deployment_id,
+                     plan_hash=excluded.plan_hash, registrar=excluded.registrar, nonce=excluded.nonce,
+                     destination=excluded.destination, calldata=excluded.calldata,
+                     reserved_wei=excluded.reserved_wei, status=excluded.status""",
+                (
+                    record["operation_id"], record["intent_id"], record["request_id"],
+                    record["idempotency_key"], record["deployment_id"], record["plan_hash"],
+                    record["registrar"], record["nonce"], record["destination"], record["calldata"],
+                    record["reserved_wei"], record["status"], record.get("created_at") or _now(),
+                ),
+            )
 
     def operations(self):
         with self.lock:

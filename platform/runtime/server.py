@@ -35,8 +35,9 @@ from .institutional_read import load_binding, read_institutional, read_public_de
 from .participant_ops import (
     OpsError, bind_wallet, catalog as institutional_catalog, create_intent, feature_enabled,
     identify as identify_wallet, ingest_registrar, issue_challenge, mark_uncertain,
-    observe as observe_institutional_ops, reconcile as reconcile_operation, reject_signature,
-    recover_submission, report_submission, revalidate as revalidate_intent, simulate_operation,
+    observe as observe_institutional_ops, prepare_registrar, reconcile as reconcile_operation,
+    reject_signature, recover_submission, report_submission, revalidate as revalidate_intent,
+    simulate_operation,
 )
 from .reception import reception_state
 from .tgr_evidence import with_tgr_evidence
@@ -132,6 +133,12 @@ class WalletChallenge(WalletAccount):
 class WalletBinding(WalletAccount):
     nonce: str = Field(min_length=36, max_length=36)
     signature: str = Field(pattern=r"^0x[0-9a-fA-F]+$")
+
+
+class RegistrarPrepare(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operationId: str = Field(pattern=r"^A[56]$")
+    request: dict
 
 
 class RegistrarReceipt(BaseModel):
@@ -584,6 +591,14 @@ def create_demo_app():
     def institutional_reconcile(body: IntentRequest, actor: Principal = Depends(principal)):
         require_executor(actor)
         return ops_call(lambda: reconcile_operation(actor, body.operationId))
+
+    @app.post("/v1/cn-00/institutional/registrar/prepare")
+    def institutional_registrar_prepare(
+        body: RegistrarPrepare, actor: Principal = Depends(principal),
+        ingest: str | None = Header(default=None, alias="X-FojasIA-Registrar-Ingest"),
+    ):
+        require_executor(actor)
+        return ops_call(lambda: prepare_registrar(ingest, body.operationId, body.request))
 
     @app.post("/v1/cn-00/institutional/registrar/receipt")
     def institutional_registrar_receipt(

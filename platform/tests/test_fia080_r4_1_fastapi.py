@@ -103,6 +103,11 @@ class FastApiParticipantOpsTests(unittest.TestCase):
         status, payload = request("/v1/cn-00/status")
         if not payload.get("participantOps"):
             self.skipTest("FOJASIA_PARTICIPANT_OPS is off")
+        prepare = request("/v1/cn-00/institutional/registrar/prepare", "gestor", {
+            "operationId": "A5", "request": {"schemaVersion": "1.0.0"},
+        }, "POST")
+        self.assertEqual(prepare[0], 403)
+        self.assertEqual(prepare[1]["code"], "registrar_ingest_denied")
         code, body = request("/v1/cn-00/institutional/registrar/receipt", "gestor", {
             "operationId": "A5", "txHash": "0x" + "11" * 32,
             "request": {"schemaVersion": "1.0.0"},

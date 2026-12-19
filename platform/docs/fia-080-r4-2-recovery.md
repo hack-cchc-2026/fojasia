@@ -21,9 +21,13 @@ no liberan esa reserva.
    No pedir clave privada, semilla ni keystore.
 4. Llamar `POST /v1/cn-00/institutional/intents/recover` con `intentId`,
    `account`, `chainId` y `txHash`.
-5. El servidor contrasta intención original, remitente, nonce, destino,
-   calldata, valor, chain ID, bloque, eventos y estado resultante.
-6. Si el hash aún no aparece, la operación permanece `UNCERTAIN` y la
+5. El servidor valida el formato completo del `txHash`, consulta la
+   transacción y solo entonces persiste el hash. Contrasta intención
+   original, remitente, nonce, destino, calldata, valor, chain ID, bloque,
+   eventos y estado resultante. Tras la consulta RPC revalida que la
+   intención no cambió.
+6. Si el hash aún no aparece, o si pertenece a otra transacción, la
+   operación permanece `UNCERTAIN`, el hash ajeno no se guarda y la
    reserva no se libera.
 7. Si la transacción está minada, se conservan los costes reales aunque el
    presupuesto o los parámetros hayan sido violados. En ese caso no se
