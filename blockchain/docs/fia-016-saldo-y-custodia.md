@@ -23,8 +23,23 @@ referencia. Volver a consultarlo antes de una operación autorizada.
 Alejandro conserva la custodia operativa. El [registro de custodia] describe
 el keystore Web3 V3 cifrado y la contraseña separada, ambos fuera de Git.
 El [procedimiento de recuperación] y su plan canónico están preparados.
-El custodio dejó pendiente el ensayo de recuperación independiente en el
-Lenovo. Registrar su comprobante sanitizado en [FIA-016] al completarlo.
+El custodio autorizó hacer la prueba con una carpeta privada local.
+
+## Prueba con el firmante histórico
+
+El 19 de diciembre de 2026 a las 04:21 de Chile se generó un paquete cifrado
+del keystore Web3 V3 y su contraseña con el [procedimiento de recuperación].
+Un segundo proceso local abrió el paquete con la contraseña de
+recuperación y derivó en memoria la dirección pública del registrador histórico
+de Fuji. La dirección coincidió con la del contrato en la tabla anterior.
+
+- El manifiesto fue autenticado y se rechazó una contraseña incorrecta.
+- El contenido recuperado coincidió con el original. La prueba se ejecutó
+  en memoria, sin conexiones remotas ni transacciones.
+
+La prueba acredita la restauración local del firmante real. [FIA-016] sigue
+en progreso hasta acreditar la recuperación desde una copia que sobreviva a
+la pérdida del equipo de origen.
 
 La separación de Owner y Registrar para el despliegue institucional sigue
 en el [preflight de Fuji]. El saldo anterior corresponde al registrador
