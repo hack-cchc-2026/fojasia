@@ -21,3 +21,24 @@ python3 -B platform/tests/browser_navigation.py -v
 Las capturas pertenecen al fixture local. [Checklist a 1280 px](identity-evidence/cn00-checklist-desktop.png)
 y [rechazo a 320 px](identity-evidence/cn00-rechazo-mobile.png).
 La revisión conjunta del equipo se registra en el [issue #81](https://github.com/hack-cchc-2026/fojasia/issues/81).
+
+## FIA-038 · Revisión del panel y las aprobaciones
+
+El 19/12/2026 Alejandro confirmó que Lorenzo y Lautaro ya habían revisado
+el panel, el checklist y las aprobaciones de FIA-038. La [especificación UX/UI]
+y el [prototipo HTML] documentan el diseño revisado. El [issue FIA-038] deja
+constancia de la confirmación de cierre.
+
+| Recorrido | Evidencia en FJ-0001 |
+| --- | --- |
+| Navegación y checklist | CN-00 abre el caso P0, CN-01 usa el mismo expediente y CN-02 a CN-04 se muestran en Roadmap. Las ocho etapas están visibles y el checklist mantiene la entrega pendiente cuando falta evidencia. [Navegación] · [Checklist] |
+| Panel del agente y aprobación | El ensayo usó la API y el agente del piloto con datos ficticios. La bandeja muestra rol, origen, destino, alcance y versión documental. El historial muestra la decisión y el modo simulado. [Integración] · [Aprobaciones] |
+| Rechazo sin avance | El ensayo de Hetzner confirmó que la recepción sigue bloqueada tras el rechazo. Chromium verificó el historial y la versión de la solicitud a 320 px. [Prueba de rechazo](fia-041-hetzner.md) |
+
+[especificación UX/UI]: https://docs.google.com/document/d/14eUbSWpqk9zyXkm9zZ0ujqo6nxemQlppj3Q12FeDg_U/edit
+[prototipo HTML]: https://drive.google.com/file/d/13Qcn4V3vOzh_-L8lqBtRD-4uHLN75k9I/view
+[issue FIA-038]: https://github.com/hack-cchc-2026/fojasia/issues/7
+[Navegación]: https://github.com/hack-cchc-2026/fojasia/issues/13#issuecomment-7861281869
+[Checklist]: https://github.com/hack-cchc-2026/fojasia/issues/47#issuecomment-7861372047
+[Integración]: https://github.com/hack-cchc-2026/fojasia/issues/18#issuecomment-7861366804
+[Aprobaciones]: https://github.com/hack-cchc-2026/fojasia/issues/32#issuecomment-7861927777
