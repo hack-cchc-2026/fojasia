@@ -222,7 +222,10 @@ caché muestra el resultado sin abrir una nueva navegación.
 Tras una consulta nueva, **Reproducir recorrido** resume las etapas
 observadas en el panel central. **Guardar video** exporta ese resumen desde
 el navegador. Se incluyen las vistas reconstruidas, cuando existen, y
-los estados de las demás etapas. El video excluye los valores de los
+los estados de las demás etapas. Las vistas del lector tienen 920 × 444 píxeles,
+el video tiene 1280 × 820 píxeles y la repetición muestra cada etapa durante
+1,6 segundos. Los botones **Portal** y **Formulario** permiten revisar las
+vistas disponibles a tu ritmo. El video excluye los valores de los
 formularios, el monto del avalúo y la conversación del expediente.
 
 Para grabar un ensayo con datos sintéticos mediante Playwright y comparar la

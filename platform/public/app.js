@@ -823,6 +823,9 @@
     cbr: "CBR Buin–Paine · Consultar índice de propiedad",
   };
   const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
+  const browserPreviewSize = {width: 920, height: 444};
+  const browserVideoSize = {width: 1280, height: 820};
+  const browserReplayHold = 1600;
   const canRecordBrowser = typeof MediaRecorder === "function" && typeof HTMLCanvasElement.prototype.captureStream === "function";
 
   function showingCaseConversation() {
@@ -942,7 +945,7 @@
       </div>
       <div class="agent-browser-screen">
         <p class="agent-browser-status" role="status">${escape(state)}${view.simulation ? " · Simulación · Portal de prueba" : ""}</p>
-        ${view.running ? '<div class="agent-live-screen"></div>' : selected ? `<canvas class="agent-preview" width="460" height="222"
+        ${view.running ? '<div class="agent-live-screen"></div>' : selected ? `<canvas class="agent-preview" width="${browserPreviewSize.width}" height="${browserPreviewSize.height}"
           aria-label="Vista sanitizada de ${escape(workspaceLabels[selected])}"></canvas>`
           : `<p class="agent-browser-placeholder">${placeholder}</p>`}
       </div>
@@ -996,8 +999,10 @@
 
   function paintBrowserScene(canvas, title, label, image, elapsed = "") {
     const context = canvas.getContext("2d");
+    context.setTransform(2, 0, 0, 2, 0, 0);
+    context.imageSmoothingQuality = "high";
     context.fillStyle = "#eff4f9";
-    context.fillRect(0, 0, 640, 340);
+    context.fillRect(0, 0, 640, 410);
     context.fillStyle = "#12365a";
     context.fillRect(0, 0, 640, 54);
     context.fillStyle = "#fff";
@@ -1007,8 +1012,9 @@
     context.fillStyle = "#12365a";
     context.fillText(label, 20, 85, 600);
     if (image) {
-      const scale = Math.min(600 / image.width, 222 / image.height);
-      context.drawImage(image, 20, 102, image.width * scale, image.height * scale);
+      const scale = Math.min(600 / image.width, 290 / image.height);
+      const width = image.width * scale;
+      context.drawImage(image, (640 - width) / 2, 102, width, image.height * scale);
     }
   }
 
@@ -1017,7 +1023,7 @@
     pane.querySelector(".agent-browser-status").textContent = state + (view.simulation ? " · Simulación · Portal de prueba" : "");
     if (!liveBrowser || liveBrowser.run !== view.run) {
       stopLiveBrowser();
-      const canvas = Object.assign(document.createElement("canvas"), {width: 640, height: 340, className: "agent-preview"});
+      const canvas = Object.assign(document.createElement("canvas"), browserVideoSize, {className: "agent-preview"});
       const stream = typeof canvas.captureStream === "function" ? canvas.captureStream(12) : null;
       const player = stream ? Object.assign(document.createElement("video"), {
         className: "agent-preview", autoplay: true, muted: true, playsInline: true, srcObject: stream,
@@ -1059,7 +1065,8 @@
     const screen = app.querySelector(".agent-browser-screen");
     if (screen.getAttribute("aria-busy") === "true") return;
     screen.innerHTML = `<p class="agent-browser-status" role="status"></p>
-      <canvas class="agent-preview" width="640" height="340" aria-label="Repetición del recorrido de Playwright"></canvas>`;
+      <canvas class="agent-preview" width="${browserVideoSize.width}" height="${browserVideoSize.height}"
+        aria-label="Repetición del recorrido de Playwright"></canvas>`;
     screen.setAttribute("aria-busy", "true");
     const status = screen.querySelector("[role=status]");
     const canvas = screen.querySelector("canvas");
@@ -1070,7 +1077,7 @@
     try {
       if (recordVideo) {
         stream = canvas.captureStream(12);
-        recorder = new MediaRecorder(stream);
+        recorder = new MediaRecorder(stream, {videoBitsPerSecond: 2_500_000});
         const chunks = [];
         recorder.addEventListener("dataavailable", event => {
           if (event.data.size) chunks.push(event.data);
@@ -1089,7 +1096,7 @@
         const label = workspaceLabels[stage] ?? "Consulta finalizada";
         status.textContent = label;
         paintBrowserScene(canvas, view.simulation ? `${view.title} · Simulación` : view.title, label, image);
-        await new Promise(resolve => setTimeout(resolve, 850));
+        await new Promise(resolve => setTimeout(resolve, browserReplayHold));
       }
     } catch {
       status.textContent = "No se pudo generar el video. Puedes volver a reproducir el recorrido.";
