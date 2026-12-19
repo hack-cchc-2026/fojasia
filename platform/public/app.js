@@ -937,17 +937,28 @@
       </div>`;
   }
 
+  function renderSiiCertificate(step) {
+    if (step.certificateReady) {
+      return button("Descargar certificado de avalúo SII", "conversation-certificate", false, step.id);
+    }
+    return `<p>PDF del certificado pendiente.</p>
+      ${button("Volver a buscar certificado SII", "conversation-execute", false, step.id)}`;
+  }
+
   function agentResult(step) {
     if (!step) return "";
+    if (step.tool === "sii") {
+      const result = step.result;
+      return `${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
+        ${step.status === "ok" ? renderSiiCertificate(step) : ""}${renderSourceDetails(step)}`;
+    }
     const result = step.result;
     return `${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
       ${step.certificateReady ? button("Descargar certificado TGR", "conversation-certificate", false, step.id) : ""}
       ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady
         ? button("Obtener nueva copia TGR", "conversation-execute", false, step.id) : ""}
       ${step.tool === "cbr" && step.status === "ok" ? "<p>El índice confirmó una coincidencia para la inscripción autorizada.</p>" : ""}
-      ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
-      ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
-      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
+      ${renderSourceDetails(step)}`;
   }
 
   function currentBrowser() {
@@ -985,6 +996,12 @@
       finished: Boolean(step?.result), running: step?.status === "running",
       result: agentResult(step),
     };
+  }
+
+  function renderSourceDetails(step) {
+    const result = step.result;
+    return `${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
+      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
   }
 
   function updateBrowserPane() {
@@ -1633,7 +1650,17 @@
     }
     if (!action || busy) return;
     if (action === "conversation-certificate") {
-      void perform(() => download(`${route}/conversacion/pasos/${target.dataset.operation}/certificado`, "certificado-contribuciones.pdf"));
+      const stepId = target.dataset.operation;
+      const tool = conversationState?.steps.find(item => item.id === stepId)?.tool;
+      const filename = tool === "sii" ? "certificado-avaluo-fiscal.pdf" : "certificado-contribuciones.pdf";
+      void perform(async () => {
+        try {
+          await download(`${route}/conversacion/pasos/${stepId}/certificado`, filename);
+        } catch (error) {
+          if (error.code === "workspace_certificate_unavailable") await loadConversation().catch(() => {});
+          throw error;
+        }
+      });
       return;
     }
     if (["conversation-execute", "conversation-reject", "conversation-confirm_review"].includes(action)) {

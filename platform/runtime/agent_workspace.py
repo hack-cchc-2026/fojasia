@@ -118,7 +118,7 @@ class Workspace:
             value = self.previews.get(latest["attempt"]) if latest else None
             frames = dict(value[1]) if value and value[0] > now() else {}
             instant = now()
-            ready = {step.get("attempt") for step in state["steps"] if step["tool"] == "tgr"
+            ready = {step.get("attempt") for step in state["steps"] if step["tool"] in ("sii", "tgr")
                      and step["status"] == "ok" and self.certificates.get((scope, step.get("attempt")), (instant,))[0] > instant}
         for step in state["steps"]:
             if step.get("attempt") in ready:
@@ -190,8 +190,8 @@ class Workspace:
                 return None
             if step["status"] == "running" and action == "execute" and review_attempt is None:
                 return None
-            renew_tgr = action == "execute" and step["tool"] == "tgr" and step["status"] == "ok"
-            if not renew_tgr and step["status"] not in {"planned", "manual_required", "source_unavailable", "layout_changed", "not_found", "permission_required"}:
+            renew_certificate = action == "execute" and step["tool"] in ("sii", "tgr") and step["status"] == "ok"
+            if not renew_certificate and step["status"] not in {"planned", "manual_required", "source_unavailable", "layout_changed", "not_found", "permission_required"}:
                 raise ApiError(409, "workspace_step_unchanged")
             review = assisted_review(step, now())
             if review and review_attempt != review["attemptId"]:
@@ -252,13 +252,19 @@ class Workspace:
                 del self.certificates[next(iter(self.certificates))]
             self.certificates[(scope, attempt)] = (instant + timedelta(minutes=5), parcel, document)
 
-    def certificate(self, scope, step_id, parcel):
+    def certificate(self, scope, step_id, parcel_for):
         step = next((item for item in self.snapshot(scope)["steps"] if item["id"] == step_id
-                     and item["tool"] == "tgr" and item.get("certificateReady")), None)
+                     and item.get("certificateReady")), None)
+        if step is None:
+            raise ApiError(404, "workspace_certificate_unavailable")
+        tool = step["tool"]
+        parcel = parcel_for(tool)
+        if parcel is None:
+            raise ApiError(403, f"{tool}_parcel_forbidden")
         with self.preview_lock:
-            entry = self.certificates.get((scope, step["attempt"])) if step else None
+            entry = self.certificates.get((scope, step["attempt"]))
         if entry and entry[0] > now() and entry[1] == parcel:
-            return entry[2]
+            return tool, entry[2]
         raise ApiError(404, "workspace_certificate_unavailable")
 
     def finish(self, scope, attempt, result, *, remaining=()):

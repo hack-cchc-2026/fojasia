@@ -604,6 +604,11 @@ class NavigationTest(unittest.TestCase):
             route.fulfill(json=state)
 
         self.page.route("**/v1/cn-00/conversacion", conversation)
+        def certificate(route):
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            route.fulfill(content_type="application/pdf", body=(ASSETS / "copia-sintetica.pdf").read_bytes())
+
+        self.page.route(f"**/v1/cn-00/conversacion/pasos/{assessment['id']}/certificado", certificate)
         self.page.set_viewport_size({"width": 1440, "height": 900})
         self.page.goto(self.base + "#agente")
         left = self.page.get_by_role("region", name="Conversación", exact=True)
@@ -663,8 +668,15 @@ class NavigationTest(unittest.TestCase):
         state.update(revision=8, preview=None)
         expect(center.get_by_text("CLP", exact=False)).to_be_visible()
         expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
+        expect(center.get_by_role("button", name="Volver a buscar certificado SII")).to_be_visible()
+        assessment["certificateReady"] = True
+        state.update(revision=9)
         self.page.reload()
         expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
+        with self.page.expect_download() as event:
+            center.get_by_role("button", name="Descargar certificado de avalúo SII").click()
+        self.assertEqual(event.value.suggested_filename, "certificado-avaluo-fiscal.pdf")
+        self.assertEqual(event.value.path().read_bytes(), (ASSETS / "copia-sintetica.pdf").read_bytes())
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertLess(left.bounding_box()["y"], center.bounding_box()["y"])

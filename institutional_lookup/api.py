@@ -86,6 +86,11 @@ def create_app() -> FastAPI:
         key, form = validate("tgr", "contribution-debt", request)
         return stream_lookup(key, form, request.mode, certificate=True)
 
+    @app.post("/v1/lookups/sii/assessment/certificate-progress", dependencies=[Depends(authenticate)])
+    async def read_assessment_certificate(request: Request):
+        key, form = validate("sii", "assessment", request)
+        return stream_lookup(key, form, request.mode, certificate=True)
+
     def stream_lookup(key, form, mode, *, certificate=False):
         events = asyncio.Queue(maxsize=4)
 
