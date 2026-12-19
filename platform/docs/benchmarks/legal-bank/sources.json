@@ -1,0 +1,97 @@
+{
+  "bankSha256": "df3c71f33139857daa18650c0c335a886cd13e00e56c191cb92c00b610fd9e0b",
+  "reviewSha256": "8f263d5a53b5f587b4c179d85afcd9f55b4f822333198b859ca3309cf90b35f5",
+  "sources": [
+    {
+      "id": "LEG-01",
+      "file": "LEG-01.pdf",
+      "sha256": "4ce6cdd4d91d9f282d1cb60e2bafeed3ae1e228ca963218de83b5e9ecc23660f",
+      "bytes": 1773648,
+      "officialUrl": "https://www.bcn.cl/leychile/Navegar?idNorma=172986&idVersion=2025-08-28",
+      "pages": [
+        92,
+        235
+      ]
+    },
+    {
+      "id": "LEG-02",
+      "file": "LEG-02.pdf",
+      "sha256": "83c54fb2b47e3481a8ed56bcca9184d266bb4b1e1851ec4f1754d05c979a4f56",
+      "bytes": 109645,
+      "officialUrl": "https://www.bcn.cl/leychile/Navegar?idNorma=255400&idVersion=2026-04-02",
+      "pages": [
+        7,
+        8
+      ]
+    },
+    {
+      "id": "LEG-05",
+      "file": "LEG-05.pdf",
+      "sha256": "ca928252acda0ef0d58475714b36f353cbf06b184a39f889bc9814140a2e1e42",
+      "bytes": 79492,
+      "officialUrl": "https://www.bcn.cl/leychile/Navegar?idNorma=196640&idVersion=2024-03-01",
+      "pages": [
+        2
+      ]
+    },
+    {
+      "id": "LEG-06",
+      "file": "LEG-06.pdf",
+      "sha256": "8943a40fd7eb68e59975aa88db900705f14abf9556213aae5fba4583bc73fb4d",
+      "bytes": 1137359,
+      "officialUrl": "https://www.minvu.gob.cl/wp-content/uploads/2020/05/Ley-General-Junio-2026-Ley-21.826-D.O.-24-06-2026_jcb-avc-21.10.2026vf.pdf",
+      "pages": [
+        81,
+        82,
+        83
+      ],
+      "driveUrl": "https://drive.google.com/file/d/1Hw2AMQYQ1DhKTBVvoQL7-ZgKOfRUQpcu/view"
+    },
+    {
+      "id": "LEG-07",
+      "file": "LEG-07.pdf",
+      "sha256": "cfccd50dd36adb1adb53026a5343ab332c100834fa6f70ddd150233e6a589262",
+      "bytes": 3568143,
+      "officialUrl": "https://www.minvu.gob.cl/wp-content/uploads/2019/05/OGUC-Octubre-2026-D.S.-N%C2%B068-D.O.-02-10-2026_JCB_RLP-22-10-26.pdf",
+      "pages": [
+        55,
+        56,
+        57
+      ],
+      "driveUrl": "https://drive.google.com/file/d/1zTHO7asJi0mpwm8CL2IIY-95u7W6QGx-/view"
+    },
+    {
+      "id": "INST-01",
+      "file": "INST-01.html",
+      "sha256": "5317e624d372d4e59ee1e8b997e0ed126cb2cd4634a04868dceb69c8d6745b71",
+      "bytes": 16762,
+      "officialUrl": "https://www.cbrbuin.cl/",
+      "pages": [
+        1
+      ],
+      "encoding": "utf-8"
+    },
+    {
+      "id": "INST-04",
+      "file": "INST-04.pdf",
+      "sha256": "788d1caa442800d768784c9e6b73a17d6d9ed7a1cf00e70bfb144b9f9bdc92a7",
+      "bytes": 542481,
+      "officialUrl": "https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf",
+      "pages": [
+        1
+      ],
+      "driveUrl": "https://drive.google.com/file/d/1kZboxgKeQM2TeMI1hBwG_AZDCFvvkvtb/view"
+    },
+    {
+      "id": "INST-05",
+      "file": "INST-05.pdf",
+      "sha256": "9ac1498fde1345c2e5d588249616f02b9ae3a1de87257175b448570cc5039e54",
+      "bytes": 6349,
+      "officialUrl": "https://www.chileatiende.gob.cl/fichas/30291/1/pdf",
+      "pages": [
+        1
+      ],
+      "driveUrl": "https://drive.google.com/file/d/1RbTGP9o7fyEm0n-Aq5tUq5Tl-evqciS4/view"
+    }
+  ]
+}
