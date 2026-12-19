@@ -77,7 +77,7 @@ finish() {
     else
       rm -f -- "$frontend/current"
     fi
-    if ! "${compose[@]}" up -d --pull never --no-build --no-deps edge; then
+    if ! "${compose[@]}" up -d --pull never --no-build --no-deps --force-recreate edge; then
       printf 'La restauración de edge requiere revisión. Respaldo: %s\n' "$backup" >&2
       exit 1
     fi
@@ -94,7 +94,8 @@ ln -s -- "releases/$revision" "$backup/current"
 mv -Tf -- "$backup/current" "$frontend/current"
 install -m 0644 "$source_dir/Caddyfile" "$edge_dir/Caddyfile"
 install -m 0644 "$source_dir/compose.json" "$edge_dir/compose.json"
-"${compose[@]}" up -d --pull never --no-build --no-deps edge
+# The Compose spec can stay the same while the bind-mounted Caddyfile changes.
+"${compose[@]}" up -d --pull never --no-build --no-deps --force-recreate edge
 
 https=(curl --silent --show-error --max-time 8 --noproxy '*' --resolve "$site:443:127.0.0.1")
 "${https[@]}" --fail --retry 4 --retry-all-errors --retry-delay 1 "https://$site/" -o "$backup/index.html"
