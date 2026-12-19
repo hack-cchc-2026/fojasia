@@ -52,10 +52,62 @@ ambos casos, la revisión del modelo léxico sintético fue
 una cuenta autorizada del expediente FJ-0001 y está asociada al [CD público].
 
 El piloto usa citas y vectores sintéticos. La revisión del corpus jurídico y
-el banco de diez consultas de adopción corresponden a FIA-026 y FIA-028.
+el banco de diez consultas de adopción se conservan en el [seguimiento jurídico].
+
+## FIA-028 · Diez consultas del piloto sintético
+
+Alejandro aceptó este alcance de cierre para FIA-028. El 19/12/2026 se
+ejecutaron las diez consultas contra FJ-0001 en el contenedor API de Hetzner,
+revisión `cf4395cf3044021702f36c6c2214410405a730ab`, mediante el endpoint de
+consulta del expediente. El recorrido usa LangChain Core `1.9.3`,
+PostgreSQL/pgvector y el vectorizador léxico sintético de revisión
+`542340bd6e737e49e943e477eadaf43d1ccde610`. El modo observado fue
+`extractive_fallback_no_llm` y las diez respuestas exigían revisión humana.
+
+Las cinco búsquedas con respaldo citaron `cn00-inscripcion`, página 1,
+versión `d9559e571666580212495d473ff8c3ab9a0da270b42d61cc223b489404697385`.
+El evaluador comprobó la huella del texto citado y que las abstenciones
+venían sin citas. Las latencias incluyen la consulta HTTP de loopback dentro
+del contenedor.
+
+| Caso | Consulta | Resultado | Cita | Latencia (ms) |
+| --- | --- | --- | --- | ---: |
+| SYN-01 | certificado | Revisión requerida | Inscripción, p. 1 | 34,59 |
+| SYN-02 | inscripción | Revisión requerida | Inscripción, p. 1 | 24,86 |
+| SYN-03 | cotejar el rol | Revisión requerida | Inscripción, p. 1 | 23,38 |
+| SYN-04 | propiedad | Revisión requerida | Inscripción, p. 1 | 24,54 |
+| SYN-05 | antecedente | Revisión requerida | Inscripción, p. 1 | 28,25 |
+| SYN-06 | astronomía | Abstención | Sin cita | 24,11 |
+| SYN-07 | meteorología | Abstención | Sin cita | 25,52 |
+| SYN-08 | microscopía | Abstención | Sin cita | 24,04 |
+| SYN-09 | paleontología | Abstención | Sin cita | 23,44 |
+| SYN-10 | cartografía lunar | Abstención | Sin cita | 24,09 |
+
+Pasaron 10/10. Las 47 versiones instaladas coincidieron con el [lock de RAG],
+incluidos LangSmith `0.16.12` y meteorjson `3.13.0`. La huella SHA-256 del lock
+instalado fue `eca664cbd3e18c98124a50f3bcccada02c8143f520fb88ce5bd91fa6a13a68b2`.
+La [CI de RAG] del componente conserva la auditoría y el SBOM de esas versiones.
+
+El evaluador se puede reproducir usando el contenedor CN-00 existente. La
+credencial del rol profesional se lee dentro del contenedor y el informe
+JSON registra el resultado de cada caso.
+
+```sh
+ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes fojasia-mvp \
+  'sudo -n docker exec -i fojasia-cn00-api-1 python -B -' \
+  < agent/evaluate_synthetic_rag.py
+```
+
+El banco jurídico original sigue en 0/10 ejecutados, con la aprobación de
+respuestas de referencia y la evaluación pendientes. [Issue de FIA-028] ·
+[Seguimiento jurídico].
 
 [Issue de FIA-029]: https://github.com/Grupo-CChdC/cchdc-agent/issues/6
 [CD público]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50446343143
 [plataforma `ceb425b`]: https://github.com/Grupo-CChdC/cchdc-platform/tree/ceb425b4c5b7ff697b9f475ba752d8e00ec5da6f
 [RAG `9fc4066`]: https://github.com/Grupo-CChdC/cchdc-agent/tree/9fc406692d9c566d26dd0db0b01fc54baa62dc40
 [PR de FIA-028]: https://github.com/Grupo-CChdC/cchdc-agent/pull/25
+[Issue de FIA-028]: https://github.com/hack-cchc-2026/fojasia/issues/14
+[seguimiento jurídico]: https://github.com/hack-cchc-2026/fojasia/issues/112
+[lock de RAG]: https://github.com/Grupo-CChdC/cchdc-agent/blob/9fc406692d9c566d26dd0db0b01fc54baa62dc40/requirements-rag.txt
+[CI de RAG]: https://github.com/Grupo-CChdC/cchdc-agent/actions/runs/49593780279
