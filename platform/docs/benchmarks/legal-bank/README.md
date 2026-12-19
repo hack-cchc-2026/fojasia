@@ -133,12 +133,37 @@ FOJASIA_SSH_CONTROL_SOCKET=/ruta/al/socket-ssh \
   bash platform/docs/benchmarks/legal-bank/run-hetzner.sh /ruta/a/copias-fia026
 ```
 
-El comando devuelve el directorio temporal remoto. El archivo `run.log` recibe
-el informe y `exit` el código de salida. Conviene conservar el informe antes de
-retirar ese directorio. El PostgreSQL, el lector y el modelo del ensayo usan
+El comando devuelve el directorio temporal remoto. El archivo `results.json` recibe solo las
+métricas y `exit` el código de salida. El informe se calcula en Hetzner. Los
+fragmentos y borradores permanecen dentro del ensayo hasta su limpieza. El PostgreSQL, el lector y el modelo del ensayo usan
 redes internas y un proyecto Docker de nombre único. Se reutiliza la imagen
 existente de CN-00 exclusivamente para el lector. El servidor de inferencia
 tiene un límite de 1,25 CPU y 1.850 MiB, y usa una única ranura. El ensayo
 comprueba la salud y revisión del servicio público antes y después. Al terminar
 retira el contenedor modelo, los contenedores del proyecto de ensayo y su
 volumen. La configuración publicada de CN-00 sigue su proceso de adopción.
+
+### Resultado de la VM existente
+
+Se ejecutaron la recuperación y las diez inferencias en
+`fojasia-mvp-app-01`. Qwen2.5-1.5B produjo **10/10 salidas válidas** para el
+control de LangChain. Citó todas las fuentes esperadas en **3/8 casos
+positivos** y se abstuvo en **1/2 negativos**, RAG-10. RAG-09 todavía
+devuelve una respuesta para revisión. El fallback conserva 5/8 casos
+positivos con cobertura completa y 0/2 abstenciones.
+
+La mediana de recuperación fue **13,414 ms** y la de inferencia
+**15,809 s**. El modelo ocupó unos **950 MiB** durante una muestra del
+ensayo. Se verificaron los 26 rechazos de citas alteradas y el rechazo de
+otro expediente. CN-00 siguió saludable en la misma revisión antes y
+después. El contenedor de ensayo y su volumen fueron retirados. El
+modelo y los archivos de embeddings verificados quedan en la caché
+de la VM para el siguiente ensayo.
+
+Se mantiene aplazada la activación del corpus en el recorrido publicado.
+La prueba verifica ejecución en Hetzner, contrato de salida y alcance de
+citas. La cobertura y la abstención restantes siguen en [#112].
+El [informe sanitizado](results-hetzner-2026-12-19.json) conserva los resultados
+por caso, las latencias y los controles, sin respuestas ni fragmentos.
+
+[#112]: https://github.com/hack-cchc-2026/fojasia/issues/112

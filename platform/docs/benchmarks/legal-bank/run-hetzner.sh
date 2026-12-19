@@ -20,6 +20,7 @@ cp "$here/evaluate.py" "$bundle/benchmark/run.py"
 cp "$here/sources.json" "$bundle/benchmark/legal-sources.json"
 cp "$here/"{legal_profile.py,infer_hetzner.py,guard_inference.py,hetzner-assets.json} "$bundle/benchmark/"
 cp "$here/host-hetzner.sh" "$bundle/run.sh"
+cp "$here/summarize_hetzner.py" "$bundle/"
 cp "$sources"/LEG-{01,02,05,06,07}.pdf "$sources"/INST-{04,05}.pdf "$sources/INST-01.html" "$bundle/dataset/"
 chmod -R a+rX "$bundle"
 

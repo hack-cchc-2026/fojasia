@@ -92,11 +92,8 @@ fi
 chmod 0644 "$root/benchmark/inference.json"
 sudo -n docker inspect "$model" --format 'model={{.Name}} image={{.Image}} private={{.HostConfig.NetworkMode}}'
 compose run --rm -T --no-deps --pull never -v "$root/benchmark:/run/benchmark:ro" api \
-  python /run/benchmark/guard_inference.py
+  python /run/benchmark/guard_inference.py > "$root/benchmark/result.json"
 curl --silent --show-error --fail --max-time 10 https://fojasia.layontronic.com/v1/cn-00/status > "$root/status-after.json"
-python3 - "$root/status-before.json" "$root/status-after.json" <<'PY'
-import json, sys
-before,after = [json.load(open(path)) for path in sys.argv[1:]]
-assert before["status"] == after["status"] == "ok" and before["revision"] == after["revision"]
-print(f"CN-00 healthy before and after at {after['revision']}")
-PY
+python3 "$root/summarize_hetzner.py" "$root" > "$root/results.json"
+rm -f -- "$root/benchmark/"{retrieval,inference,result}.json
+printf '%s\n' "Hetzner: the sanitized report is in results.json"
