@@ -35,7 +35,7 @@ bash platform/runtime/provision.sh "$FOJASIA_STATE"
 docker compose -f platform/runtime/compose.yml build api
 docker compose -f platform/runtime/compose.yml up -d --wait db
 docker compose -f platform/runtime/compose.yml run --rm -T --no-deps \
-  -v "$FOJASIA_STATE/postgres:/run/fojasia/postgres:ro" api python -m runtime.bootstrap
+  -v "$FOJASIA_STATE/postgres:/run/fojasia-postgres:ro" api python -m runtime.bootstrap
 docker compose -f platform/runtime/compose.yml up -d api
 docker compose -f platform/runtime/compose.yml exec -T api python -m runtime.smoke
 ```

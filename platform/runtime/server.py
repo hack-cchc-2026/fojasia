@@ -52,9 +52,10 @@ def load_secret(name):
 
 
 def db(role, row_factory=dict_row):
+    password = Path("/run/fojasia-postgres").read_text().strip() if role == "postgres" else load_secret(role)
     return psycopg.connect(
         host=os.environ.get("FOJASIA_DB_HOST", "db"),
-        dbname="fojasia", user=role, password=load_secret(role),
+        dbname="fojasia", user=role, password=password,
         row_factory=row_factory, connect_timeout=3,
         options="-c statement_timeout=5000",
     )
