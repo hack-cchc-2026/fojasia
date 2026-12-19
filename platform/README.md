@@ -81,6 +81,34 @@ recibos de Fuji ya confirmados, añade `--fuji` para probar coincidencia y copia
 alterada. Las credenciales por rol se generan localmente y se entregan por el
 canal privado autorizado.
 
+## Agente CN-00 con LangGraph y Playwright
+
+LangGraph conduce la propuesta de CN-00. Si la inscripción está disponible,
+recupera una cita mediante el RAG del mismo expediente y aplica la política
+de propuesta. La API conserva en PostgreSQL la aprobación o rechazo por rol
+y la vincula a la versión documental. `/v1/cn-00/status` identifica el motor
+de orquestación en el campo `orchestration`.
+
+La acción **Consultar fuente de prueba con el agente** está disponible con
+`platform/runtime/compose.browser.yml`. Usa el servicio Playwright de
+FIA-054 en modo fixture, en una instancia con token y red propios. El agente
+consulta el portal ficticio del SII con parámetros fijados en el servidor.
+La interfaz rotula el resultado como **Simulación** y muestra su procedencia,
+fecha y avalúo de prueba. Si el servicio falla, muestra el próximo paso.
+
+Para ensayar la acción, inicia `institutional_lookup/compose.fixture.yml`
+con el proyecto `fojasia-agent-browser`, según la
+[guía del servicio Playwright](../institutional_lookup/README.md).
+Usa un directorio de estado exclusivo para esta instancia y asígnalo a
+`FOJASIA_BROWSER_STATE` al arrancar CN-00. Añade
+`-f platform/runtime/compose.browser.yml` al comando de Compose de CN-00.
+La red se crea con el perfil fixture y la conexión permanece en esa red
+interna. El servicio privado de lecturas oficiales conserva su proyecto
+y credenciales propios.
+
+La suite `runtime.test_case_agent` ejecuta el grafo y el servicio Playwright
+por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/fojasia/issues/127).
+
 ## Publicar en la VM existente
 
 Cada push a `main` ejecuta [FojasIA CI]. Tras validar el commit, el temporizador

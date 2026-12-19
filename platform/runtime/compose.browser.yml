@@ -1,0 +1,18 @@
+services:
+  api:
+    environment:
+      FOJASIA_LOOKUP_FIXTURE: "1"
+    volumes:
+      - type: bind
+        source: ${FOJASIA_BROWSER_STATE:?}/token
+        target: /run/lookup-fixture-token
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      browser-fixtures:
+
+networks:
+  browser-fixtures:
+    external: true
+    name: ${FOJASIA_BROWSER_NETWORK:-fojasia-agent-browser_fixtures}

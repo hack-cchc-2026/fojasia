@@ -17,6 +17,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
       - name: Validate CN-00 and the release
         run: |
           node --check platform/public/app.js
@@ -35,6 +38,9 @@ jobs:
       - name: Check public and authenticated navigation in Chromium
         run: |
           python3 -m venv .venv
-          .venv/bin/pip install -r institutional_lookup/requirements.txt
+          .venv/bin/pip install -r institutional_lookup/requirements.txt langchain-core==1.9.3 langsmith==0.16.12 xxhash==4.1.0
+          .venv/bin/pip install --no-deps --require-hashes -r platform/runtime/requirements-graph.txt
+          .venv/bin/pip check
           .venv/bin/playwright install --with-deps chromium
           .venv/bin/python -B platform/tests/browser_navigation.py
+          PYTHONPATH=platform .venv/bin/python -B -m unittest runtime.test_case_agent
