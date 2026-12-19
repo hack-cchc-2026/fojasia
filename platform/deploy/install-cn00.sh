@@ -9,6 +9,9 @@ export FOJASIA_STATE=/var/lib/fojasia/cn00
 export FOJASIA_REVISION=$revision
 export FOJASIA_EDGE_NETWORK=fojasia-pre-edge_edge
 compose=(docker compose -p fojasia-cn00 -f "$bundle/platform/runtime/compose.yml")
+if [[ -f $bundle/platform/runtime/compose.lookup.yml && -f $FOJASIA_STATE/config/sii-assessment-access.json ]]; then
+  compose+=(-f "$bundle/platform/runtime/compose.lookup.yml")
+fi
 exec 9>/run/lock/fojasia-cn00-install.lock
 flock -n 9
 

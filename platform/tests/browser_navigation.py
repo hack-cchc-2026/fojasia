@@ -203,6 +203,26 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
         self.assertEqual(protected_requests, [])
 
+    def test_agent_assessment_requests_the_entered_parcel_after_sign_in(self):
+        requests = []
+
+        def assess(route):
+            requests.append((route.request.post_data_json, route.request.headers.get("authorization")))
+            route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12000000,
+                                "observedAt": "2026-12-19T12:00:00Z"})
+
+        self.page.route("**/v1/cn-00/avaluo", assess)
+        self.page.goto(self.base + "#agente")
+        self.page.get_by_label("Rol predial").fill("12345")
+        self.page.get_by_label("Comuna").fill("Comuna de prueba")
+        self.page.get_by_role("button", name="Consultar con el agente").click()
+        expect(self.page.get_by_role("dialog")).to_be_visible()
+        self.assertEqual(requests, [])
+        self.open_case()
+        expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Fuente oficial · SII")).to_be_visible()
+        self.assertEqual(requests, [({"role": "12345", "commune": "Comuna de prueba"}, "Bearer local-browser-fixture")])
+
     def test_identity_keeps_dark_preferences_readable_and_keyboard_focus_visible(self):
         self.page.emulate_media(color_scheme="dark")
         self.page.set_viewport_size({"width": 320, "height": 740})

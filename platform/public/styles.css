@@ -103,6 +103,9 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .consultation-preview{max-width:64rem}
 .entry-access #case-role-help{margin:.35rem 0 .75rem;color:var(--muted);font-size:.875rem}
 .entry-access form .btn{margin-top:0}
+.assessment-fields > label{flex:1 1 12rem}
+.assessment-result{margin-top:1rem;padding:.8rem 1rem;border-radius:var(--r-lg);background:var(--brand-lighter)}
+.assessment-result p{margin:.25rem 0}
 .btn.primary.search-action{background:var(--accent);border-color:var(--accent)}
 .btn.primary.search-action:hover:not(:disabled){background:#9b241f}
 .workspace-login{width:min(29rem,calc(100% - 2rem));color:var(--fg)}

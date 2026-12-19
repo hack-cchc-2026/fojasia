@@ -52,8 +52,12 @@ def run(*args, env=None, capture=False, timeout=120):
 
 
 def command(root, revision, *args, project=PROJECT, state=SITE_STATE, network=NETWORK, timeout=120):
+    files = ("-f", str(root / COMPOSE))
+    lookup = root / "platform/runtime/compose.lookup.yml"
+    if state == SITE_STATE and lookup.is_file() and (state / "config/sii-assessment-access.json").is_file():
+        files += ("-f", str(lookup))
     return run(
-        "/usr/bin/docker", "compose", "-p", project, "-f", str(root / COMPOSE), *args,
+        "/usr/bin/docker", "compose", "-p", project, *files, *args,
         env=os.environ | {
             "FOJASIA_STATE": str(state), "FOJASIA_REVISION": revision, "FOJASIA_EDGE_NETWORK": network,
         },

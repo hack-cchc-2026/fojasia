@@ -60,6 +60,9 @@
   let credential = "";
   let caseRole = "";
   let loginOpen = false;
+  let assessmentQuery = null;
+  let assessment = null;
+  let assessmentPending = false;
   let serviceStatus = "Comprobando conexión…";
   let dossier = null;
   let step = 0;
@@ -98,7 +101,7 @@
       <a href="#cn-00">Volver a CN-00</a></section>`;
   }
 
-  async function api(path, {method = "GET", body, key} = {}) {
+  async function api(path, {method = "GET", body, key, timeout = 25000} = {}) {
     const headers = {Accept: "application/json"};
     if (credential) headers.Authorization = "Bearer " + credential;
     if (key) headers["Idempotency-Key"] = key;
@@ -106,7 +109,7 @@
     const response = await fetch(path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store", credentials: "omit", redirect: "error",
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(timeout),
     });
     if (!response.ok) {
       let error;
@@ -198,7 +201,7 @@
           <p>Busca por rol predial para explorar la ficha y sus documentos. En el área de trabajo puedes continuar el estudio de títulos con el agente.</p>
           <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
         </div>
-        <div class="entry-access">${feedback}${renderDossierEntry()}</div>
+        <div class="entry-access">${feedback}${renderAssessment()}</div>
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
@@ -210,6 +213,36 @@
         ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole}</span></a>`)}
       </aside>
     </div>`;
+  }
+
+  function renderAssessment() {
+    const status = {
+      not_found: "El SII informó que no encontró el predio.",
+      manual_required: "El portal requiere una verificación en el navegador. Abre la fuente para continuar.",
+      layout_changed: "El agente no pudo confirmar la respuesta del SII. Revisa la fuente oficial.",
+      source_unavailable: "El SII no respondió al agente. Puedes volver a intentar o abrir el portal oficial.",
+    };
+    return section("Consultar avalúo fiscal", `
+      <form id="assessment-form">
+        <div class="rowflex wrap gap assessment-fields">
+          <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(assessmentQuery?.role)}"
+            autocomplete="off" required pattern="${parcelRolePattern}" maxlength="13" aria-describedby="case-role-help"></label>
+          <label class="field"><span>Comuna</span><input name="commune" value="${escape(assessmentQuery?.commune)}"
+            autocomplete="off" required minlength="3" maxlength="80"></label>
+        </div>
+        <p id="case-role-help">Puedes usar el rol con o sin guion. El agente consulta los predios autorizados del piloto.</p>
+        <button class="btn primary search-action" ${busy ? "disabled" : ""}>Consultar con el agente</button>
+      </form>
+      ${assessment ? `<div class="assessment-result" role="status">
+        ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
+          : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
+        <p><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
+          ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
+      </div>` : ""}`);
+  }
+
+  async function consultAssessment() {
+    assessment = await (await api(route + "/avaluo", {method: "POST", body: assessmentQuery, timeout: 48000})).json();
   }
 
   function renderLanding() {
@@ -634,12 +667,15 @@
 
   function closeLogin() {
     loginOpen = false;
+    assessmentPending = false;
     message = "";
     render();
     app.querySelector("#workspace-login")?.focus();
   }
 
   function explain(error) {
+    if (error.code === "assessment_forbidden") return "El rol y la comuna ingresados no están autorizados para tu cuenta del piloto.";
+    if (error.code === "assessment_unavailable") return "La consulta del SII no está habilitada para este expediente.";
     if (error.status === 401) return "El código del piloto no es válido.";
     if ([403, 404].includes(error.status)) return "Tu cuenta no tiene acceso a esta operación.";
     if (["insufficient_evidence", "proposal_unavailable"].includes(error.code)) return "La propuesta está en pausa. Revisa las fuentes del expediente con el profesional.";
@@ -700,6 +736,9 @@
     if (action === "logout") {
       credential = "";
       caseRole = "";
+      assessmentQuery = null;
+      assessment = null;
+      assessmentPending = false;
       dossier = null;
       evidence = null;
       verification = null;
@@ -779,6 +818,18 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
+    if (form.id === "assessment-form") {
+      assessmentQuery = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
+      assessment = null;
+      if (dossier) void perform(consultAssessment);
+      else {
+        assessmentPending = true;
+        loginOpen = true;
+        message = "";
+        render();
+      }
+      return;
+    }
     if (form.id === "case-role-form") {
       selectCaseRole(String(fields.get("case-role")).trim());
       return;
@@ -793,7 +844,11 @@
           credential = String(fields.get("credential")).trim();
           try { await refresh(); } catch (error) { credential = ""; throw error; }
           loginOpen = false;
-          if (scenario === "mis-propiedades") await loadProperties();
+          if (assessmentPending && scenario === "agente") {
+            assessmentPending = false;
+            render();
+            await consultAssessment();
+          } else if (scenario === "mis-propiedades") await loadProperties();
           else if (!inDossier()) location.hash = "cn-00/expediente";
           break;
         case "evidence-form":
@@ -826,6 +881,7 @@
   window.addEventListener("hashchange", () => {
     selection();
     loginOpen = false;
+    assessmentPending = false;
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
     else render();
