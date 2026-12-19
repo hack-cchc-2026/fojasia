@@ -57,13 +57,17 @@ def ready_run():
 
 def merged_pr(revision):
     pulls = github(f"commits/{revision}/pulls")
-    matches = {
-        pull["number"] for pull in pulls
+    merged = [
+        pull for pull in pulls
         if pull["base"]["ref"] == "main"
         and pull["base"]["repo"]["full_name"] == REPOSITORY
         and pull["merged_at"]
-        and pull["merge_commit_sha"] == revision
         and type(pull["number"]) is int and pull["number"] > 0
+    ]
+    exact = {pull["number"] for pull in merged if pull.get("merge_commit_sha") == revision}
+    # The public commit endpoint can omit merge_commit_sha while returning its associated PR.
+    matches = exact or {
+        pull["number"] for pull in merged if pull.get("merge_commit_sha") is None
     }
     return next(iter(matches)) if len(matches) == 1 else None
 

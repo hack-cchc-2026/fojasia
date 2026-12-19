@@ -24,7 +24,6 @@ PULL = {
     "number": 42,
     "base": {"ref": "main", "repo": {"full_name": deploy.REPOSITORY}},
     "merged_at": "2026-12-19T04:00:00Z",
-    "merge_commit_sha": NEW,
 }
 ASSETS = {name: b"fixture" for name in deploy.ASSETS}
 ASSETS["index.html"] = deploy.MARKER
@@ -77,6 +76,12 @@ class PublishTest(unittest.TestCase):
         html = (self.current / "index.html").read_text()
         self.assertIn("Sin PR asociado", html)
         self.assertNotIn("/pull/", html)
+
+    def test_ambiguous_prs_use_the_exact_merge_if_available(self):
+        self.pulls = [PULL, dict(PULL, number=43)]
+        self.assertIsNone(deploy.merged_pr(NEW))
+        self.pulls[1]["merge_commit_sha"] = NEW
+        self.assertEqual(deploy.merged_pr(NEW), 43)
 
     def test_only_a_successful_main_push_can_publish(self):
         for changes in ({"status": "queued"}, {"conclusion": "failure"}, {"event": "pull_request"}):
