@@ -4,9 +4,23 @@
   const app = document.querySelector("#app");
   const route = "/v1/cn-00";
   const steps = [
-    "Expediente", "Checklist", "Solicitud CBR", "Aprobación",
-    "Recepción", "Evidencia", "Revisión profesional", "Verificar en Fuji",
+    ["expediente", "Expediente"], ["checklist", "Checklist"],
+    ["solicitud", "Solicitud CBR"], ["aprobacion", "Aprobación"],
+    ["recepcion", "Recepción"], ["evidencia", "Evidencia"],
+    ["revision", "Revisión profesional"], ["fuji", "Verificar en Fuji"],
   ];
+  const scenarios = {
+    "cn-00": "CN-00 · Estudio de títulos",
+    "cn-01": "CN-01 · Compraventa",
+    "cn-02": "CN-02 · Proyecto SERVIU",
+    "cn-03": "CN-03 · Financiamiento privado",
+    "cn-04": "CN-04 · Energía e infraestructura",
+  };
+  const roadmap = {
+    "cn-02": "Expediente del terreno matriz, factibilidad, resoluciones y unidades.",
+    "cn-03": "Carpeta jurídica, técnica y financiera, con hitos y garantías.",
+    "cn-04": "Expedientes por predio, servidumbres, factibilidad y permisos.",
+  };
   const roles = {gestor: "Gestor documental", aprobador: "Aprobador", profesional: "Profesional revisor"};
   const decisions = {approved: "Aprobada", rejected: "Rechazada", pending: "Pendiente"};
   const outcomes = {match: "Coincide", mismatch: "No coincide", not_verifiable: "No verificable"};
@@ -18,12 +32,32 @@
   let serviceStatus = "Comprobando conexión…";
   let dossier = null;
   let step = 0;
+  let scenario = "cn-00";
   let busy = false;
   let message = "";
   let evidence = null;
   let verification = null;
   let proposalKey = null;
   let query = "";
+
+  function selection() {
+    const [path, stage] = location.hash.slice(1).split("/");
+    scenario = Object.hasOwn(scenarios, path) || path === "roadmap" ? path : "cn-00";
+    step = Math.max(0, steps.findIndex(([id]) => id === stage));
+  }
+
+  const inDossier = () => scenario === "cn-00" || scenario === "cn-01";
+
+  function renderRoadmap() {
+    if (scenario === "roadmap") {
+      return `<section class="card"><h2 id="screen-title" tabindex="-1">Roadmap</h2>
+        <ul class="roadmap-list">${Object.keys(roadmap).map(id => `<li><a href="#${id}">${scenarios[id]}</a></li>`).join("")}</ul>
+        <a href="#cn-00">Volver a CN-00</a></section>`;
+    }
+    return `<section class="card"><h2 id="screen-title" tabindex="-1">${scenarios[scenario]}</h2>
+      <p class="badge neutral">Roadmap</p><p>${roadmap[scenario]}</p>
+      <a href="#cn-00">Volver a CN-00</a></section>`;
+  }
 
   async function api(path, {method = "GET", body, key} = {}) {
     const headers = {Accept: "application/json"};
@@ -109,22 +143,31 @@
   }
 
   function render() {
+    const current = inDossier();
     app.innerHTML = `
-      <header><div class="max pad rowflex between wrap gap" style="padding-block: .85rem">
+      <header><div class="max pad rowflex between wrap gap app-header">
         <div><h1>FojasIA</h1><div class="sub">Estudio preliminar de títulos · CN-00</div></div>
-        ${dossier ? `<div class="rowflex gap"><span>${escape(roles[dossier.role])}</span>${button("Cambiar credencial", "logout")}</div>` : ""}
-      </div>${dossier ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper">${steps.map((label, i) =>
-        `<li><button type="button" data-step="${i}" class="${step === i ? "active" : ""}" aria-current="${step === i ? "step" : "false"}" ${busy ? "disabled" : ""}>${escape(label)}</button></li>`
+        <div class="rowflex wrap gap app-controls">
+          <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
+            `<option value="${id}" ${scenario === id ? "selected" : ""}>${label}</option>`).join("")}
+            <option value="roadmap" ${scenario === "roadmap" ? "selected" : ""}>Roadmap</option></select></label>
+          <a class="btn secondary" href="#roadmap" ${scenario === "roadmap" ? 'aria-current="page"' : ""}>Roadmap</a>
+          ${dossier ? `<div class="rowflex wrap gap"><span>${escape(roles[dossier.role])}</span>${button("Cambiar credencial", "logout")}</div>` : ""}
+        </div>
+      </div>${current ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper max">${steps.map(([id, label], i) =>
+        `<li><a href="#${scenario}/${id}" data-step="${i}" class="${step === i ? "active" : ""}" ${step === i ? 'aria-current="step"' : ""}>${escape(label)}</a></li>`
       ).join("")}</ol></nav>` : ""}</header>
-      <main>
-        <div class="callout info"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p>${escape(serviceStatus)} · Datos sintéticos del piloto</p></div></div>
+      <main class="app-main">
+        ${current ? `<div class="callout info"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div></div>
+        <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
         ${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
         ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}
         ${dossier ? renderStage() : section("Acceso al expediente", `
+          <p>Ingresa la credencial de Gestor, Aprobador o Profesional para abrir esta etapa.</p>
           <form id="login-form">
             <label class="field"><span>Credencial de tu rol</span><input name="credential" type="password" autocomplete="off" required></label>
             <button class="btn primary" ${busy ? "disabled" : ""}>Abrir expediente</button>
-          </form>`)}
+          </form>`)}` : renderRoadmap()}
       </main>`;
   }
 
@@ -151,10 +194,6 @@
   app.addEventListener("click", event => {
     const target = event.target.closest("button");
     if (!target || busy) return;
-    if (target.dataset.step !== undefined) {
-      step = Number(target.dataset.step);
-      render();
-    }
     const action = target.dataset.action;
     if (!action) return;
     if (action === "logout") {
@@ -187,7 +226,7 @@
         proposalKey ??= crypto.randomUUID();
         await api(route + "/propuesta", {method: "POST", key: proposalKey});
         proposalKey = null;
-        step = 3;
+        location.hash = `${scenario}/aprobacion`;
       } else {
         await api(route + "/" + action, {method: "POST"});
       }
@@ -221,9 +260,21 @@
     });
   });
 
+  app.addEventListener("change", event => {
+    if (event.target.id === "scenario") location.hash = event.target.value;
+  });
+  window.addEventListener("hashchange", () => {
+    selection();
+    render();
+    document.querySelector("#screen-title").focus({preventScroll: true});
+  });
+  selection();
   render();
   api(route + "/status")
     .then(() => { serviceStatus = "API y agente conectados"; })
     .catch(() => { serviceStatus = "Servicios temporalmente no disponibles"; })
-    .finally(() => { if (!busy && !app.contains(document.activeElement)) render(); });
+    .finally(() => {
+      const status = document.querySelector("#service-status");
+      if (status) status.textContent = serviceStatus;
+    });
 })();

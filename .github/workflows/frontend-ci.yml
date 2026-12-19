@@ -31,3 +31,9 @@ jobs:
           bash -n platform/runtime/package.sh
           bash -n platform/runtime/provision.sh
           python3 -m compileall -q platform/runtime agent platform/deploy
+      - name: Check public and authenticated navigation in Chromium
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r institutional_lookup/requirements.txt
+          .venv/bin/playwright install --with-deps chromium
+          .venv/bin/python -B platform/tests/browser_navigation.py
