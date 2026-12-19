@@ -37,9 +37,21 @@ y la misma API, ejecutar en la VM Linux Lima `tahoe-mac-ci`:
 PYTHONPATH="$PLATFORM_CHECKOUT:$RAG_CHECKOUT" python3.12 -m agent.smoke_expediente_rag
 ```
 
-El ensayo usa citas y vectores sintéticos. La carga del corpus, su evaluación
-jurídica y la instalación en Hetzner siguen pendientes.
+## Validación con el expediente en Hetzner
+
+La revisión `5e149800b2a6fd960c7450544a9563aca24a54b8` sirvió la cadena
+extractiva de LangChain desde CN-00. En Chromium, `certificado` devolvió
+`review_required` con cita en la página 1 y versión de fuente
+`d9559e571666580212495d473ff8c3ab9a0da270b42d61cc223b489404697385`.
+`astronomía` devolvió `abstained` y la interfaz pidió revisión humana. En
+ambos casos, la revisión del modelo léxico sintético fue
+`542340bd6e737e49e943e477eadaf43d1ccde610`. La validación se hizo con
+una cuenta autorizada del expediente FJ-0001 y está asociada al [CD público].
+
+El piloto usa citas y vectores sintéticos. La revisión del corpus jurídico y
+el banco de diez consultas de adopción corresponden a FIA-026 y FIA-028.
 
 [Issue de FIA-029]: https://github.com/Grupo-CChdC/cchdc-agent/issues/6
+[CD público]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50446343143
 [plataforma `ceb425b`]: https://github.com/Grupo-CChdC/cchdc-platform/tree/ceb425b4c5b7ff697b9f475ba752d8e00ec5da6f
 [candidato RAG `9fc4066`]: https://github.com/Grupo-CChdC/cchdc-agent/tree/9fc406692d9c566d26dd0db0b01fc54baa62dc40
