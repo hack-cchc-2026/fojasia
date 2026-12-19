@@ -1,9 +1,10 @@
 # FIA-042 · Guion y datos de prueba de CN-00
 
 El recorrido principal es **CN-00, expediente FJ-0001**, con contexto CN-01
-de compraventa. CN-02 a CN-04 quedan como escenarios futuros. El guion dura
-aproximadamente cinco minutos como pauta de ensayo y sigue el [guion operativo en Drive]. La duración oficial y
-las personas que harán cada posta quedan por confirmar con el equipo.
+de compraventa. CN-02 a CN-04 quedan como escenarios futuros. El guion sigue
+el [guion operativo en Drive] y dura aproximadamente cinco minutos como pauta
+de ensayo, ajustable al formato oficial. Alejandro confirmó el 19/12/2026 que
+él y Lorenzo revisaron el guion y aceptaron el reparto de las postas de la tabla.
 
 ## Preparación
 
@@ -21,7 +22,7 @@ comprobación acredita la integridad de la copia asociada al recibo.
 
 ## Recorrido de ensayo
 
-| Tiempo | Responsable propuesto | Etapa y resultado esperado |
+| Tiempo | Responsable | Etapa y resultado esperado |
 | --- | --- | --- |
 | 0:00–0:30 | Lorenzo / gestor | UC-01 · Abrir CN-00 en FJ-0001. Identificar el expediente sintético y el contexto de compraventa. |
 | 0:30–1:20 | Lorenzo / gestor | UC-02 · Mostrar el checklist, el campo faltante de SERVIU, responsable y próximo paso. La entrega sigue pendiente. |
@@ -36,8 +37,43 @@ comprobación acredita la integridad de la copia asociada al recibo.
 Si el RPC falla durante el ensayo, usar la vista **No verificable** y
 continuar con el checklist. El ambiente local con datos sintéticos permite
 probar el aviso y la contingencia del recorrido [Mis propiedades].
-Para el cierre de preparación quedan la revisión conjunta con Lorenzo y
-la confirmación de las postas asignadas.
+
+## Cinco preguntas para la presentación
+
+El [guion PRE] desarrolla las cinco preguntas sobre el agente. Para presentar
+el piloto publicado, usar estas respuestas:
+
+1. **¿Quién responde por el agente?** El gestor conduce el expediente y el
+   profesional decide qué evidencia basta para su revisión.
+2. **¿En qué momento interviene?** En Fuentes y solicitud, el gestor pide una
+   propuesta para el caso y la versión vigentes. El sistema revisa los avalúos
+   sintéticos de Mis propiedades por separado, según su programación.
+3. **¿Qué autonomía tiene?** Recupera citas de prueba, señala faltantes y se
+   abstiene cuando no encuentra respaldo. La plataforma controla permisos y
+   el aprobador decide el alcance antes de la recepción.
+4. **¿Cómo se corrige una propuesta?** El aprobador puede rechazarla y la
+   recepción queda bloqueada. El gestor puede preparar una nueva propuesta
+   para revisión y consultar la decisión anterior en el historial.
+5. **¿Qué hace falta para operar en una empresa?** Confirmar responsables,
+   canales institucionales autorizados, protección de datos y un corpus
+   jurídico revisado. El [banco jurídico] conserva su evaluación pendiente.
+
+## Evidencia del 19/12/2026
+
+- Se cotejaron los dos PDF de ensayo con sus huellas y tamaños. Difieren en
+  un byte y reproducen el cambio de 100,0 a 120,0 m² declarado en el manifiesto.
+- Pasaron 12 pruebas de Chromium y seis del checklist. Los casos cubren el
+  regreso al piloto, el folio SERVIU faltante, el historial de rechazo, el
+  original y la copia alterada, la contingencia No verificable y el aviso
+  simulado al reabrir Mis propiedades.
+- HTTPS respondió con frontend `097fb5edb2ec34d2e8f40de04e38faef7170dd12` y
+  API y agente `cf4395cf3044021702f36c6c2214410405a730ab`. La evidencia
+  autenticada del rechazo, recepción y recibo de origen se conserva en las
+  [pruebas de aprobaciones] y las [pruebas de recepción]. Se usa el recibo
+  existente de Fuji C-Chain (43113).
+
+Los dos ensayos de equipo con Core Wallet se registran en [FIA-045]. La
+presentación de entrega se sigue en [FIA-047].
 
 [Issue FIA-042]: https://github.com/hack-cchc-2026/fojasia/issues/16
 [Guion operativo en Drive]: https://docs.google.com/document/d/1cIsp6tdvJ1_Uhx5T8CT5BtPVBjmVI5V_pT3dMdehht4/edit
@@ -46,3 +82,9 @@ la confirmación de las postas asignadas.
 [original]: https://github.com/Grupo-CChdC/cchdc-governance/blob/1e6ed3e3711af6482a0b8c2ea40ca47fcfe5d928/docs/demo/fia-042/original.pdf
 [alterado]: https://github.com/Grupo-CChdC/cchdc-governance/blob/1e6ed3e3711af6482a0b8c2ea40ca47fcfe5d928/docs/demo/fia-042/alterado.pdf
 [fixture-manifest]: https://github.com/Grupo-CChdC/cchdc-governance/blob/1e6ed3e3711af6482a0b8c2ea40ca47fcfe5d928/docs/demo/fia-042/manifest.json
+[guion PRE]: https://github.com/Grupo-CChdC/cchdc-governance/blob/1e6ed3e3711af6482a0b8c2ea40ca47fcfe5d928/docs/delivery/fia-042-demo-script-2026-12-14.md#cinco-preguntas-agénticas
+[banco jurídico]: https://github.com/hack-cchc-2026/fojasia/issues/112
+[pruebas de aprobaciones]: ../platform/tests/fia-041-hetzner.md
+[pruebas de recepción]: ../platform/tests/fia-033-recepcion.md
+[FIA-045]: https://github.com/hack-cchc-2026/fojasia/issues/31
+[FIA-047]: https://github.com/hack-cchc-2026/fojasia/issues/33
