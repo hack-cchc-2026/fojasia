@@ -318,4 +318,7 @@ pública antes y después del ensayo.
 
 El 19/12/2026 Alejandro confirmó que Lautaro revisó y aprobó las diez
 respuestas del banco original. [Constancia de revisión jurídica](https://github.com/hack-cchc-2026/fojasia/issues/112#issuecomment-7871300646).
-La adopción en la aplicación y la extensión multidominio siguen en [#112].
+El mismo día se decidió aplazar su incorporación a la aplicación. El
+[#112] registra el resultado del banco original y la decisión de adopción.
+La ampliación del catálogo compartido a CN-00–CN-04 continúa en
+[#173](https://github.com/hack-cchc-2026/fojasia/issues/173).
