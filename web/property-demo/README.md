@@ -1,5 +1,10 @@
 # FIA-053 · Demo de Mis propiedades
 
+En [la web de FojasIA](https://fojasia.layontronic.com/#mis-propiedades), abre
+Mis propiedades con la credencial del rol. Activa el seguimiento una vez y
+vuelve a la sección después de las revisiones de servidor. El aviso y el
+estado se cargan de PostgreSQL al entrar.
+
 Desde la raíz de `fojasia`, inicia la demo en la VM Lima `tahoe-mac-ci`:
 
 ```sh
