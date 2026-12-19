@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Mis propiedades · FojasIA</title>
+  <link rel="stylesheet" href="/mis-propiedades/assets/predial.css">
+  <script src="/mis-propiedades/assets/predial.js" defer></script>
+</head>
+<body>
+  <header class="masthead"><div class="wrap">FojasIA</div></header>
+  <main class="wrap">
+    <h1>Mis propiedades</h1>
+    <p class="subtitle">Seguimiento automático del avalúo fiscal</p>
+    <p id="connection" role="status">Conectando con la demo…</p>
+
+    <section class="panel" id="property" aria-labelledby="property-name" hidden>
+      <div class="property-header">
+        <div>
+          <h2 id="property-name"></h2>
+          <p id="property-role" class="muted"></p>
+        </div>
+        <button type="button" id="toggle"></button>
+      </div>
+      <dl class="details">
+        <div><dt>Seguimiento</dt><dd id="tracking"></dd></div>
+        <div><dt>Último avalúo simulado</dt><dd id="assessment"></dd></div>
+      </dl>
+      <p id="review-note" class="muted"></p>
+    </section>
+
+    <section id="inbox" aria-labelledby="inbox-title" hidden>
+      <h2 id="inbox-title">Alertas de avalúo</h2>
+      <p class="panel muted" id="empty">Aún no hay alertas de cambio de avalúo.</p>
+      <ul id="alerts" aria-live="polite"></ul>
+    </section>
+  </main>
+  <template id="alert-template">
+    <li class="panel alert">
+      <div class="alert-header">
+        <h3>Cambio de avalúo fiscal</h3>
+        <span class="simulation">Simulación</span>
+      </div>
+      <p class="muted" data-field="property"></p>
+      <dl class="details">
+        <div>
+          <dt>Avalúo anterior</dt><dd data-field="before"></dd>
+          <dd class="period" data-field="before-period"></dd>
+        </div>
+        <div>
+          <dt>Avalúo nuevo</dt><dd data-field="after"></dd>
+          <dd class="period" data-field="after-period"></dd>
+        </div>
+      </dl>
+      <p data-field="next"></p>
+      <p class="muted" data-field="source"></p>
+    </li>
+  </template>
+</body>
+</html>
