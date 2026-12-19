@@ -374,6 +374,184 @@ class ParticipantOpsTests(unittest.TestCase):
         self.assertEqual(plan["activeProfile"], "fuji-c-chain")
         self.assertEqual(plan["planHash"] if "planHash" in plan else ops.PLAN_HASH, ops.PLAN_HASH)
 
+    def test_b01_gas_price_increase_adjusts_reservation(self):
+        with patch.object(ops, "_run", side_effect=self.fake_run):
+            self.bind(ACTOR, REQUESTER, self.fake_run)
+            intent = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+        reserved_before = ops.journal().reserved_wei()
+        higher = {
+            **SIM, "from": REQUESTER,
+            "fee": {**SIM["fee"], "gasPrice": "26000000000", "maxFeeWei": "4013672000000000", "withinBudget": True},
+        }
+        def fake(command, payload=None):
+            if command == "revalidate":
+                return higher
+            return self.fake_run(command, payload)
+        with patch.object(ops, "_run", side_effect=fake):
+            checked = ops.revalidate(ACTOR, intent["intentId"], REQUESTER, 43113)
+        self.assertEqual(checked["maxFeeWei"], "4013672000000000")
+        self.assertGreater(ops.journal().reserved_wei(), reserved_before)
+        self.assertEqual(ops.journal().reserved_wei(), 4013672000000000)
+        self.assertFalse(checked["signatureRequested"])
+
+    def test_b01_aggregate_reservation_blocks_revalidation(self):
+        with patch.object(ops, "_run", side_effect=self.fake_run):
+            self.bind(ACTOR, REQUESTER, self.fake_run)
+            intent = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+        ops.journal().set_budget(ops.MAX_AGGREGATE_WEI - 1000, ops.journal().reserved_wei())
+        higher = {
+            **SIM, "from": REQUESTER,
+            "fee": {**SIM["fee"], "gasPrice": "26000000000", "maxFeeWei": "4013672000000000", "withinBudget": True},
+        }
+        def fake(command, payload=None):
+            if command == "revalidate":
+                return higher
+            return self.fake_run(command, payload)
+        with patch.object(ops, "_run", side_effect=fake):
+            with self.assertRaises(OpsError) as raised:
+                ops.revalidate(ACTOR, intent["intentId"], REQUESTER, 43113)
+        self.assertEqual(raised.exception.code, "aggregate_fee_limit")
+
+    def test_b01_reverted_fee_is_counted_once(self):
+        ops.STORE.operations["R1"] = {
+            "status": "SUBMITTED", "txHash": "0x" + "44" * 32, "from": REQUESTER,
+            "nonce": 0, "to": SIM["to"], "data": SIM["data"],
+        }
+        receipt = {"status": "REVERTED", "txHash": "0x" + "44" * 32, "feeWei": "2000", "blockNumber": 9}
+        with patch.object(ops, "_run", return_value=receipt):
+            first = ops.reconcile(ACTOR, "R1")
+            second = ops.reconcile(ACTOR, "R1")
+        self.assertEqual(first["status"], "REVERTED")
+        self.assertEqual(second["status"], "REVERTED")
+        self.assertEqual(ops.journal().spent_wei(), 2000)
+
+    def test_b02_repeated_report_keeps_confirmed_receipt(self):
+        with patch.object(ops, "_run", side_effect=self.fake_run):
+            self.bind(ACTOR, REQUESTER, self.fake_run)
+            intent = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+        tx_hash = "0x" + "55" * 32
+        receipt = {"status": "CONFIRMED", "txHash": tx_hash, "feeWei": "1500", "blockNumber": 3, "state": {}}
+        with patch.object(ops, "submit_allowed", return_value=True):
+            with patch.object(ops, "_run", side_effect=lambda command, payload=None: receipt if command == "reconcile" else self.fake_run(command, payload)):
+                first = ops.report_submission(ACTOR, intent["intentId"], {
+                    "account": REQUESTER, "chainId": 43113, "txHash": tx_hash,
+                })
+                second = ops.report_submission(ACTOR, intent["intentId"], {
+                    "account": REQUESTER, "chainId": 43113, "txHash": tx_hash,
+                })
+        self.assertEqual(first["status"], "CONFIRMED")
+        self.assertEqual(second["status"], "CONFIRMED")
+        self.assertEqual(ops.journal().spent_wei(), 1500)
+
+    def test_b02_stale_intent_cannot_mutate_later_operation(self):
+        with patch.object(ops, "_run", side_effect=self.fake_run):
+            self.bind(ACTOR, REQUESTER, self.fake_run)
+            first = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+            ops.reject_signature(ACTOR, first["intentId"], REQUESTER, 43113)
+            record = ops.journal().operation("R1")
+            record["status"] = "READY"
+            record["intent_id"] = None
+            ops.journal().save_operation(record)
+            second = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+            with self.assertRaises(OpsError) as raised:
+                ops.reject_signature(ACTOR, first["intentId"], REQUESTER, 43113)
+        self.assertEqual(raised.exception.code, "intent_stale")
+        self.assertEqual(ops.journal().operation("R1")["intent_id"], second["intentId"])
+
+    def test_b02_concurrent_rejects_are_exclusive(self):
+        with patch.object(ops, "_run", side_effect=self.fake_run):
+            self.bind(ACTOR, REQUESTER, self.fake_run)
+            intent = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+        results = []
+
+        def worker():
+            try:
+                results.append(ops.reject_signature(ACTOR, intent["intentId"], REQUESTER, 43113)["status"])
+            except OpsError as error:
+                results.append(error.code)
+
+        threads = [Thread(target=worker) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(results.count("SIGNATURE_REJECTED"), 1)
+        self.assertEqual(len(results), 2)
+
+    def test_b03_budget_violation_keeps_mined_fee(self):
+        ops.STORE.operations["R1"] = {
+            "status": "SUBMITTED", "txHash": "0x" + "66" * 32, "from": REQUESTER,
+            "nonce": 0, "to": SIM["to"], "data": SIM["data"],
+        }
+        receipt = {
+            "status": "UNCERTAIN", "reason": "PARAM_OR_BUDGET_VIOLATION",
+            "txHash": "0x" + "66" * 32, "feeWei": "3000", "blockNumber": 4, "paramViolation": True,
+        }
+        with patch.object(ops, "_run", return_value=receipt):
+            result = ops.reconcile(ACTOR, "R1")
+        self.assertEqual(result["status"], "UNCERTAIN")
+        self.assertEqual(ops.journal().operation("R1")["tx_hash"], "0x" + "66" * 32)
+        self.assertEqual(ops.journal().spent_wei(), 3000)
+
+    def test_b04_recover_lost_tx_hash(self):
+        with patch.object(ops, "_run", side_effect=self.fake_run):
+            self.bind(ACTOR, REQUESTER, self.fake_run)
+            intent = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+            ops.mark_uncertain(ACTOR, intent["intentId"], REQUESTER, 43113)
+        reserved = ops.journal().reserved_wei()
+        self.assertGreater(reserved, 0)
+        tx_hash = "0x" + "77" * 32
+        def fake(command, payload=None):
+            if command == "tx":
+                return {"from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"], "chainId": 43113}
+            if command == "reconcile":
+                return {"status": "CONFIRMED", "txHash": tx_hash, "feeWei": "1100", "blockNumber": 5, "state": {}}
+            return self.fake_run(command, payload)
+        with patch.object(ops, "_run", side_effect=fake):
+            recovered = ops.recover_submission(ACTOR, intent["intentId"], REQUESTER, 43113, tx_hash)
+        self.assertEqual(recovered["status"], "CONFIRMED")
+        self.assertEqual(ops.journal().spent_wei(), 1100)
+
+    def test_b04_restart_keeps_uncertain_reservation(self):
+        with patch.object(ops, "_run", side_effect=self.fake_run):
+            self.bind(ACTOR, REQUESTER, self.fake_run)
+            intent = ops.create_intent(ACTOR, "R1", REQUESTER, 43113)
+            ops.mark_uncertain(ACTOR, intent["intentId"], REQUESTER, 43113)
+        reserved = ops.journal().reserved_wei()
+        ops.journal().close()
+        ops.open_journal(self.journal)
+        self.assertEqual(ops.journal().operation("R1")["status"], "UNCERTAIN")
+        self.assertEqual(ops.journal().reserved_wei(), reserved)
+        expired = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        record = ops.journal().operation("R1")
+        record["expires_at"] = expired
+        ops.journal().save_operation(record)
+        ops.expire_stale()
+        self.assertEqual(ops.journal().operation("R1")["status"], "UNCERTAIN")
+        self.assertEqual(ops.journal().reserved_wei(), reserved)
+
+    def test_b05_anvil_journal_rejected_in_fuji_context(self):
+        fixture = Path(self.tmp.name) / "fixture.json"
+        fixture.write_text(json.dumps({
+            "profiles": {"profiles": {"fuji-fojasia-institutional": {"rpcUrl": "http://127.0.0.1:8545"}}},
+            "deployment": {"deploymentId": "anvil-fia-080-r4-ops", "environment": "anvil"},
+        }))
+        anvil_path = str(Path(self.tmp.name) / "anvil.sqlite")
+        with patch.dict(os.environ, {"FOJASIA_OPS_FIXTURE": str(fixture), "FOJASIA_OPS_JOURNAL": anvil_path}):
+            journal = OpsJournal(anvil_path)
+            self.assertEqual(journal.identity()["environment"], "anvil")
+            journal.close()
+        with self.assertRaises(Exception) as raised:
+            OpsJournal(anvil_path)
+        self.assertEqual(raised.exception.code, "journal_identity_mismatch")
+
+    def test_b05_world_writable_journal_is_rejected(self):
+        path = Path(self.journal)
+        path.chmod(0o666)
+        with self.assertRaises(Exception) as raised:
+            OpsJournal(str(path))
+        self.assertEqual(raised.exception.code, "journal_permissions")
+
     def fake_run(self, command, payload=None):
         payload = payload or {}
         if command == "catalog":

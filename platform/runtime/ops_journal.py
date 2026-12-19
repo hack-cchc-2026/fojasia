@@ -2,15 +2,21 @@
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from hashlib import sha256
 from pathlib import Path
+from threading import RLock
+from urllib.parse import urlparse
 import json
 import os
 import sqlite3
+import stat
 import tempfile
-from threading import RLock
 
 
 ACTIVE = ("AWAITING_SIGNATURE", "SUBMITTED", "PENDING", "UNCERTAIN")
+SCHEMA_VERSION = "r4.2"
+PLAN_HASH = "3b887b74990630017a7e784952202b5c0b77681b70df1d161b9736f657aa1527"
+FUJI_DEPLOYMENT_ID = "df7306cd-020d-4e30-8161-09f74ec16ddb"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS operations (
   operation_id TEXT PRIMARY KEY,
@@ -82,11 +88,26 @@ CREATE TABLE IF NOT EXISTS transitions (
   actor TEXT,
   at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fees (
+  tx_hash TEXT PRIMARY KEY,
+  operation_id TEXT NOT NULL,
+  intent_id TEXT,
+  attempt INTEGER NOT NULL,
+  fee_wei TEXT NOT NULL,
+  status TEXT NOT NULL,
+  recorded_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
 """
+
+
+class JournalError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
 
 def journal_path():
@@ -106,12 +127,63 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def current_identity():
+    fixture = os.environ.get("FOJASIA_OPS_FIXTURE")
+    if fixture:
+        payload = json.loads(Path(fixture).read_text())
+        rpc = payload["profiles"]["profiles"]["fuji-fojasia-institutional"]["rpcUrl"]
+        host = urlparse(rpc).hostname
+        if host not in {"127.0.0.1", "::1"}:
+            raise JournalError("journal_environment_mismatch")
+        deployment = payload["deployment"]
+        identity = sha256(json.dumps(deployment, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "deployment_id": deployment.get("deploymentId") or "anvil-fia-080-r4-ops",
+            "plan_hash": PLAN_HASH,
+            "chain_id": "43113",
+            "environment": "anvil",
+            "deployment_identity": identity,
+        }
+    descriptor = Path(__file__).resolve().parents[2] / "blockchain/deployments/fuji-c-chain/fojasia-institutional/deployment.json"
+    identity = sha256(descriptor.read_bytes()).hexdigest()
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "deployment_id": FUJI_DEPLOYMENT_ID,
+        "plan_hash": PLAN_HASH,
+        "chain_id": "43113",
+        "environment": "fuji",
+        "deployment_identity": identity,
+    }
+
+
+def _assert_safe_path(path):
+    if path.is_symlink() or path.parent.is_symlink():
+        raise JournalError("journal_path_unsafe")
+    resolved = path.resolve()
+    if ".." in path.parts:
+        raise JournalError("journal_path_unsafe")
+    parent = resolved.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    mode = parent.stat().st_mode
+    if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+        raise JournalError("journal_permissions")
+    if resolved.exists():
+        if resolved.is_symlink() or not resolved.is_file():
+            raise JournalError("journal_path_unsafe")
+        file_mode = resolved.stat().st_mode
+        if file_mode & stat.S_IWOTH:
+            raise JournalError("journal_permissions")
+
+
 class OpsJournal:
     def __init__(self, path=None):
         self.path = Path(path) if path else journal_path()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        _assert_safe_path(self.path)
         self.lock = RLock()
         self._connect()
+        self._bind_identity()
+        self._harden()
 
     def _connect(self):
         self.db = sqlite3.connect(self.path, timeout=10, isolation_level=None, check_same_thread=False)
@@ -123,16 +195,45 @@ class OpsJournal:
             self.db.execute("INSERT INTO meta(key, value) VALUES ('spent_wei', '0')")
             self.db.execute("INSERT INTO meta(key, value) VALUES ('reserved_wei', '0')")
 
+    def _harden(self):
+        parent = self.path.parent.resolve()
+        system_tmp = Path(tempfile.gettempdir()).resolve()
+        if parent not in {Path("/tmp").resolve(), system_tmp}:
+            os.chmod(parent, 0o700)
+        if self.path.exists():
+            os.chmod(self.path, 0o600)
+
+    def _bind_identity(self):
+        expected = current_identity()
+        stored = {row["key"]: row["value"] for row in self.db.execute("SELECT key, value FROM meta")}
+        identity_keys = tuple(expected)
+        populated = self.db.execute("SELECT COUNT(*) AS n FROM operations").fetchone()["n"]
+        populated += self.db.execute("SELECT COUNT(*) AS n FROM intents").fetchone()["n"]
+        if any(key in stored for key in identity_keys):
+            for key, value in expected.items():
+                if stored.get(key) != value:
+                    raise JournalError("journal_identity_mismatch")
+            return
+        if populated:
+            raise JournalError("journal_identity_mismatch")
+        for key, value in expected.items():
+            self.db.execute("INSERT INTO meta(key, value) VALUES (?, ?)", (key, value))
+
+    def identity(self):
+        with self.lock:
+            return {row["key"]: row["value"] for row in self.db.execute("SELECT key, value FROM meta")}
+
     def close(self):
         self.db.close()
 
     def reopen(self):
         self.close()
         self._connect()
+        self._bind_identity()
 
     def reset(self):
         with self.transaction():
-            for table in ("operations", "intents", "challenges", "bindings", "transitions"):
+            for table in ("operations", "intents", "challenges", "bindings", "transitions", "fees"):
                 self.db.execute(f"DELETE FROM {table}")
             self.db.execute("UPDATE meta SET value='0' WHERE key IN ('spent_wei', 'reserved_wei')")
 
@@ -148,37 +249,66 @@ class OpsJournal:
                 raise
 
     def spent_wei(self):
-        return int(self.db.execute("SELECT value FROM meta WHERE key='spent_wei'").fetchone()["value"])
+        with self.lock:
+            return int(self.db.execute("SELECT value FROM meta WHERE key='spent_wei'").fetchone()["value"])
 
     def reserved_wei(self):
-        return int(self.db.execute("SELECT value FROM meta WHERE key='reserved_wei'").fetchone()["value"])
+        with self.lock:
+            return int(self.db.execute("SELECT value FROM meta WHERE key='reserved_wei'").fetchone()["value"])
 
     def set_budget(self, spent, reserved):
-        self.db.execute("UPDATE meta SET value=? WHERE key='spent_wei'", (str(spent),))
-        self.db.execute("UPDATE meta SET value=? WHERE key='reserved_wei'", (str(reserved),))
+        with self.lock:
+            self.db.execute("UPDATE meta SET value=? WHERE key='spent_wei'", (str(spent),))
+            self.db.execute("UPDATE meta SET value=? WHERE key='reserved_wei'", (str(reserved),))
+
+    def fee(self, tx_hash):
+        with self.lock:
+            row = self.db.execute("SELECT * FROM fees WHERE tx_hash=?", (tx_hash,)).fetchone()
+            return dict(row) if row else None
+
+    def record_fee(self, tx_hash, operation_id, intent_id, fee_wei, status):
+        with self.lock:
+            existing = self.db.execute("SELECT * FROM fees WHERE tx_hash=?", (tx_hash,)).fetchone()
+            if existing:
+                return False
+            attempt = self.db.execute(
+                "SELECT COUNT(*) AS n FROM fees WHERE operation_id=?", (operation_id,),
+            ).fetchone()["n"] + 1
+            self.db.execute(
+                "INSERT INTO fees(tx_hash, operation_id, intent_id, attempt, fee_wei, status, recorded_at) VALUES (?,?,?,?,?,?,?)",
+                (tx_hash, operation_id, intent_id, attempt, str(fee_wei), status, _now()),
+            )
+            return True
 
     def operation(self, operation_id):
-        row = self.db.execute("SELECT * FROM operations WHERE operation_id=?", (operation_id,)).fetchone()
-        return dict(row) if row else None
+        with self.lock:
+            row = self.db.execute("SELECT * FROM operations WHERE operation_id=?", (operation_id,)).fetchone()
+            return dict(row) if row else None
 
     def operations(self):
-        return {row["operation_id"]: dict(row) for row in self.db.execute("SELECT * FROM operations")}
+        with self.lock:
+            return {row["operation_id"]: dict(row) for row in self.db.execute("SELECT * FROM operations")}
 
     def intent(self, intent_id):
-        row = self.db.execute("SELECT * FROM intents WHERE intent_id=?", (intent_id,)).fetchone()
-        if not row:
-            return None
-        payload = json.loads(row["payload"])
-        payload.update({
-            "intentId": row["intent_id"], "operationId": row["operation_id"], "actor": row["actor"],
-            "organizationId": row["organization_id"], "scope": row["scope"], "account": row["wallet"],
-            "role": row["role"], "status": row["status"], "expiresAt": row["expires_at"],
-            "signatureRequested": bool(row["signature_requested"]),
-            "chainId": payload.get("chainId", 43113),
-        })
-        return payload
+        with self.lock:
+            row = self.db.execute("SELECT * FROM intents WHERE intent_id=?", (intent_id,)).fetchone()
+            if not row:
+                return None
+            payload = json.loads(row["payload"])
+            payload.update({
+                "intentId": row["intent_id"], "operationId": row["operation_id"], "actor": row["actor"],
+                "organizationId": row["organization_id"], "scope": row["scope"], "account": row["wallet"],
+                "role": row["role"], "status": row["status"], "expiresAt": row["expires_at"],
+                "signatureRequested": bool(row["signature_requested"]),
+                "chainId": payload.get("chainId", 43113),
+            })
+            return payload
 
     def save_operation(self, record):
+        with self.lock:
+            return self._save_operation(record)
+
+    def _save_operation(self, record):
         current = self.operation(record["operation_id"])
         now = _now()
         fields = {
@@ -226,6 +356,10 @@ class OpsJournal:
             )
 
     def save_intent(self, intent):
+        with self.lock:
+            self._save_intent(intent)
+
+    def _save_intent(self, intent):
         self.db.execute(
             """INSERT INTO intents(intent_id, operation_id, actor, organization_id, scope, wallet, role, payload, status, expires_at, signature_requested, created_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
@@ -239,39 +373,59 @@ class OpsJournal:
         )
 
     def active_intent(self, operation_id):
-        row = self.db.execute(
-            "SELECT intent_id FROM intents WHERE operation_id=? AND status='AWAITING_SIGNATURE'",
-            (operation_id,),
-        ).fetchone()
-        return self.intent(row["intent_id"]) if row else None
+        with self.lock:
+            row = self.db.execute(
+                "SELECT intent_id FROM intents WHERE operation_id=? AND status='AWAITING_SIGNATURE'",
+                (operation_id,),
+            ).fetchone()
+            return self.intent(row["intent_id"]) if row else None
 
     def save_challenge(self, challenge):
-        self.db.execute(
+        with self.lock:
+            self.db.execute(
             "INSERT INTO challenges(nonce, actor, organization_id, account, message, expires_at, used) VALUES (?,?,?,?,?,?,0)",
-            (challenge["nonce"], challenge["actor"], challenge["organizationId"], challenge["account"],
-             challenge["message"], challenge["expiresAt"]),
-        )
+                (challenge["nonce"], challenge["actor"], challenge["organizationId"], challenge["account"],
+                 challenge["message"], challenge["expiresAt"]),
+            )
 
     def challenge(self, nonce):
-        row = self.db.execute("SELECT * FROM challenges WHERE nonce=?", (nonce,)).fetchone()
-        return dict(row) if row else None
+        with self.lock:
+            row = self.db.execute("SELECT * FROM challenges WHERE nonce=?", (nonce,)).fetchone()
+            return dict(row) if row else None
 
     def consume_challenge(self, nonce):
-        self.db.execute("UPDATE challenges SET used=1 WHERE nonce=?", (nonce,))
+        with self.lock:
+            self.db.execute("UPDATE challenges SET used=1 WHERE nonce=?", (nonce,))
 
     def save_binding(self, binding):
-        self.db.execute(
+        with self.lock:
+            self.db.execute(
             """INSERT INTO bindings(actor, organization_id, account, role, expires_at, nonce)
                VALUES (?,?,?,?,?,?)
                ON CONFLICT(actor) DO UPDATE SET organization_id=excluded.organization_id, account=excluded.account,
                role=excluded.role, expires_at=excluded.expires_at, nonce=excluded.nonce""",
-            (binding["actor"], binding["organizationId"], binding["account"], binding.get("role"),
-             binding["expiresAt"], binding["nonce"]),
-        )
+                (binding["actor"], binding["organizationId"], binding["account"], binding.get("role"),
+                 binding["expiresAt"], binding["nonce"]),
+            )
 
     def binding(self, actor):
-        row = self.db.execute("SELECT * FROM bindings WHERE actor=?", (actor,)).fetchone()
-        return dict(row) if row else None
+        with self.lock:
+            row = self.db.execute("SELECT * FROM bindings WHERE actor=?", (actor,)).fetchone()
+            return dict(row) if row else None
 
 
-JOURNAL = OpsJournal()
+def open_checked_journal(path=None):
+    try:
+        return OpsJournal(path)
+    except JournalError:
+        raise
+
+
+JOURNAL = None
+
+
+def ensure_journal():
+    global JOURNAL
+    if JOURNAL is None:
+        JOURNAL = open_checked_journal()
+    return JOURNAL

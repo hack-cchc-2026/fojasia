@@ -83,7 +83,10 @@ class AnvilParticipantOpsTests(unittest.TestCase):
     def send(self, role, intent):
         result = subprocess.run(
             ["node", "scripts/anvil-send-intent.mjs", self.fixture_file.name, role,
-             json.dumps({"to": intent["to"], "data": intent["data"], "nonce": intent["nonce"], "gasLimit": intent["gasLimit"]})],
+             json.dumps({
+                 "to": intent["to"], "data": intent["data"], "nonce": intent["nonce"],
+                 "gasLimit": intent["gasLimit"], "gasPrice": intent["gasPrice"],
+             })],
             cwd=GATEWAY, capture_output=True, text=True, timeout=30, check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -164,8 +167,24 @@ class AnvilParticipantOpsTests(unittest.TestCase):
         status = {item["id"]: item["status"] for item in catalog["operations"]}
         self.assertEqual(status["R2"], "LOCKED")
 
+    def recover_lost_hash(self, operation_id, role):
+        account = self.fixture["deployment"]["roles"].get(role) or self.fixture["deployment"]["registrar"]
+        self.bind(role, account)
+        intent = ops.create_intent(ACTOR, operation_id, account, 43113)
+        checked = ops.revalidate(ACTOR, intent["intentId"], account, 43113)
+        tx_hash = self.send(role, checked)
+        ops.mark_uncertain(ACTOR, intent["intentId"], account, 43113)
+        reserved = ops.journal().reserved_wei()
+        ops.journal().close()
+        ops.open_journal(self.journal)
+        self.assertEqual(ops.journal().operation(operation_id)["status"], "UNCERTAIN")
+        self.assertEqual(ops.journal().reserved_wei(), reserved)
+        recovered = ops.recover_submission(ACTOR, intent["intentId"], account, 43113, tx_hash)
+        self.assertEqual(recovered["status"], "CONFIRMED", recovered)
+        return recovered
+
     def test_t14_t15_t37_t38_complete_rejection_and_approval_on_anvil(self):
-        self.execute("R1", "requester")
+        self.recover_lost_hash("R1", "requester")
         self.execute("R2", "source")
         self.execute("R3", "receiver")
         rejected = self.execute("R4", "reviewer")
@@ -219,5 +238,7 @@ class AnvilParticipantOpsTests(unittest.TestCase):
         result = ops._run("reconcile", {
             "operationId": "R1", "txHash": tx_hash, "from": account,
             "nonce": nonce, "to": prepared["to"], "data": prepared["data"],
+            "gasLimit": 154372, "gasPrice": prepared["gasPrice"], "maxFeeWei": prepared["maxFeeWei"],
         })
         self.assertEqual(result["status"], "REVERTED")
+        self.assertTrue(result.get("feeWei"))

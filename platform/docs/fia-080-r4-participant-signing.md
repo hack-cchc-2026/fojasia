@@ -1,6 +1,6 @@
-# FIA-080-R4.1 · Interfaz de firma de participantes
+# FIA-080-R4.2 · Interfaz de firma de participantes
 
-Esta fase cierra los hallazgos F01–F07 sobre la interfaz R4. No autoriza
+Esta fase cierra los hallazgos residuales B01–B05 sobre R4.1. No autoriza
 escrituras en Fuji, no fusiona el PR y no cierra #80, #31 ni #34.
 
 ## Arquitectura
@@ -37,9 +37,17 @@ conozca el UUID.
 PostgreSQL de CN-00 pertenece al paquete fijado de Platform y los journals
 de despliegue, smoke y gateway histórico no deben reutilizarse.
 
-El journal persiste deployment, planHash, operación, intención, actor,
+El journal persiste schema version, deployment ID, planHash, chain ID,
+entorno, identidad verificable del despliegue, operación, intención, actor,
 wallet, nonce, calldata, gas, comisión, recibo, bloque, transiciones y
-conciliación. No almacena claves, semillas ni material de firma.
+conciliación. Anvil y Fuji quedan separados aunque ambos usen chain ID
+43113. Un journal incompatible se rechaza. No se modifican journals
+históricos. No almacena claves, semillas ni material de firma.
+
+La reserva se recalcula en la revalidación dentro de una transacción
+SQLite. `spent + reserved` no puede superar 0.11 AVAX. Las comisiones de
+transacciones confirmadas y revertidas se contabilizan una sola vez por
+`txHash`. A5 y A6 entran en el presupuesto consolidado.
 
 ## Validación y conciliación
 
@@ -54,11 +62,21 @@ campos en su interfaz, Platform no puede impedirlo; el envío Fuji sigue
 bloqueado. El backend tampoco puede impedir una transacción que el
 titular envíe fuera de Platform.
 
-La conciliación exige chain, recibo, remitente, nonce, destino, calldata,
-valor cero, bloque canónico, eventos con argumentos completos y estado
-en ese bloque. A5/A6 comprueban referenceId, versión, digest,
+La conciliación exige chain, hash de transacción y recibo, correspondencia
+de bloques, remitente, nonce, destino, calldata, valor cero, gas autorizado
+frente al gas efectivo, parámetros de comisión según el tipo EVM, comisión
+efectiva, presupuesto de la intención, bloque canónico, eventos con
+argumentos completos y estado en ese bloque. Tras las lecturas de estado se
+vuelve a comprobar el hash del bloque. Los parámetros dinámicos se leen en
+el bloque del recibo. A5/A6 comprueban referenceId, versión, digest,
 `DocumentRegistered` y `getHash`. A7 comprueba `ManifestClosed` y
 `CaseClosed`. No hay retransmisión automática.
+
+Si Core Wallet modifica parámetros fuera de lo autorizado, se registra la
+evidencia, se conservan los costes reales y se bloquea la continuación.
+
+La recuperación de un `txHash` perdido está en
+`platform/docs/fia-080-r4-2-recovery.md`.
 
 ## Registrar
 
@@ -79,6 +97,7 @@ Anvil en loopback y wallets sintéticas.
 - Anvil: `platform/runtime/test_participant_ops_anvil.py`
 - FastAPI real: `platform/tests/test_fia080_r4_1_fastapi.py` con
   `FOJASIA_FASTAPI_URL` y `FOJASIA_CONFIG`
+- Recuperación CTO: `platform/docs/fia-080-r4-2-recovery.md`
 - Chromium: `platform/tests/browser_participant_ops.py`
 - Lecturas Fuji: solo observación
 - Core Wallet real: `NOT_RUN` si la extensión no está disponible

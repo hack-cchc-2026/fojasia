@@ -15,8 +15,10 @@ ensure(Number.isInteger(index), 'UNKNOWN_ROLE');
 const provider = new JsonRpcProvider(rpcUrl, 43113, { staticNetwork: true });
 ensure(await provider.send('eth_chainId', []) === '0xa869', 'WRONG_CHAIN');
 const signer = await provider.getSigner(index);
+ensure(payload.gasPrice, 'GAS_PRICE_REQUIRED');
 const tx = await signer.sendTransaction({
   to: payload.to, data: payload.data, value: 0, nonce: payload.nonce, gasLimit: payload.gasLimit,
+  gasPrice: payload.gasPrice, type: 0,
 });
 console.log(tx.hash);
 try { await tx.wait(); }

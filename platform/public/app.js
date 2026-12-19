@@ -605,6 +605,7 @@
           ${button("Simular", "ops-simulate", !simulate, item.id)}
           ${button("Solicitar firma", "ops-sign", !ready, item.id)}
         </div>
+        ${item.status === "UNCERTAIN" && item.intentId ? `<div class="rowflex wrap gap"><input data-recover-hash="${escape(item.id)}" placeholder="Hash de transacción" autocomplete="off"><button class="secondary" data-action="ops-recover" data-operation="${escape(item.id)}" data-intent="${escape(item.intentId)}">Incorporar hash</button></div><p>La operación está incierta. No repetir el envío. Incorporar el hash solo con la credencial autorizada.</p>` : ""}
         ${item.status === "READY" && !item.submitAllowed ? "<p>El envío Fuji permanece bloqueado por el servidor.</p>" : ""}
       </article>`;
     }).join("");
@@ -710,6 +711,19 @@
     if (action === "ops-disconnect") {
       disconnectWallet();
       render();
+      return;
+    }
+    if (action === "ops-recover") {
+      void perform(async () => {
+        if (!wallet.account || wallet.chainId !== 43113) throw {status: 409, code: "wrong_chain"};
+        const field = app.querySelector(`[data-recover-hash="${target.dataset.operation}"]`);
+        const txHash = (field?.value || "").trim();
+        await api(opsRoute + "/intents/recover", {method: "POST", body: {
+          intentId: target.dataset.intent, account: wallet.account, chainId: 43113, txHash,
+        }});
+        opsMessage = "Hash incorporado. Se conciliará sin retransmitir.";
+        await loadOperations();
+      });
       return;
     }
     if (action === "ops-simulate" || action === "ops-sign") {

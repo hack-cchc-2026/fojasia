@@ -436,7 +436,7 @@ function stateConfirms(operationId, state) {
   return false;
 }
 
-async function expectedEventArgs(operationId, prepared, data) {
+async function expectedEventArgs(operationId, prepared, data, blockTag = 'latest') {
   const ids = SCENARIO[prepared.spec.scenario];
   const deployment = prepared.deployment;
   if (operationId.endsWith('1')) {
@@ -458,13 +458,33 @@ async function expectedEventArgs(operationId, prepared, data) {
   }
   if (operationId === 'A7') {
     const manifests = loadedContracts(deployment).ManifestRegistry;
-    const preimage = (await read(prepared.rpc, manifests, 'manifestBytes', [ids.handoffId, ids.manifestReference]))[0];
+    const preimage = (await read(prepared.rpc, manifests, 'manifestBytes', [ids.handoffId, ids.manifestReference], blockTag))[0];
     return { from: prepared.from, digest: sha256(preimage) };
   }
   return { from: prepared.from };
 }
 
-async function reconcile({ operationId, txHash, from, nonce, to, data }) {
+function txType(tx) {
+  if (tx.type === undefined || tx.type === null) return 0;
+  return Number(BigInt(tx.type));
+}
+
+function feeParamsOk(tx, gasPrice) {
+  const type = txType(tx);
+  if (type === 0 || type === 1) {
+    if (tx.gasPrice === undefined || tx.gasPrice === null) return false;
+    if (gasPrice && BigInt(tx.gasPrice) > BigInt(gasPrice)) return false;
+    return true;
+  }
+  if (type === 2) {
+    if (tx.maxFeePerGas == null || tx.maxPriorityFeePerGas == null) return false;
+    if (gasPrice && BigInt(tx.maxFeePerGas) > BigInt(gasPrice)) return false;
+    return true;
+  }
+  return false;
+}
+
+async function reconcile({ operationId, txHash, from, nonce, to, data, gasLimit, gasPrice, maxFeeWei }) {
   const prepared = await encodeOperation(operationId);
   const { rpc, deployment } = runtime();
   await rpc.checkChain(43113);
@@ -473,25 +493,45 @@ async function reconcile({ operationId, txHash, from, nonce, to, data }) {
   if (!tx) return { status: 'UNCERTAIN', reason: 'TX_NOT_FOUND' };
   const receipt = await rpc.call('eth_getTransactionReceipt', [txHash]);
   if (!receipt) return { status: 'PENDING', txHash, nonce: Number(BigInt(tx.nonce)) };
+  const hashOk = hex(tx.hash) === hex(txHash) && hex(receipt.transactionHash) === hex(txHash);
+  const blockPairOk = hex(tx.blockHash) === hex(receipt.blockHash)
+    && Number(BigInt(tx.blockNumber)) === Number(BigInt(receipt.blockNumber));
   const chainOk = tx.chainId === undefined || Number(BigInt(tx.chainId)) === 43113;
   const senderOk = sameAddress(tx.from, from) && sameAddress(tx.from, prepared.from);
   const destOk = sameAddress(tx.to, to) && sameAddress(tx.to, prepared.target.address);
   const dataOk = hex(tx.input) === hex(data);
   const nonceOk = Number(BigInt(tx.nonce)) === Number(nonce);
   const valueOk = BigInt(tx.value) === 0n;
-  if (!chainOk || !senderOk || !destOk || !dataOk || !nonceOk || !valueOk) {
-    return { status: 'UNCERTAIN', reason: 'TX_MISMATCH', txHash };
+  if (!hashOk || !blockPairOk || !chainOk || !senderOk || !destOk || !dataOk || !nonceOk || !valueOk) {
+    return { status: 'UNCERTAIN', reason: 'TX_MISMATCH', txHash, mined: true };
   }
   const block = await rpc.call('eth_getBlockByNumber', [receipt.blockNumber, false]);
   if (!block || hex(block.hash) !== hex(receipt.blockHash) || Number(BigInt(block.number)) !== Number(BigInt(receipt.blockNumber))) {
     return { status: 'NOT_VERIFIABLE', reason: 'NON_CANONICAL_BLOCK', txHash, blockNumber: Number(BigInt(receipt.blockNumber)), blockHash: receipt.blockHash };
   }
+  const authorizedGas = BigInt(gasLimit ?? prepared.gasLimit);
+  const gasUsedOk = BigInt(receipt.gasUsed) <= authorizedGas;
+  const gasOk = prepared.spec.custody === 'institutional'
+    ? gasUsedOk
+    : gasUsedOk && BigInt(tx.gas) <= authorizedGas;
+  const paramsOk = feeParamsOk(tx, gasPrice);
+  const fee = (BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice ?? tx.gasPrice ?? tx.maxFeePerGas ?? 0)).toString();
+  const budgetOk = (!maxFeeWei || BigInt(fee) <= BigInt(maxFeeWei)) && BigInt(fee) <= MAX_TX_FEE;
   const contracts = loadedContracts(deployment);
   const ids = SCENARIO[prepared.spec.scenario];
-  const expected = await expectedEventArgs(operationId, prepared, data);
-  const eventOk = eventMatches(receipt, prepared.spec, contracts, ids, expected);
   const blockTag = receipt.blockNumber;
+  const expected = await expectedEventArgs(operationId, prepared, data, blockTag);
+  const eventOk = eventMatches(receipt, prepared.spec, contracts, ids, expected);
   const state = await resultingState(operationId, blockTag);
+  const code = await rpc.call('eth_getCode', [prepared.target.address, blockTag]);
+  const codeOk = keccak256(code).toLowerCase() === prepared.codeHash.toLowerCase();
+  const blockAfter = await rpc.call('eth_getBlockByNumber', [receipt.blockNumber, false]);
+  if (!blockAfter || hex(blockAfter.hash) !== hex(receipt.blockHash)) {
+    return {
+      status: 'NOT_VERIFIABLE', reason: 'NON_CANONICAL_BLOCK', txHash,
+      blockNumber: Number(BigInt(receipt.blockNumber)), blockHash: receipt.blockHash, feeWei: fee,
+    };
+  }
   let digestOk = true;
   if (operationId === 'A5') digestOk = hex(state.digest) === hex(ids.documentDigest);
   if (operationId === 'A6') digestOk = hex(state.digest) === hex(expected.digest);
@@ -500,10 +540,16 @@ async function reconcile({ operationId, txHash, from, nonce, to, data }) {
       && hex(state.referenceId) === hex(ids.manifestReference)
       && hex(state.digest) === hex(expected.digest);
   }
-  const confirmed = Number(receipt.status) === 1 && eventOk && digestOk && stateConfirms(operationId, state);
-  const fee = (BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice ?? tx.gasPrice ?? 0)).toString();
+  const paramViolation = !gasOk || !paramsOk || !budgetOk;
+  const confirmed = Number(receipt.status) === 1 && eventOk && digestOk && codeOk && stateConfirms(operationId, state) && !paramViolation;
+  let status = Number(receipt.status) === 1 ? (confirmed ? 'CONFIRMED' : 'UNCERTAIN') : 'REVERTED';
+  let reason = confirmed ? null : (Number(receipt.status) === 1 ? 'STATE_OR_EVENT_MISMATCH' : 'RECEIPT_REVERTED');
+  if (paramViolation) {
+    status = Number(receipt.status) === 1 ? 'UNCERTAIN' : 'REVERTED';
+    reason = 'PARAM_OR_BUDGET_VIOLATION';
+  }
   return {
-    status: Number(receipt.status) === 1 ? (confirmed ? 'CONFIRMED' : 'UNCERTAIN') : 'REVERTED',
+    status,
     txHash,
     from: tx.from,
     to: tx.to,
@@ -517,8 +563,20 @@ async function reconcile({ operationId, txHash, from, nonce, to, data }) {
     state,
     feeWei: fee,
     gasUsed: receipt.gasUsed,
+    gas: tx.gas,
+    txType: txType(tx),
+    gasPrice: tx.gasPrice ?? null,
+    maxFeePerGas: tx.maxFeePerGas ?? null,
+    maxPriorityFeePerGas: tx.maxPriorityFeePerGas ?? null,
     effectiveGasPrice: receipt.effectiveGasPrice ?? tx.gasPrice,
-    reason: confirmed ? null : (Number(receipt.status) === 1 ? 'STATE_OR_EVENT_MISMATCH' : 'RECEIPT_REVERTED'),
+    paramViolation,
+    gasOk,
+    paramsOk,
+    budgetOk,
+    authorizedGas: authorizedGas.toString(),
+    authorizedGasPrice: gasPrice ?? null,
+    authorizedMaxFeeWei: maxFeeWei ?? null,
+    reason,
   };
 }
 
@@ -610,20 +668,26 @@ async function readStdin() {
 const commands = {
   catalog,
   identify: input => identify(input.account),
-  prepare: input => encodeOperation(input.operationId).then(prepared => ({
-    operationId: prepared.operationId,
-    from: prepared.from,
-    to: prepared.target.address,
-    data: prepared.data,
-    value: '0',
-    chainId: 43113,
-    method: prepared.spec.method,
-    contract: prepared.spec.contract,
-    decoded: prepared.args.map(value => typeof value === 'bigint' ? value.toString() : value),
-    gasLimit: prepared.gasLimit,
-    planHash: PLAN_HASH,
-    custody: prepared.spec.custody,
-  })),
+  prepare: input => encodeOperation(input.operationId).then(async prepared => {
+    const quote = await feeQuote(prepared.rpc, prepared.from, prepared.target.address, prepared.data, prepared.gasLimit);
+    return {
+      operationId: prepared.operationId,
+      from: prepared.from,
+      to: prepared.target.address,
+      data: prepared.data,
+      value: '0',
+      chainId: 43113,
+      method: prepared.spec.method,
+      contract: prepared.spec.contract,
+      decoded: prepared.args.map(value => typeof value === 'bigint' ? value.toString() : value),
+      gasLimit: prepared.gasLimit,
+      gasPrice: quote.gasPrice,
+      maxFeeWei: quote.maxFeeWei,
+      estimate: quote.estimate,
+      planHash: PLAN_HASH,
+      custody: prepared.spec.custody,
+    };
+  }),
   simulate: input => simulate(input.operationId, input.from),
   revalidate: input => revalidateExact(input),
   'verify-message': input => {
@@ -645,7 +709,10 @@ const commands = {
     await rpc.checkChain(43113);
     const tx = await rpc.call('eth_getTransactionByHash', [input.txHash]);
     ensure(tx, 'TX_NOT_FOUND');
-    return { from: tx.from, nonce: Number(BigInt(tx.nonce)), to: tx.to, data: tx.input, chainId: 43113 };
+    return {
+      from: tx.from, nonce: Number(BigInt(tx.nonce)), to: tx.to, data: tx.input, chainId: 43113,
+      value: tx.value, hash: tx.hash, blockNumber: tx.blockNumber, blockHash: tx.blockHash,
+    };
   },
   nonce: async input => {
     const { rpc } = runtime();

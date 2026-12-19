@@ -34,7 +34,7 @@ from .participant_ops import (
     OpsError, bind_wallet, catalog as institutional_catalog, create_intent, feature_enabled,
     identify as identify_wallet, ingest_registrar, issue_challenge, mark_uncertain,
     observe as observe_institutional_ops, reconcile as reconcile_operation, reject_signature,
-    report_submission, revalidate as revalidate_intent, simulate_operation,
+    recover_submission, report_submission, revalidate as revalidate_intent, simulate_operation,
 )
 from .reception import reception_state
 from .workflow_plan import check_execution_tool
@@ -115,6 +115,10 @@ class SubmissionReport(IntentAction):
     txHash: str | None = Field(default=None, pattern=r"^0x[0-9a-fA-F]{64}$")
     to: str | None = Field(default=None, pattern=r"^0x[0-9a-fA-F]{40}$")
     data: str | None = Field(default=None, pattern=r"^0x[0-9a-fA-F]*$")
+
+
+class RecoveryReport(IntentAction):
+    txHash: str = Field(pattern=r"^0x[0-9a-fA-F]{64}$")
 
 
 class WalletChallenge(WalletAccount):
@@ -513,6 +517,11 @@ def create_demo_app():
     def institutional_uncertain(body: IntentAction, actor: Principal = Depends(principal)):
         require_executor(actor)
         return ops_call(lambda: mark_uncertain(actor, body.intentId, body.account, body.chainId))
+
+    @app.post("/v1/cn-00/institutional/intents/recover")
+    def institutional_recover(body: RecoveryReport, actor: Principal = Depends(principal)):
+        require_executor(actor)
+        return ops_call(lambda: recover_submission(actor, body.intentId, body.account, body.chainId, body.txHash))
 
     @app.post("/v1/cn-00/institutional/reconcile")
     def institutional_reconcile(body: IntentRequest, actor: Principal = Depends(principal)):

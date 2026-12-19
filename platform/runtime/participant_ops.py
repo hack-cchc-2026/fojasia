@@ -9,7 +9,7 @@ import json
 import os
 import subprocess
 
-from .ops_journal import ACTIVE, JOURNAL, OpsJournal
+from .ops_journal import ACTIVE, JOURNAL, JournalError, OpsJournal
 
 
 class OpsError(Exception):
@@ -99,13 +99,23 @@ def _run(command, payload=None):
 
 
 def journal():
+    global JOURNAL
+    if JOURNAL is None:
+        try:
+            JOURNAL = OpsJournal()
+        except JournalError as error:
+            raise OpsError(503, error.code) from error
     return JOURNAL
 
 
 def open_journal(path=None):
     global JOURNAL
-    JOURNAL.close()
-    JOURNAL = OpsJournal(path)
+    if JOURNAL is not None:
+        JOURNAL.close()
+    try:
+        JOURNAL = OpsJournal(path)
+    except JournalError as error:
+        raise OpsError(503, error.code) from error
     return JOURNAL
 
 
@@ -175,6 +185,8 @@ class _IntentMap(dict):
         payload.setdefault("expiresAt", (datetime.now(timezone.utc) + INTENT_TTL).isoformat())
         payload.setdefault("status", "AWAITING_SIGNATURE")
         payload.setdefault("chainId", 43113)
+        payload.setdefault("planHash", PLAN_HASH)
+        payload.setdefault("deploymentId", DEPLOYMENT_ID)
         journal().save_intent(payload)
         journal().save_operation({
             "operation_id": payload["operationId"], "status": "AWAITING_SIGNATURE",
@@ -230,6 +242,45 @@ def require_execute(actor):
     return context
 
 
+def require_reconcile(actor, record):
+    """Institutional reconcile policy.
+
+    Readers cannot reconcile. Executors may reconcile only inside their
+    organization. The owning actor may reconcile any of their operations.
+    Another executor in the same organization may reconcile only after the
+    operation left the unsigned intent stage, so recovery stays institutional
+    without letting a second actor mutate someone else's unsigned intent.
+    """
+    context = require_execute(actor)
+    if not record:
+        raise OpsError(409, "nothing_to_reconcile")
+    if record.get("organization_id") and record["organization_id"] != context["organizationId"]:
+        raise OpsError(403, "intent_scope_mismatch")
+    if record.get("actor") and record["actor"] != context["actor"]:
+        if record["status"] not in {"SUBMITTED", "PENDING", "UNCERTAIN", "NOT_VERIFIABLE", "CONFIRMED", "REVERTED"}:
+            raise OpsError(403, "intent_owner_mismatch")
+    return context
+
+
+def _assert_transition(record, intent, context, expected_statuses):
+    if not record:
+        raise OpsError(409, "operation_locked")
+    if record.get("intent_id") != intent["intentId"]:
+        raise OpsError(409, "intent_stale")
+    if record["status"] not in expected_statuses:
+        raise OpsError(409, "confirmed_immutable" if record["status"] == "CONFIRMED" else "operation_locked")
+    if record.get("actor") and record["actor"] != context["actor"]:
+        raise OpsError(403, "intent_owner_mismatch")
+    if record.get("organization_id") and record["organization_id"] != context["organizationId"]:
+        raise OpsError(403, "intent_scope_mismatch")
+    if record.get("wallet") and record["wallet"].lower() != intent["account"].lower():
+        raise OpsError(409, "account_changed")
+    if intent.get("planHash") != PLAN_HASH or intent.get("deploymentId") != DEPLOYMENT_ID:
+        raise OpsError(409, "plan_hash_mismatch")
+    if intent.get("status") not in {"AWAITING_SIGNATURE", "UNCERTAIN", "SUBMITTED", "PENDING"}:
+        raise OpsError(409, "intent_stale")
+
+
 def _confirmed(operation_id):
     record = journal().operation(operation_id)
     return bool(record and record["status"] == "CONFIRMED")
@@ -250,6 +301,8 @@ def expire_stale():
     now = _now()
     with journal().transaction():
         for operation_id, record in journal().operations().items():
+            if record["status"] == "UNCERTAIN":
+                continue
             if record["status"] != "AWAITING_SIGNATURE" or not record.get("expires_at"):
                 continue
             if _parse_time(record["expires_at"]) > now:
@@ -302,6 +355,7 @@ def catalog():
             **spec,
             "status": operation_status(spec),
             "txHash": record.get("tx_hash"),
+            "intentId": record.get("intent_id"),
             "receipt": receipt,
             "submitAllowed": submit_allowed() and spec["custody"] == "participant" and spec["role"] in WRITE_ROLES,
         })
@@ -565,6 +619,8 @@ def revalidate(actor, intent_id, account, chain_id):
         raise OpsError(409, "intent_expired")
     if intent["planHash"] != PLAN_HASH or canonical_plan_hash() != PLAN_HASH:
         raise OpsError(409, "plan_hash_mismatch")
+    if intent.get("status") != "AWAITING_SIGNATURE":
+        raise OpsError(409, "intent_stale")
     spec = _spec(intent["operationId"])
     if spec["status"] not in {"AWAITING_SIGNATURE", "READY"}:
         raise OpsError(409, "operation_locked")
@@ -581,60 +637,80 @@ def revalidate(actor, intent_id, account, chain_id):
         raise OpsError(409, "intent_stale")
     if checked["data"].lower() != intent["data"].lower():
         raise OpsError(409, "intent_stale")
-    if int(checked["fee"]["maxFeeWei"]) > MAX_TX_WEI:
+    new_reserved = int(checked["fee"]["maxFeeWei"])
+    if new_reserved > MAX_TX_WEI:
         raise OpsError(409, "fee_limit")
-    intent["submitAllowed"] = submit_allowed()
+    allowed = submit_allowed()
+    intent["submitAllowed"] = allowed
     intent["gasPrice"] = checked["fee"]["gasPrice"]
     intent["maxFeeWei"] = checked["fee"]["maxFeeWei"]
     intent["estimate"] = checked["fee"]["estimate"]
-    intent["signatureRequested"] = True
+    intent["signatureRequested"] = bool(allowed)
     intent["walletTx"] = {
         "from": intent["account"], "to": intent["to"], "data": intent["data"], "value": "0x0",
         "chainId": "0xa869", "nonce": hex(int(intent["nonce"])), "gas": hex(int(intent["gasLimit"])),
         "gasPrice": hex(int(checked["fee"]["gasPrice"])),
     }
     with journal().transaction():
-        journal().save_intent(intent)
+        current_intent = journal().intent(intent_id)
         record = journal().operation(intent["operationId"])
-        record["signature_requested"] = 1
+        _assert_transition(record, current_intent, context, {"AWAITING_SIGNATURE"})
+        if _parse_time(current_intent["expiresAt"]) <= _now():
+            raise OpsError(409, "intent_expired")
+        old_reserved = int(record.get("reserved_wei") or 0)
+        delta = new_reserved - old_reserved
+        spent = journal().spent_wei()
+        reserved = journal().reserved_wei()
+        if spent + reserved + max(delta, 0) > MAX_AGGREGATE_WEI or spent + reserved + delta > MAX_AGGREGATE_WEI:
+            raise OpsError(409, "aggregate_fee_limit")
+        journal().set_budget(spent, reserved + delta)
+        intent["signatureRequested"] = bool(allowed)
+        journal().save_intent(intent)
+        record["signature_requested"] = 1 if allowed else 0
         record["gas_price"] = checked["fee"]["gasPrice"]
         record["max_fee_wei"] = checked["fee"]["maxFeeWei"]
+        record["reserved_wei"] = str(new_reserved)
         journal().save_operation(record)
     return intent
 
 
 def reject_signature(actor, intent_id, account, chain_id):
-    _, intent = _owned_intent(actor, intent_id, account, chain_id)
-    record = journal().operation(intent["operationId"])
-    if record and record["status"] == "CONFIRMED":
-        raise OpsError(409, "confirmed_immutable")
-    if record and record.get("tx_hash"):
-        raise OpsError(409, "already_submitted")
+    context, intent = _owned_intent(actor, intent_id, account, chain_id)
     with journal().transaction():
-        if record:
-            _release_reservation(record)
-            record["status"] = "SIGNATURE_REJECTED"
-            journal().save_operation(record)
-        intent["status"] = "SIGNATURE_REJECTED"
-        journal().save_intent(intent)
+        current_intent = journal().intent(intent_id)
+        record = journal().operation(intent["operationId"])
+        if record and record["status"] == "CONFIRMED":
+            raise OpsError(409, "confirmed_immutable")
+        if record and record.get("tx_hash"):
+            raise OpsError(409, "already_submitted")
+        _assert_transition(record, current_intent, context, {"AWAITING_SIGNATURE"})
+        _release_reservation(record)
+        record["status"] = "SIGNATURE_REJECTED"
+        journal().save_operation(record)
+        current_intent["status"] = "SIGNATURE_REJECTED"
+        journal().save_intent(current_intent)
     return {"status": "SIGNATURE_REJECTED", "operationId": intent["operationId"]}
 
 
 def mark_uncertain(actor, intent_id, account, chain_id, reason="submission_uncertain"):
-    _, intent = _owned_intent(actor, intent_id, account, chain_id)
-    record = journal().operation(intent["operationId"]) or {}
-    if record.get("status") == "CONFIRMED":
-        raise OpsError(409, "confirmed_immutable")
+    context, intent = _owned_intent(actor, intent_id, account, chain_id)
     with journal().transaction():
+        current_intent = journal().intent(intent_id)
+        record = journal().operation(intent["operationId"]) or {}
+        if record.get("status") == "CONFIRMED":
+            raise OpsError(409, "confirmed_immutable")
+        _assert_transition(record, current_intent, context, {"AWAITING_SIGNATURE", "SUBMITTED", "PENDING", "UNCERTAIN"})
         record.update({
             "operation_id": intent["operationId"], "status": "UNCERTAIN", "intent_id": intent_id,
-            "actor": intent["actor"], "wallet": intent["account"], "nonce": intent["nonce"],
+            "actor": intent["actor"], "organization_id": intent["organizationId"], "scope": SCOPE,
+            "wallet": intent["account"], "nonce": intent["nonce"],
             "destination": intent["to"], "calldata": intent["data"], "chain_id": 43113, "value": "0",
-            "signature_requested": 1,
+            "signature_requested": 1, "reserved_wei": record.get("reserved_wei"),
         })
         journal().save_operation(record)
-        intent["status"] = "UNCERTAIN"
-        journal().save_intent(intent)
+        current_intent["status"] = "UNCERTAIN"
+        current_intent["signatureRequested"] = True
+        journal().save_intent(current_intent)
     return {
         "status": "UNCERTAIN", "operationId": intent["operationId"], "reason": reason,
         "note": "La operación quedó incierta. Conciliar antes de cualquier otra acción. No repetir el envío.",
@@ -644,7 +720,7 @@ def mark_uncertain(actor, intent_id, account, chain_id, reason="submission_uncer
 def report_submission(actor, intent_id, body):
     account = body.get("account")
     chain_id = body.get("chainId")
-    _, intent = _owned_intent(actor, intent_id, account, chain_id)
+    context, intent = _owned_intent(actor, intent_id, account, chain_id)
     spec = _spec(intent["operationId"])
     if spec["custody"] == "institutional":
         raise OpsError(403, "registrar_custody")
@@ -654,6 +730,8 @@ def report_submission(actor, intent_id, body):
     if record.get("status") == "CONFIRMED":
         if body.get("txHash") and record.get("tx_hash") and body["txHash"].lower() != record["tx_hash"].lower():
             raise OpsError(409, "confirmed_immutable")
+        if record.get("intent_id") and record.get("intent_id") != intent_id:
+            raise OpsError(409, "intent_stale")
         return {"operationId": intent["operationId"], "status": "CONFIRMED", "receipt": json.loads(record["receipt"]) if record.get("receipt") else None}
     if body.get("to") and body["to"].lower() != intent["to"].lower():
         raise OpsError(409, "destination_tampered")
@@ -663,6 +741,16 @@ def report_submission(actor, intent_id, body):
     if not isinstance(tx_hash, str) or len(tx_hash) != 66 or not tx_hash.startswith("0x"):
         return mark_uncertain(actor, intent_id, account, chain_id, "missing_tx_hash")
     with journal().transaction():
+        current_intent = journal().intent(intent_id)
+        record = journal().operation(intent["operationId"]) or {}
+        if record.get("status") == "CONFIRMED":
+            if record.get("tx_hash") and tx_hash.lower() != record["tx_hash"].lower():
+                raise OpsError(409, "confirmed_immutable")
+            stored = json.loads(record["receipt"]) if record.get("receipt") else None
+            return {"operationId": intent["operationId"], "status": "CONFIRMED", "receipt": stored}
+        _assert_transition(record, current_intent, context, {"AWAITING_SIGNATURE", "SUBMITTED", "PENDING", "UNCERTAIN"})
+        if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower() and record["status"] in {"SUBMITTED", "PENDING", "UNCERTAIN"}:
+            raise OpsError(409, "tx_hash_conflict")
         journal().save_operation({
             **record,
             "operation_id": intent["operationId"], "status": "SUBMITTED", "intent_id": intent_id,
@@ -673,7 +761,29 @@ def report_submission(actor, intent_id, body):
             "gas_price": intent.get("gasPrice"), "max_fee_wei": intent.get("maxFeeWei"),
             "reserved_wei": record.get("reserved_wei"),
         })
+        current_intent["status"] = "SUBMITTED"
+        journal().save_intent(current_intent)
     return reconcile(actor, intent["operationId"])
+
+
+def _account_mined_fee(record, result, status):
+    tx_hash = (result.get("txHash") or record.get("tx_hash") or "")
+    fee_raw = result.get("feeWei")
+    mined = status in {"CONFIRMED", "REVERTED"} or (fee_raw not in {None, ""} and result.get("blockNumber") is not None)
+    if not mined or not tx_hash:
+        return
+    fee = int(fee_raw or 0)
+    inserted = journal().record_fee(tx_hash.lower(), record["operation_id"], record.get("intent_id"), fee, status)
+    reserved = int(record.get("reserved_wei") or 0)
+    if inserted:
+        journal().set_budget(journal().spent_wei() + fee, max(0, journal().reserved_wei() - reserved))
+        record["fee_recorded"] = 1
+        record["reserved_wei"] = "0"
+        record["fee_wei"] = str(fee)
+    elif reserved:
+        journal().set_budget(journal().spent_wei(), max(0, journal().reserved_wei() - reserved))
+        record["reserved_wei"] = "0"
+        record["fee_recorded"] = 1
 
 
 def _apply_reconcile(operation_id, result, actor_id=None):
@@ -699,24 +809,24 @@ def _apply_reconcile(operation_id, result, actor_id=None):
         record["block_hash"] = result.get("blockHash")
         record["fee_wei"] = result.get("feeWei")
         record["reconciled_at"] = _now().isoformat()
+        if result.get("txHash"):
+            record["tx_hash"] = result["txHash"]
         if actor_id:
             record["actor"] = record.get("actor") or actor_id
-        if status == "CONFIRMED" and not record.get("fee_recorded"):
-            fee = int(result.get("feeWei") or 0)
-            reserved = int(record.get("reserved_wei") or 0)
-            journal().set_budget(journal().spent_wei() + fee, max(0, journal().reserved_wei() - reserved))
-            record["fee_recorded"] = 1
-            record["reserved_wei"] = "0"
-        elif status in {"REVERTED"}:
-            _release_reservation(record)
+        _account_mined_fee(record, result, status)
         journal().save_operation(record)
+        if record.get("intent_id"):
+            intent = journal().intent(record["intent_id"])
+            if intent:
+                intent["status"] = status
+                journal().save_intent(intent)
     return {"operationId": operation_id, "status": status, "receipt": result}
 
 
 def reconcile(actor, operation_id):
-    context = require_execute(actor)
     record = journal().operation(operation_id)
-    if not record or not record.get("tx_hash"):
+    context = require_reconcile(actor, record)
+    if not record.get("tx_hash"):
         raise OpsError(409, "nothing_to_reconcile")
     if record["status"] == "CONFIRMED":
         stored = json.loads(record["receipt"]) if record.get("receipt") else {}
@@ -724,9 +834,59 @@ def reconcile(actor, operation_id):
     result = _run("reconcile", {
         "operationId": operation_id, "txHash": record["tx_hash"], "from": record["wallet"],
         "nonce": record["nonce"], "to": record["destination"], "data": record["calldata"],
-        "gasLimit": record.get("gas_limit"),
+        "gasLimit": record.get("gas_limit"), "gasPrice": record.get("gas_price"),
+        "maxFeeWei": record.get("max_fee_wei"),
     })
     return _apply_reconcile(operation_id, result, context["actor"])
+
+
+def recover_submission(actor, intent_id, account, chain_id, tx_hash):
+    context, intent = _owned_intent(actor, intent_id, account, chain_id)
+    if not isinstance(tx_hash, str) or len(tx_hash) != 66 or not tx_hash.startswith("0x"):
+        raise OpsError(422, "invalid_tx_hash")
+    with journal().transaction():
+        current_intent = journal().intent(intent_id)
+        record = journal().operation(intent["operationId"]) or {}
+        if record.get("status") == "CONFIRMED":
+            if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
+                raise OpsError(409, "confirmed_immutable")
+            stored = json.loads(record["receipt"]) if record.get("receipt") else None
+            return {"operationId": intent["operationId"], "status": "CONFIRMED", "receipt": stored}
+        if record.get("status") not in {"UNCERTAIN", "SUBMITTED", "PENDING", "AWAITING_SIGNATURE"}:
+            raise OpsError(409, "operation_locked")
+        if record.get("status") == "AWAITING_SIGNATURE" and not (
+            record.get("signature_requested") or current_intent.get("signatureRequested")
+        ):
+            raise OpsError(409, "recovery_not_applicable")
+        _assert_transition(record, current_intent, context, {"UNCERTAIN", "SUBMITTED", "PENDING", "AWAITING_SIGNATURE"})
+        if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
+            raise OpsError(409, "tx_hash_conflict")
+        journal().save_operation({
+            **record,
+            "operation_id": intent["operationId"], "status": "UNCERTAIN", "intent_id": intent_id,
+            "actor": intent["actor"], "organization_id": intent["organizationId"], "scope": SCOPE,
+            "wallet": intent["account"], "role": intent["role"], "nonce": intent["nonce"],
+            "chain_id": 43113, "destination": intent["to"], "calldata": intent["data"], "value": "0",
+            "tx_hash": tx_hash, "signature_requested": 1, "gas_limit": intent["gasLimit"],
+            "gas_price": intent.get("gasPrice"), "max_fee_wei": intent.get("maxFeeWei"),
+            "reserved_wei": record.get("reserved_wei"),
+        })
+    try:
+        observed = _run("tx", {"txHash": tx_hash})
+    except OpsError:
+        return {
+            "status": "UNCERTAIN", "operationId": intent["operationId"], "reason": "tx_not_found",
+            "note": "La operación sigue incierta. No retransmitir. Conservar la reserva hasta conciliar.",
+        }
+    if observed["from"].lower() != intent["account"].lower():
+        raise OpsError(409, "tx_mismatch")
+    if int(observed["nonce"]) != int(intent["nonce"]):
+        raise OpsError(409, "tx_mismatch")
+    if observed["to"].lower() != intent["to"].lower() or observed["data"].lower() != intent["data"].lower():
+        raise OpsError(409, "tx_mismatch")
+    if int(observed.get("chainId", 43113)) != 43113:
+        raise OpsError(409, "wrong_chain")
+    return reconcile(actor, intent["operationId"])
 
 
 def _request_matches(operation_id, request):
@@ -765,7 +925,7 @@ def ingest_registrar(token, operation_id, request, tx_hash):
     if not isinstance(tx_hash, str) or len(tx_hash) != 66:
         raise OpsError(422, "invalid_tx_hash")
     prepared = _run("prepare", {"operationId": operation_id})
-    nonce = _run("nonce", {"account": prepared["from"]})
+    reserved = int(prepared.get("maxFeeWei") or 0)
     record = journal().operation(operation_id)
     if record and record["status"] == "CONFIRMED":
         if record.get("tx_hash") and record["tx_hash"].lower() != tx_hash.lower():
@@ -773,11 +933,27 @@ def ingest_registrar(token, operation_id, request, tx_hash):
         stored = json.loads(record["receipt"]) if record.get("receipt") else {}
         return {"operationId": operation_id, "status": "CONFIRMED", "receipt": stored}
     with journal().transaction():
+        current = journal().operation(operation_id)
+        already = int((current or {}).get("reserved_wei") or 0)
+        if not already and reserved:
+            if reserved > MAX_TX_WEI:
+                raise OpsError(409, "fee_limit")
+            if journal().spent_wei() + journal().reserved_wei() + reserved > MAX_AGGREGATE_WEI:
+                reserved_to_store = "0"
+            else:
+                journal().set_budget(journal().spent_wei(), journal().reserved_wei() + reserved)
+                reserved_to_store = str(reserved)
+        else:
+            reserved_to_store = (current or {}).get("reserved_wei") or str(already)
         journal().save_operation({
             "operation_id": operation_id, "status": "SUBMITTED", "wallet": prepared["from"],
-            "role": "registrar", "nonce": record["nonce"] if record and record.get("tx_hash") else None,
+            "role": "registrar", "nonce": current["nonce"] if current and current.get("tx_hash") else None,
             "chain_id": 43113, "destination": prepared["to"], "calldata": prepared["data"], "value": "0",
             "tx_hash": tx_hash, "gas_limit": prepared["gasLimit"], "scope": SCOPE,
+            "gas_price": prepared.get("gasPrice"),
+            "max_fee_wei": prepared.get("maxFeeWei"),
+            "reserved_wei": reserved_to_store, "organization_id": "10000000-0000-4000-8000-000000000002",
+            "actor": "registrar-ingest",
         })
     # Nonce is taken from the mined transaction during reconcile.
     observed = _run("tx", {"txHash": tx_hash})
@@ -790,6 +966,7 @@ def ingest_registrar(token, operation_id, request, tx_hash):
         "operationId": operation_id, "txHash": tx_hash, "from": prepared["from"],
         "nonce": observed["nonce"], "to": prepared["to"], "data": prepared["data"],
         "gasLimit": prepared["gasLimit"],
+        "maxFeeWei": prepared.get("maxFeeWei"),
     })
     return _apply_reconcile(operation_id, result, "registrar-ingest")
 
