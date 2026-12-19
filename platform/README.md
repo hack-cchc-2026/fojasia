@@ -220,6 +220,15 @@ SII a la misma columna. Las pruebas en Chromium y Lima comprobaron el cambio de
 TGR a SII dentro de la conversación. En Hetzner, el lector verificó etapas,
 vistas distintas y resultados simulados de ambas fuentes. [Validación del lector y de HTTPS](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872376946).
 
+El [PR #186](https://github.com/hack-cchc-2026/fojasia/pull/186) publicó las
+tres columnas en la entrada pública **Agente** de Hetzner con la revisión
+`a8b7dc90938ef05e2149ee26a2353dad7c96765c`. Chromium verificó por HTTPS el
+orden en escritorio y móvil, los tres enlaces oficiales y la conversación
+con sesión autorizada. La API y el agente respondieron en la revisión
+`cb0170f6b58f3d24a4bfb948293dd9518ad39113`.
+[Ensayo en Hetzner](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872620170) ·
+[Publicación automática](https://github.com/hack-cchc-2026/fojasia/actions/runs/50524606536).
+
 ### Avalúo del SII y comprobación asistida de CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
