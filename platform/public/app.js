@@ -28,9 +28,7 @@
   ];
   const ROLE_LABELS={gestor:'Gestor documental',aprobador:'Aprobador',profesional:'Profesional revisor',auditor:'Auditor'};
   const CHECKLIST=[
-    {id:'dominio',nombre:'Dominio vigente',fuente:'CBR',descripcion:'Inscripción y titularidad del inmueble',estado:'pendiente'},
     {id:'gravamenes',nombre:'Hipotecas y gravámenes',fuente:'CBR',descripcion:'Cargas y restricciones registradas',estado:'pendiente'},
-    {id:'avaluo',nombre:'Avalúo fiscal',fuente:'SII',descripcion:'Rol y valor fiscal para contraste',estado:'pendiente'},
     {id:'cip',nombre:'Informaciones previas (CIP)',fuente:'DOM',descripcion:'Antecedente urbanístico condicionado',estado:'fuera'},
     {id:'escritura',nombre:'Copia de escritura',fuente:'Notaría',descripcion:'Requiere identificar el acto y la notaría',estado:'fuera'}
   ];
@@ -116,7 +114,22 @@
     return `<nav class="stepnav" aria-label="Pasos del proceso"><ol class="stepper">${STEPS.map((s,i)=>`<li><button data-go="${i}" class="${viewStep===i?'active':''} ${done[i]?'done':''}" aria-current="${viewStep===i?'step':''}" aria-label="${s.label}${done[i]?' (completado)':''}${viewStep===i?', actual':''}">${done[i]?I.check:I[s.icon]}<span class="step-label">${s.label}</span></button></li>`).join('')}</ol></nav>`;
   }
 
-  function stepContent(){
+  function deliveryView(delivery){
+    const labels={pending:'Pendiente',blocked:'Bloqueado',review:'Revisión humana',expired:'Vencido',valid:'Vigente'};
+    return `<section class="delivery-checklist" aria-label="Elegibilidad de entrega">
+      ${delivery.items.map(item=>`<div class="delivery-item">
+        ${row(item.label,`${item.source} · ${item.version}`,labels[item.state],item.state==='valid'?'green':'orange')}
+        <p>Responsable · ${esc(item.owner)}</p>
+        ${item.started?'<p>Formulario iniciado</p>':''}
+        ${item.missing.length?`<p>Falta · ${esc(item.missing.join(', '))}</p>`:''}
+        <p>Próximo paso · ${esc(item.nextStep)}</p>
+      </div>`).join('')}
+      ${delivery.findings.length?`<ul>${delivery.findings.map(finding=>`<li>${esc(finding)}</li>`).join('')}</ul>`:''}
+      <p>Objetivo futuro · envío de la entrega tras la aprobación por el rol responsable.</p>
+    </section>`;
+  }
+
+  function stepContent(delivery){
     const a=state.approval;
     switch(viewStep){
       case 0: return card('Paso 1: Crear expediente',
@@ -128,7 +141,8 @@
           `<div class="grid3" style="margin:1rem 0">${field('Fojas','fojas','12848')}${field('Número','numero','821')}${field('Año','year','2021','number','min="1900" max="2100"')}</div>`+
           `<div class="btn-group"><button class="btn secondary" data-act="example">Usar datos de ejemplo</button><button class="btn primary" data-act="confirm-ref">Confirmar inscripción</button></div>`));
       case 1: return card('Paso 2: Checklist explicado',
-        `<p style="color:var(--muted);font-size:.875rem;margin-bottom:1rem">Plantilla piloto v1 · Tres antecedentes aplicables. CIP y escritura fuera de alcance.</p>`+
+        `<p style="color:var(--muted);font-size:.875rem;margin-bottom:1rem">Plantilla piloto v1 · Antecedentes aplicables y elegibilidad de entrega.</p>`+
+        deliveryView(delivery)+
         CHECKLIST.map(c=>row(c.nombre,`${c.fuente} - ${c.descripcion}`,c.estado==='pendiente'?'Por solicitar':'Fuera del cierre',c.estado==='pendiente'?'orange':'neutral')).join('')+
         `<div class="btn-group" style="margin-top:1rem"><button class="btn primary" data-act="checklist" ${state.checklistOk||!state.ref?'disabled':''}>${state.checklistOk?'Checklist confirmado':'Confirmar checklist del piloto'}</button></div>`);
       case 2: return card('Paso 3: Preparar solicitud al CBR',
@@ -141,7 +155,7 @@
         row('Copia inscripción DEMO.pdf','Fuente simulada · versión 1',state.received?'Disponible':a?.status==='approved'?'Asignada':'Bloqueada',state.received?'green':a?.status==='approved'?'orange':'neutral')+
         row('Hipotecas y gravámenes','Sin respuesta de prueba (demo)','Pendiente','orange')+
         row('Registro recepción','Origen, responsable y modo','Ejemplo')+
-        (state.received?`<div class="btn-group" style="margin-top:1rem"><a class="btn secondary" href="/copia-sintetica.pdf" download="DOC-01-sintetico.pdf">Descargar DOC-01</a><button class="btn primary" data-act="go-next">Continuar a observaciones</button></div>`:
+        (state.received?`<div class="btn-group" style="margin-top:1rem"><a class="btn secondary" href="copia-sintetica.pdf" download="DOC-01-sintetico.pdf">Descargar DOC-01</a><button class="btn primary" data-act="go-next">Continuar a observaciones</button></div>`:
           a?.status==='approved'?`<div class="btn-group" style="margin-top:1rem"><button class="btn primary" data-act="receive">Registrar recepción simulada</button></div>`:
           callout('info','Requiere autorización','La gestión asistida de dominio requiere aprobación previa.')));
       case 5: return card('Paso 6: Inconsistencia detectada',
@@ -151,7 +165,7 @@
         (!state.received?callout('info','Requiere recepción','Registra primero la recepción simulada en el paso 5.'):
           `<div class="btn-group" style="margin-top:1rem"><button class="btn primary" data-act="detect" ${state.detected?'disabled':''}>${state.detected?'Hallazgo registrado':'Registrar hallazgo y derivar'}</button>${state.detected?'<button class="btn secondary" data-act="go-next">Continuar a revisión</button>':''}</div>`));
       case 6: return card('Paso 7: Revisión profesional',
-        row('Carpeta de revisión',`REV-${String(state.rev).padStart(2,'0')} · DOC-03 · DOC-01 · DOC-02 · DOC-03-v2`,state.cerrado?'Cerrada':state.corrected?'Lista para decisión':'Observada',state.cerrado||state.corrected?'green':'orange')+
+        row('Carpeta de revisión',`REV-${String(state.rev).padStart(2,'0')} · DOC-03 · DOC-01 · DOC-02 · DOC-03-v2`,state.cerrado?'Manifiesto fijado':state.corrected?'Lista para decisión':'Observada',state.cerrado||state.corrected?'green':'orange')+
         (!state.detected?callout('info','Requiere hallazgo','Registra el hallazgo en el paso 6 antes de la revisión profesional.'):
           state.cerrado?callout('ok','Manifiesto de prueba fijado','La huella está disponible para la comparación local.')+
             `<pre>${esc(state.manifest.digest)}</pre><button class="btn primary" data-act="go-next">Continuar a verificación</button>`:
@@ -235,6 +249,7 @@
 
   function render(){
     const s=STEPS[viewStep];
+    const delivery=FojasiaDelivery.evaluate(FojasiaDelivery.deliveryChecklist(state));
     const log=state.log.map((l,i)=>`<div class="logitem"><time>${esc(String(l.at).slice(11,19))}</time><span class="who">${esc(l.who)}</span>${esc(state.events[i]||l.what)}</div>`).join('');
     document.getElementById('app').innerHTML=`
       <header><div class="max pad rowflex between wrap gap" style="padding-top:.75rem;padding-bottom:.75rem">
@@ -242,8 +257,9 @@
         <div class="rowflex gap"><select class="ctl" id="role" aria-label="Cambiar rol">${Object.entries(ROLE_LABELS).map(([v,l])=>`<option value="${v}" ${role===v?'selected':''}>${l}</option>`).join('')}</select><button class="btn secondary" data-act="roadmap">Roadmap</button></div>
       </div>${stepNav()}</header>
       <main><div class="callout warn" style="margin-bottom:1rem"><span class="ic">${I.info}</span><div><div class="title">Simulación · Datos ficticios</div><div class="msg">Los cambios se guardan en esta pestaña. La demo no ejecuta solicitudes ni escribe en Fuji.</div></div></div>
-      <div style="margin-bottom:1.5rem"><h2 class="page-title">${s.label}</h2><div class="page-sub">UC-${String(viewStep+1).padStart(2,'0')} · ${s.id}</div></div>
-      ${stepContent()}
+      <div class="rowflex between wrap gap" style="margin-bottom:1.5rem"><div><h2 class="page-title">${s.label}</h2><div class="page-sub">UC-${String(viewStep+1).padStart(2,'0')} · ${s.id}</div></div>
+        <span class="badge ${delivery.draftAllowed?'green':'orange'}" id="delivery-status">${delivery.label}</span></div>
+      ${stepContent(delivery)}
       <details class="log"><summary>Historial de eventos (${state.events.length})</summary><div class="loglist">${log}</div></details></main>
       ${showRoadmap?`<div class="backdrop" data-act="close-modal"><div class="modal" data-stop><header><h3>Roadmap FojasIA</h3><button class="x" data-act="close-modal" aria-label="Cerrar">${I.x}</button></header><div class="body">
         <div class="callout ok"><span class="ic">${I.check}</span><div><div class="title">P0 (Presente)</div><div class="msg">Mock completo 8 UC, Fuji 43113 sin RPC, sessionStorage, roles, SHA-256 local.</div></div></div>

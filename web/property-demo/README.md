@@ -6,14 +6,18 @@ Desde la raíz de `fojasia`, inicia la demo en la VM Lima `tahoe-mac-ci`:
 sh property_tracking/run-lima.sh demo --interval 12
 ```
 
-El comando usa el checkout vecino de `cchdc-platform` y el prototipo local
-`../FojasIA-Frontend-HACK-Prototipo.html`. Si están en otra ubicación, configura
-`PLATFORM_CHECKOUT` o `CN00_HTML`. El comando abre un túnel local a Lima en
+El comando usa el checkout vecino de `cchdc-platform` y el mismo frontend CN-00
+que se publica en Hetzner, desde `platform/public`. Configura `PLATFORM_CHECKOUT`
+si el checkout está en otra ubicación o `CN00_HTML` para abrir un prototipo
+autónomo alternativo. El comando abre un túnel local a Lima en
 [127.0.0.1:18082](http://127.0.0.1:18082/). `--port` permite elegir otro puerto.
 Al detener el comando con Ctrl+C, la demo descarta su base efímera.
 
-1. Abre la página inicial y presenta CN-00 con el prototipo del expediente
-   FJ-0001. Selecciona **Mis propiedades** al terminar ese recorrido.
+1. Abre la página inicial y presenta CN-00 con el expediente FJ-0001. En el
+   checklist, muestra el formulario SERVIU simulado iniciado, los datos faltantes
+   y la revisión humana. Mantén visible **Entrega pendiente**. Muestra la pausa
+   y el rechazo por rol, y la comparación local de original, alterado y sin
+   evidencia. Selecciona **Mis propiedades** al terminar ese recorrido.
 2. Activa el seguimiento de Buin, rol 123-45. Cierra la pestaña. La primera
    revisión del servidor toma como referencia $70.000.000 CLP en julio de
    2026 y deja la bandeja vacía.
