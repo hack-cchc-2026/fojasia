@@ -117,6 +117,16 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("diciembre de 2026", exact=False)).to_have_count(2)
         self.assertEqual(state["writes"], 1)
 
+    def test_institutional_sources_show_their_observed_modes_after_access(self):
+        self.page.goto(self.base + "#cn-00/solicitud")
+        expect(self.page.get_by_role("heading", name="Fuentes y solicitud")).to_be_visible()
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Fuentes institucionales")).to_be_visible()
+        expect(self.page.get_by_text("Lectura asistida", exact=True)).to_have_count(2)
+        expect(self.page.get_by_text("Intervención humana", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("link", name="SII", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
+
     def test_approval_timeline_and_fuji_show_the_server_evidence(self):
         digest = "a" * 64
         transaction = "0x" + "b" * 64

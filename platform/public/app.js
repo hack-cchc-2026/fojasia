@@ -9,7 +9,7 @@
   const period = date => periodFormat.format(new Date(date + "T00:00:00Z"));
   const steps = [
     ["expediente", "Expediente"], ["checklist", "Checklist"],
-    ["solicitud", "Solicitud CBR"], ["aprobacion", "Aprobación"],
+    ["solicitud", "Fuentes y solicitud"], ["aprobacion", "Aprobación"],
     ["recepcion", "Recepción"], ["evidencia", "Evidencia"],
     ["revision", "Revisión profesional"], ["fuji", "Verificar en Fuji"],
   ];
@@ -149,6 +149,19 @@
       <p>Objetivo del expediente · preparar la entrega para revisión y aprobación por rol.</p>`;
   }
 
+  function institutionalSources() {
+    return section("Fuentes institucionales", `
+      <p>Comprobaciones del 19 de diciembre de 2026 en los portales oficiales.</p>
+      <ul class="delivery-checklist">
+        <li class="delivery-item"><strong><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" rel="noreferrer">SII</a></strong>
+          <span class="badge neutral">Lectura asistida</span><p>Se observó avalúo vigente. El listado dejó el período fiscal sin informar.</p></li>
+        <li class="delivery-item"><strong><a href="https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php" rel="noreferrer">CBR de Buin</a></strong>
+          <span class="badge orange">Intervención humana</span><p>El índice requiere un control interactivo. La coincidencia registral sigue pendiente.</p></li>
+        <li class="delivery-item"><strong><a href="https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/" rel="noreferrer">TGR</a></strong>
+          <span class="badge neutral">Lectura asistida</span><p>Se comprobó la disponibilidad del certificado. La revisión de deuda sigue pendiente.</p></li>
+      </ul>`);
+  }
+
   function timeline() {
     const events = [...(dossier.timeline ?? [])];
     if (dossier.review?.received_at) events.push({kind: "case.received", at: dossier.review.received_at, role: "gestor"});
@@ -211,7 +224,7 @@
       case 1:
         return section("Antecedentes del expediente", deliveryDetails(delivery));
       case 2:
-        return section("Solicitud de antecedente CBR", `<p>Destino de prueba. La solicitud queda en revisión humana.</p>
+        return institutionalSources() + section("Solicitud de antecedente CBR", `<p>Canal simulado. Destino de prueba. La solicitud queda en revisión humana.</p>
           ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved")}`);
       case 3:
         return renderApproval(approval, role);
