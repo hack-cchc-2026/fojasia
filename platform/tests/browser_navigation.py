@@ -87,16 +87,60 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
+        self.case["document"] = {"document_type": "cn00_inscripcion", "version": 2, "sha256": "a" * 64}
+        api_requests = []
+
+        def record_api_request(request):
+            if "/v1/" in request.url:
+                api_requests.append(request.url)
+
+        self.page.on("request", record_api_request)
         self.page.goto(self.base + "#cn-01/expediente")
         self.open_case()
+        expect(self.page.get_by_text("API y agente conectados")).to_be_visible()
         expect(self.page.get_by_text("FJ-0001", exact=True)).to_be_visible()
-        self.page.get_by_label("Escenario").select_option("cn-02")
-        expect(self.page.get_by_role("heading", name="CN-02 · Proyecto SERVIU")).to_be_visible()
-        self.page.get_by_role("link", name="Volver a CN-00").click()
-        expect(self.page.get_by_text("FJ-0001", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Versión 2 guardada en el expediente.")).to_be_visible()
+        api_requests.clear()
+        for scenario, title in (
+            ("cn-02", "CN-02 · Proyecto SERVIU"),
+            ("cn-03", "CN-03 · Financiamiento privado"),
+            ("cn-04", "CN-04 · Energía e infraestructura"),
+        ):
+            with self.subTest(scenario=scenario):
+                self.page.get_by_label("Escenario").select_option(scenario)
+                expect(self.page.get_by_role("heading", name=title)).to_be_focused()
+                expect(self.page.get_by_role("navigation", name="Etapas del expediente")).to_have_count(0)
+                expect(self.page.get_by_role("main").get_by_role("button")).to_have_count(0)
+                self.page.get_by_role("link", name="Volver a CN-00").click()
+                expect(self.page.get_by_text("FJ-0001", exact=True)).to_be_visible()
+                expect(self.page.get_by_text("Versión 2 guardada en el expediente.")).to_be_visible()
+        self.page.get_by_label("Escenario").select_option("cn-01")
+        expect(self.page.get_by_text("Versión 2 guardada en el expediente.")).to_be_visible()
         self.assertEqual(len(self.opened), 1)
         self.page.get_by_role("link", name="Roadmap", exact=True).click()
         expect(self.page.get_by_role("heading", name="Roadmap")).to_be_visible()
+        self.assertEqual(api_requests, [])
+
+    def test_case_access_shows_loading_error_and_empty_document_state(self):
+        pending = []
+
+        def hold_case(route):
+            pending.append(route)
+
+        self.page.route("**/v1/cn-00", hold_case)
+        self.page.goto(self.base)
+        self.page.get_by_label("Credencial de tu rol").fill("local-browser-fixture")
+        with self.page.expect_request("**/v1/cn-00"):
+            self.page.get_by_role("button", name="Abrir expediente").click()
+        expect(self.page.get_by_text("Esperando respuesta del servidor…")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Abrir expediente")).to_be_disabled()
+        pending.pop().fulfill(status=503, json={"code": "service_unavailable"})
+        expect(self.page.get_by_text("El servicio no pudo completar la operación. Vuelve a intentarlo.")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Abrir expediente")).to_be_enabled()
+        self.page.unroute("**/v1/cn-00", hold_case)
+        self.open_case()
+        expect(self.page.get_by_text("Asocia el documento sintético de Buin al expediente.")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Registrar inscripción")).to_be_enabled()
 
     def test_review_proposal_shows_the_citation_and_pauses_when_unavailable(self):
         self.case["document"] = {"version": 1, "sha256": "a" * 64}

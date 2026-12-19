@@ -28,6 +28,29 @@ huella. La respuesta muestra el estado, la red, el contrato y la transacción.
 El firmante opera desde su equipo de custodia.
 Los datos, las solicitudes y la fuente documental corresponden al caso de prueba.
 
+## FIA-039 · Aceptación del frontend base
+
+El 19/12/2026 Alejandro confirmó la revisión y aceptó para FIA-039 el frontend
+publicado en HTML y JavaScript con su selector de escenarios accesible. El
+[PR #49] entregó el recorrido autónomo con datos ficticios. El [PR #60] validó la
+navegación pública y la continuidad de FJ-0001 en la aplicación integrada.
+
+Las pruebas de Chromium verifican que CN-00 y CN-01 conservan FJ-0001 y su
+versión documental, que CN-02 a CN-04 ofrecen retorno a CN-00 sin llamadas a la
+API del expediente, y que el checklist muestra el folio SERVIU faltante y la
+entrega pendiente. También cubren la carga, el error recuperable, el expediente
+sin inscripción y la navegación por teclado a 320 px.
+
+```sh
+node --test platform/tests/delivery.test.cjs
+python3 -B platform/tests/browser_navigation.py -v
+```
+
+El 19/12, HTTPS en [Hetzner] sirvió `app.js`, `delivery.js` y `styles.css` con
+los mismos bytes que la revisión probada. El pie de la página identificaba el
+frontend `5de45e7be59b02c7a6fa79364c3086ae2fe34e7f`, y el estado de la API y el
+agente confirmó `cf4395cf3044021702f36c6c2214410405a730ab`.
+
 ## Ensayar el servicio integrado
 
 ```sh
@@ -128,6 +151,9 @@ Mis propiedades con el seguimiento programado de FIA-052.
 [HTML de origen]: https://drive.google.com/file/d/1jgOqeUHaYyV6RA9blrXtcFxqViJTFOBc/view
 [Issue FIA-039]: https://github.com/hack-cchc-2026/fojasia/issues/13
 [Integración FIA-040]: https://github.com/hack-cchc-2026/fojasia/issues/18
+[PR #49]: https://github.com/hack-cchc-2026/fojasia/pull/49
+[PR #60]: https://github.com/hack-cchc-2026/fojasia/pull/60
+[Hetzner]: https://fojasia.layontronic.com/
 [FojasIA CI]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/frontend-ci.yml
 [FojasIA CD]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/deploy-hetzner.yml
 [launcher de la demo]: ../web/property-demo/README.md
