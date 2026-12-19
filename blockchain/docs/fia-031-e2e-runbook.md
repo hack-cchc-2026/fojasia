@@ -8,8 +8,9 @@ Los identificadores, digest, ABI, roles y descriptores salen de
 `blockchain/docs/fia-031-e2e-institucional.md`. No se modifican en este
 procedimiento.
 
-Preflight de solo lectura en el bloque `62927562`, alcance `single-block`,
-integridad `matched`, `activeProfile=fuji-c-chain`.
+Preflight de solo lectura en Fuji: alcance `single-block`, integridad
+`matched`, `activeProfile=fuji-c-chain`. Matriz de freeze y distinción
+Anvil/Fuji: [fia-034-freeze-candidate.md](fia-034-freeze-candidate.md).
 
 ## Preflight
 

@@ -6,12 +6,14 @@ registrar el corte cuando el equipo confirme la revisión del ensayo.
 
 ## Candidato de partida
 
-El [PR #89] dejó frontend, API y agente en la revisión
-`95a7ab5affe23d5f2e16bceda3ccf773e7a7a68b`. El [CD aprobado] y los registros
-de Hetzner confirmaron esa publicación. Chromium verificó la recepción y el
-recibo Fuji del documento, y dos roles leyeron el mismo historial. El
-[guion de CN-00] describe el recorrido y su contingencia. Si el equipo
-elige una revisión posterior, registrar y ensayar el nuevo SHA en el corte.
+Baseline técnico aceptado (19/12/2026): revisión
+`7df03ebf789ad3de9056e779e637bf1d5326ba2e` tras fusionar el
+[PR #159](https://github.com/hack-cchc-2026/fojasia/pull/159) (FIA-080-R4.3.1).
+CI [50502254615](https://github.com/hack-cchc-2026/fojasia/actions/runs/50502254615)
+y CD [50502357337](https://github.com/hack-cchc-2026/fojasia/actions/runs/50502357337)
+confirmaron la publicación en Hetzner. Matriz definitiva:
+[fia-034-freeze-candidate.md](../blockchain/docs/fia-034-freeze-candidate.md).
+Guion demo: [fia-046-demo-script-5min.md](fia-046-demo-script-5min.md).
 
 | Evidencia | Entorno y límite |
 | --- | --- |
@@ -36,12 +38,10 @@ elige una revisión posterior, registrar y ensayar el nuevo SHA en el corte.
 
 ## Contingencia del ensayo
 
-Si Fuji no responde, mostrar **No verificable**, explicar la red de origen
-y seguir con el expediente y el checklist. Si el sitio no está disponible,
-usar el [launcher sintético local] y rotular su entorno. El material de
-respaldo conserva el recorrido, la alerta programada y los documentos de
-prueba. Verificar el portal público y el pie de página antes de retomar el
-ensayo integrado.
+Ver [fia-046-recovery-plan.md](fia-046-recovery-plan.md). Si Fuji no
+responde, mostrar **No verificable** y seguir con checklist y fuentes
+rotuladas. Si el sitio no está disponible, usar el [launcher sintético local]
+y rotular el entorno.
 
 [Issue FIA-046]: https://github.com/hack-cchc-2026/fojasia/issues/34
 [PR #89]: https://github.com/hack-cchc-2026/fojasia/pull/89

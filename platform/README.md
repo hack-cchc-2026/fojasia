@@ -1,5 +1,13 @@
 # Plataforma web FojasIA
 
+## Baseline demo y freeze (FIA-046)
+
+- **Commit aceptado:** `7df03ebf789ad3de9056e779e637bf1d5326ba2e` (PR #159 / R4.3.1).
+- **Producción:** [fojasia.layontronic.com](https://fojasia.layontronic.com/) — mismo SHA en frontend, API y agente.
+- **participantOps:** desactivado en producción; **escrituras Fuji:** bloqueadas.
+- **Evidencia:** [Matriz freeze](../blockchain/docs/fia-034-freeze-candidate.md) · [Guion 5 min](../governance/fia-046-demo-script-5min.md) · [Contingencia](../governance/fia-046-recovery-plan.md) · [Aceptación por issue](../governance/fia-046-acceptance-matrix.md).
+- La verificación on-chain mostrada en demo **no sustituye** revisión jurídica del corpus.
+
 `public/` es la adaptación de `FojasIA-Frontend-Standalone.html` para servir
 el recorrido CN-00 por HTTPS. La API registra inscripción, solicitud, aprobación,
 recepción y revisión profesional en PostgreSQL. El agente consulta evidencia
