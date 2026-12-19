@@ -2,7 +2,7 @@
 
 Preparación del perfil `fuji-fojasia-institutional` para seis contratos en Avalanche Fuji C-Chain 43113. El ensayo Anvil de `deploy-flow.mjs` se conserva. El perfil activo `fuji-c-chain` y el DocumentRegistry histórico no se modifican.
 
-Gate vigente: **PREPARE_ONLY**. Este incremento no firma ni envía transacciones a Fuji.
+El despliegue institucional quedó confirmado. Los descriptores públicos y el contrato de integración están en [fia-078-despliegue-institucional.md](fia-078-despliegue-institucional.md) y [fia-078-integracion-platform.md](fia-078-integracion-platform.md). El perfil institucional sigue inactivo. Los registros nuevos y los ensayos E2E requieren una autorización distinta.
 
 ## Separación de funciones
 

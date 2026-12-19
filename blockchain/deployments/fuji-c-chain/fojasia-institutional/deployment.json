@@ -1,0 +1,1430 @@
+{
+  "schemaVersion": "1.0.0",
+  "kind": "institutional-deployment",
+  "state": "confirmed",
+  "activated": false,
+  "issue": 78,
+  "flowId": "FJ-0001",
+  "sourceCommit": "97e8fd86718799828e286bd1378873d749e323a7",
+  "deploymentId": "df7306cd-020d-4e30-8161-09f74ec16ddb",
+  "chainId": 43113,
+  "network": "avalanche-fuji-c-chain",
+  "environment": "fuji-c-chain",
+  "profileId": "fuji-fojasia-institutional",
+  "rpcProfileId": "fuji-fojasia-institutional",
+  "rpcUrl": "https://api.avax-test.network/ext/bc/C/rpc",
+  "activeProfileUnchanged": "fuji-c-chain",
+  "planHash": "76f1f46c34603c0a7c82e63ff9dc9a7d5ad4642d618dfd5420b519bf95109d33",
+  "artifactHash": "3105836bd4159aa351f3d710c6745b7ecd21fad0c9ac30207fffc8374c9f2414",
+  "owner": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+  "registrar": "0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4",
+  "historicalDocumentRegistry": {
+    "address": "0x80F5ec1E80f227438d490A22c522aC94c1Ed086c",
+    "registrar": "0x862b325d19d2747D4A5DFE1457BBa8F76F644541",
+    "contractVersion": "1.0.0",
+    "codeHash": "0xd969213d73ed89e45bfd6fdb156920af4b1607480f81416065c62815ba2e1afb",
+    "txHash": "0x8ed32eea136d98c8f9c8c3e0479518e58cf4319c04eaac3be50ac6d89ac6524c",
+    "preserved": true
+  },
+  "organizations": {
+    "requester": "0xe5ef6052e6d155b5ec501fcee8698bd79c3410976f57b1161c79fc0e7c1b7d25",
+    "source": "0x0ccafaebac970729b4c95701e3bf155f667eea5525f0bfd1b9a75b527b2513b5",
+    "recipient": "0x13724e82008cd4aef08fbb12602c0e0ed2ebbaec43d9bbee38250fc67c418ce4"
+  },
+  "roles": {
+    "requester": "0x14099E209BA3De3bCf7D22E87F87314513ae0a86",
+    "source": "0xFa282107229Dcb94Acb913cC1d4e0442734F4c23",
+    "receiver": "0x7bef022Aa82B252f863d3072266def58D54D29bF",
+    "reviewer": "0x918263ab70a889540DD8d0B7c841d5f7b56d42C5",
+    "verifier": "0xD84228dAC7635B57c9543955014eb61976EABcF5"
+  },
+  "contracts": {
+    "ParticipantRegistry": {
+      "address": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "codeHash": "0x2f56ca7937c828e0079a9a0aa2cc47805945da83edba16b486ad10de9b53fe0c",
+      "abiPath": "abi/ParticipantRegistry.json",
+      "contractVersion": "fj-0001",
+      "abiVersion": "1.0.0"
+    },
+    "HandoffRegistry": {
+      "address": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3",
+      "codeHash": "0x941a2035a0174a39a7a3aeec1484f489f0c0d5aa9c088be453daaf4396a4c8a7",
+      "abiPath": "abi/HandoffRegistry.json",
+      "contractVersion": "fj-0001",
+      "abiVersion": "1.0.0"
+    },
+    "CaseRegistry": {
+      "address": "0x5209348F7840cbde9d4FEACF12E71159E6D72128",
+      "codeHash": "0x71f24315a1cbb80bc3678921d8cd12805cd5941a788d065892917c0eee030db8",
+      "abiPath": "abi/CaseRegistry.json",
+      "contractVersion": "fj-0001",
+      "abiVersion": "1.0.0"
+    },
+    "ApprovalRegistry": {
+      "address": "0xCBCE6aAD88522700057eF45C8824DB262fc36E76",
+      "codeHash": "0xaa359fe9fec210f1192acc3fc0f18fec6b100715c1ba31b0cf25d157cea32630",
+      "abiPath": "abi/ApprovalRegistry.json",
+      "contractVersion": "fj-0001",
+      "abiVersion": "1.0.0"
+    },
+    "ManifestRegistry": {
+      "address": "0xFd11F4ecc612800f119fBF82b8860217addfb18B",
+      "codeHash": "0x47ef1a7b34e9e4c6571999db8ce47f691e1f5efd7f3121e7fd2624f7d35c2bb5",
+      "abiPath": "abi/ManifestRegistry.json",
+      "contractVersion": "fj-0001",
+      "abiVersion": "1.0.0"
+    },
+    "DocumentRegistry": {
+      "address": "0x1235806bd3977D92Df0130518B16ED1478C19e80",
+      "codeHash": "0xd969213d73ed89e45bfd6fdb156920af4b1607480f81416065c62815ba2e1afb",
+      "abiPath": "abi/DocumentRegistry.json",
+      "contractVersion": "1.0.0",
+      "abiVersion": "1.0.0"
+    }
+  },
+  "abi": {
+    "ParticipantRegistry": [
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "admin_",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidParticipant",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "Unauthorized",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "organization",
+            "type": "bytes32"
+          }
+        ],
+        "name": "OrganizationAdded",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "organization",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "account",
+            "type": "address"
+          },
+          {
+            "indexed": true,
+            "internalType": "enum ParticipantRegistry.Role",
+            "name": "role",
+            "type": "uint8"
+          },
+          {
+            "indexed": false,
+            "internalType": "bool",
+            "name": "enabled",
+            "type": "bool"
+          }
+        ],
+        "name": "RoleChanged",
+        "type": "event"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "organization",
+            "type": "bytes32"
+          }
+        ],
+        "name": "addOrganization",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "admin",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "address",
+            "name": "",
+            "type": "address"
+          },
+          {
+            "internalType": "enum ParticipantRegistry.Role",
+            "name": "",
+            "type": "uint8"
+          }
+        ],
+        "name": "hasRole",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "",
+            "type": "bytes32"
+          }
+        ],
+        "name": "organizations",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "organization",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "address",
+            "name": "account",
+            "type": "address"
+          },
+          {
+            "internalType": "enum ParticipantRegistry.Role",
+            "name": "role",
+            "type": "uint8"
+          },
+          {
+            "internalType": "bool",
+            "name": "enabled",
+            "type": "bool"
+          }
+        ],
+        "name": "setRole",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      }
+    ],
+    "HandoffRegistry": [
+      {
+        "inputs": [
+          {
+            "internalType": "contract ParticipantRegistry",
+            "name": "participants_",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [],
+        "name": "HandoffConflict",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidHandoff",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "Unauthorized",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "actor",
+            "type": "address"
+          }
+        ],
+        "name": "Acknowledged",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "actor",
+            "type": "address"
+          }
+        ],
+        "name": "Delivered",
+        "type": "event"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          }
+        ],
+        "name": "acknowledge",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "source",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "recipient",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "documentReference",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "documentDigest",
+            "type": "bytes32"
+          }
+        ],
+        "name": "deliver",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          }
+        ],
+        "name": "getHandoff",
+        "outputs": [
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "caseId",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "uint256",
+                "name": "version",
+                "type": "uint256"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "source",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "recipient",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "documentReference",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "documentDigest",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "address",
+                "name": "deliveredBy",
+                "type": "address"
+              },
+              {
+                "internalType": "address",
+                "name": "acknowledgedBy",
+                "type": "address"
+              }
+            ],
+            "internalType": "struct HandoffRegistry.Handoff",
+            "name": "",
+            "type": "tuple"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "participants",
+        "outputs": [
+          {
+            "internalType": "contract ParticipantRegistry",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ],
+    "CaseRegistry": [
+      {
+        "inputs": [
+          {
+            "internalType": "contract ParticipantRegistry",
+            "name": "participants_",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidCase",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidFinalizer",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "Unauthorized",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          }
+        ],
+        "name": "CaseClosed",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "actor",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "bytes32",
+            "name": "requester",
+            "type": "bytes32"
+          },
+          {
+            "indexed": false,
+            "internalType": "bytes32",
+            "name": "source",
+            "type": "bytes32"
+          },
+          {
+            "indexed": false,
+            "internalType": "bytes32",
+            "name": "recipient",
+            "type": "bytes32"
+          }
+        ],
+        "name": "CaseOpened",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "finalizer",
+            "type": "address"
+          }
+        ],
+        "name": "FinalizerSet",
+        "type": "event"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          }
+        ],
+        "name": "close",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "finalizer",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          }
+        ],
+        "name": "getCase",
+        "outputs": [
+          {
+            "components": [
+              {
+                "internalType": "bytes32",
+                "name": "requester",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "source",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "bytes32",
+                "name": "recipient",
+                "type": "bytes32"
+              },
+              {
+                "internalType": "address",
+                "name": "openedBy",
+                "type": "address"
+              },
+              {
+                "internalType": "uint256",
+                "name": "closedVersion",
+                "type": "uint256"
+              }
+            ],
+            "internalType": "struct CaseRegistry.Case",
+            "name": "",
+            "type": "tuple"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "requester",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "source",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "recipient",
+            "type": "bytes32"
+          }
+        ],
+        "name": "open",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "participants",
+        "outputs": [
+          {
+            "internalType": "contract ParticipantRegistry",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "finalizer_",
+            "type": "address"
+          }
+        ],
+        "name": "setFinalizer",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      }
+    ],
+    "ApprovalRegistry": [
+      {
+        "inputs": [
+          {
+            "internalType": "contract CaseRegistry",
+            "name": "cases_",
+            "type": "address"
+          },
+          {
+            "internalType": "contract HandoffRegistry",
+            "name": "handoffs_",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidDecision",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "RegistryMismatch",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "Unauthorized",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "reviewer",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "bool",
+            "name": "approved",
+            "type": "bool"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          }
+        ],
+        "name": "Decided",
+        "type": "event"
+      },
+      {
+        "inputs": [],
+        "name": "cases",
+        "outputs": [
+          {
+            "internalType": "contract CaseRegistry",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bool",
+            "name": "approved",
+            "type": "bool"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          }
+        ],
+        "name": "decide",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "",
+            "type": "bytes32"
+          }
+        ],
+        "name": "decisions",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "reviewer",
+            "type": "address"
+          },
+          {
+            "internalType": "bool",
+            "name": "approved",
+            "type": "bool"
+          },
+          {
+            "internalType": "uint64",
+            "name": "expiresAt",
+            "type": "uint64"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "handoffs",
+        "outputs": [
+          {
+            "internalType": "contract HandoffRegistry",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          }
+        ],
+        "name": "isApproved",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ],
+    "ManifestRegistry": [
+      {
+        "inputs": [
+          {
+            "internalType": "contract DocumentRegistry",
+            "name": "documents_",
+            "type": "address"
+          },
+          {
+            "internalType": "contract ApprovalRegistry",
+            "name": "approvals_",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [],
+        "name": "EvidenceNotRegistered",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidManifest",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "Unauthorized",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": false,
+            "internalType": "bytes32",
+            "name": "referenceId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": false,
+            "internalType": "bytes32",
+            "name": "digest",
+            "type": "bytes32"
+          }
+        ],
+        "name": "ManifestClosed",
+        "type": "event"
+      },
+      {
+        "inputs": [],
+        "name": "approvals",
+        "outputs": [
+          {
+            "internalType": "contract ApprovalRegistry",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "documents",
+        "outputs": [
+          {
+            "internalType": "contract DocumentRegistry",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "caseId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "referenceId",
+            "type": "bytes32"
+          }
+        ],
+        "name": "finalize",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "referenceId",
+            "type": "bytes32"
+          }
+        ],
+        "name": "manifestBytes",
+        "outputs": [
+          {
+            "internalType": "bytes",
+            "name": "",
+            "type": "bytes"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "",
+            "type": "bytes32"
+          }
+        ],
+        "name": "manifests",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "handoffId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "referenceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "digest",
+            "type": "bytes32"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ],
+    "DocumentRegistry": [
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "registrar_",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "inputs": [],
+        "name": "HashConflict",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "InvalidEvidence",
+        "type": "error"
+      },
+      {
+        "inputs": [],
+        "name": "Unauthorized",
+        "type": "error"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "bytes32",
+            "name": "referenceId",
+            "type": "bytes32"
+          },
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "bytes32",
+            "name": "digest",
+            "type": "bytes32"
+          },
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "registrar",
+            "type": "address"
+          }
+        ],
+        "name": "DocumentRegistered",
+        "type": "event"
+      },
+      {
+        "inputs": [],
+        "name": "VERSION",
+        "outputs": [
+          {
+            "internalType": "string",
+            "name": "",
+            "type": "string"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "referenceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          }
+        ],
+        "name": "getHash",
+        "outputs": [
+          {
+            "internalType": "bytes32",
+            "name": "",
+            "type": "bytes32"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "bytes32",
+            "name": "referenceId",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "uint256",
+            "name": "version",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "digest",
+            "type": "bytes32"
+          }
+        ],
+        "name": "register",
+        "outputs": [
+          {
+            "internalType": "bool",
+            "name": "",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "registrar",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "registrationCount",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ]
+  },
+  "documentRegistry": {
+    "schemaVersion": "1.0.0",
+    "kind": "deploy",
+    "state": "confirmed",
+    "operationId": "a0e38ef2-113c-47cb-acec-9d86cb19391a",
+    "destination": {
+      "deploymentId": "df7306cd-020d-4e30-8161-09f74ec16ddb",
+      "chainId": 43113,
+      "contractAddress": "0x1235806bd3977D92Df0130518B16ED1478C19e80",
+      "contractVersion": "1.0.0",
+      "abiVersion": "1.0.0",
+      "codeHash": "0xd969213d73ed89e45bfd6fdb156920af4b1607480f81416065c62815ba2e1afb",
+      "rpcProfileId": "fuji-fojasia-institutional"
+    },
+    "txHash": "0x663a57e5de6fbbe01c24940407a90b1a78f3984b215db9fe459d4c97d4cab76b",
+    "registrar": "0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4",
+    "receipt": {
+      "txHash": "0x663a57e5de6fbbe01c24940407a90b1a78f3984b215db9fe459d4c97d4cab76b",
+      "blockNumber": 62924890,
+      "blockHash": "0xd9d29ba98a0c6dcfefdb20a04bbc49e6ce2ee87ff3eadbbf0fb05bae95f2ac25",
+      "contractAddress": "0x1235806bd3977D92Df0130518B16ED1478C19e80"
+    },
+    "activated": false
+  },
+  "finalizer": {
+    "caseRegistry": "0x5209348F7840cbde9d4FEACF12E71159E6D72128",
+    "manifestRegistry": "0xFd11F4ecc612800f119fBF82b8860217addfb18B",
+    "configuredOnce": true
+  },
+  "receipts": [
+    {
+      "key": "ParticipantRegistry.deploy",
+      "state": "confirmed",
+      "txHash": "0xe95a9085d83a42da2aae606261bcc835ba093cb845f97795ff6548307d84e0cf",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 1,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0xe95a9085d83a42da2aae606261bcc835ba093cb845f97795ff6548307d84e0cf",
+        "blockNumber": 62924723,
+        "blockHash": "0x981a240553d691402a4b717ba2a20b492741aeaae089371da93b2fc13c2fb991",
+        "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.addOrganization.requester",
+      "state": "confirmed",
+      "txHash": "0x3e412cdd90937ac21cf6090e715cd4b9fb33460a3f7ef576e284bc8c34952db4",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 2,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0x3e412cdd90937ac21cf6090e715cd4b9fb33460a3f7ef576e284bc8c34952db4",
+        "blockNumber": 62924725,
+        "blockHash": "0xfe2917a8bc49a9024a9b1cef910753e928bd3a87d2c1c49f4662c68caa18be6b"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.addOrganization.source",
+      "state": "confirmed",
+      "txHash": "0x95b197c1fc3bf16800b29fdfe950b3116c47f3bf2a34d414de58acd1ff378810",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 3,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0x95b197c1fc3bf16800b29fdfe950b3116c47f3bf2a34d414de58acd1ff378810",
+        "blockNumber": 62924727,
+        "blockHash": "0x04cc0c632af76c52c50c544fd07260f19e077920a9f262fbd134124d5c955a4b"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.addOrganization.recipient",
+      "state": "confirmed",
+      "txHash": "0xfe9f92bc52d79caacc4690f774f30d023d13f0ff2d68a3e4f734cea5cddc38f8",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 4,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0xfe9f92bc52d79caacc4690f774f30d023d13f0ff2d68a3e4f734cea5cddc38f8",
+        "blockNumber": 62924872,
+        "blockHash": "0x06d0127e535b90b6e83154b72c530cab6b21f6121d7772e02261c7386b62e812"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.setRole.requester",
+      "state": "confirmed",
+      "txHash": "0xe7aa5ac847147be6605dc3d757220fbbbe8eb302548487c984417b44760a205c",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 5,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0xe7aa5ac847147be6605dc3d757220fbbbe8eb302548487c984417b44760a205c",
+        "blockNumber": 62924875,
+        "blockHash": "0x6d85847be4f4b6c078f424ed3b99883c60ce1c80ded85a04f4325d9c18403153"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.setRole.source",
+      "state": "confirmed",
+      "txHash": "0x0ce094e7dc878cd3e5d6a2cdf28fc3c57859cdf5ca9a1f4ce1e2e0048453d45c",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 6,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0x0ce094e7dc878cd3e5d6a2cdf28fc3c57859cdf5ca9a1f4ce1e2e0048453d45c",
+        "blockNumber": 62924877,
+        "blockHash": "0x5b930f9bb6939ab44ca0a6226ffa3cd0f6293a5a2c77d858a0c6413d6cb8ded0"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.setRole.receiver",
+      "state": "confirmed",
+      "txHash": "0xad3e2e076d35b120d62d8c27788b127d1ef7b72fc266ef1d7d3f3a259146aa9f",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 7,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0xad3e2e076d35b120d62d8c27788b127d1ef7b72fc266ef1d7d3f3a259146aa9f",
+        "blockNumber": 62924879,
+        "blockHash": "0xed09a020d92e554f9806a38666bd1aa3945e00f522f230f4bebad260986b5466"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.setRole.reviewer",
+      "state": "confirmed",
+      "txHash": "0x551adebe0dcebcb7151b684862f18051a3e2ac841beac31b5826447fb9efb32b",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 8,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0x551adebe0dcebcb7151b684862f18051a3e2ac841beac31b5826447fb9efb32b",
+        "blockNumber": 62924881,
+        "blockHash": "0x2d46633ba2bcd5cb94783ae443940c50883b42aff39d164430fc04b6ac5d137b"
+      }
+    },
+    {
+      "key": "ParticipantRegistry.setRole.verifier",
+      "state": "confirmed",
+      "txHash": "0x84c0af21afc9298649101331df4de110e1c8ace7af7c259385ec172bd40caf00",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 9,
+      "contractAddress": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+      "receipt": {
+        "txHash": "0x84c0af21afc9298649101331df4de110e1c8ace7af7c259385ec172bd40caf00",
+        "blockNumber": 62924884,
+        "blockHash": "0xa07d5bf777bec6c944f742ec728164bf1c6b8afb9ddd5f3c36980f18896cb156"
+      }
+    },
+    {
+      "key": "HandoffRegistry.deploy",
+      "state": "confirmed",
+      "txHash": "0x6812d4744452db5b72f0817834400b236eae7457b65c10d20f1e2d23fe9833d9",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 10,
+      "contractAddress": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3",
+      "receipt": {
+        "txHash": "0x6812d4744452db5b72f0817834400b236eae7457b65c10d20f1e2d23fe9833d9",
+        "blockNumber": 62924887,
+        "blockHash": "0xbb44051fee9c988babe10d01bfd72e11ea8319ad3c8f628c920afe6338edc007",
+        "contractAddress": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3"
+      }
+    },
+    {
+      "key": "DocumentRegistry.deploy",
+      "state": "confirmed",
+      "txHash": "0x663a57e5de6fbbe01c24940407a90b1a78f3984b215db9fe459d4c97d4cab76b",
+      "sender": "0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4",
+      "nonce": 0,
+      "contractAddress": "0x1235806bd3977D92Df0130518B16ED1478C19e80",
+      "receipt": {
+        "txHash": "0x663a57e5de6fbbe01c24940407a90b1a78f3984b215db9fe459d4c97d4cab76b",
+        "blockNumber": 62924890,
+        "blockHash": "0xd9d29ba98a0c6dcfefdb20a04bbc49e6ce2ee87ff3eadbbf0fb05bae95f2ac25",
+        "contractAddress": "0x1235806bd3977D92Df0130518B16ED1478C19e80"
+      }
+    },
+    {
+      "key": "CaseRegistry.deploy",
+      "state": "confirmed",
+      "txHash": "0xcc558fe909c64b678064bebb9b504ca9cb61faf70e7d45511e3692e8c5b5f748",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 11,
+      "contractAddress": "0x5209348F7840cbde9d4FEACF12E71159E6D72128",
+      "receipt": {
+        "txHash": "0xcc558fe909c64b678064bebb9b504ca9cb61faf70e7d45511e3692e8c5b5f748",
+        "blockNumber": 62924892,
+        "blockHash": "0xd6186906f7378c30cd32b2b4a43b8f9b9117e0a77317ea0cb29ca34a6f65220f",
+        "contractAddress": "0x5209348F7840cbde9d4FEACF12E71159E6D72128"
+      }
+    },
+    {
+      "key": "ApprovalRegistry.deploy",
+      "state": "confirmed",
+      "txHash": "0x692ddfa69531fbe3120f21163df97b00a90d3a35217fbcc3aa6db0c3c68f7898",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 12,
+      "contractAddress": "0xCBCE6aAD88522700057eF45C8824DB262fc36E76",
+      "receipt": {
+        "txHash": "0x692ddfa69531fbe3120f21163df97b00a90d3a35217fbcc3aa6db0c3c68f7898",
+        "blockNumber": 62924894,
+        "blockHash": "0xf2ebcc6aae6c534a24507381e80ebca85e76bbdbf2e7352123660652468426a4",
+        "contractAddress": "0xCBCE6aAD88522700057eF45C8824DB262fc36E76"
+      }
+    },
+    {
+      "key": "ManifestRegistry.deploy",
+      "state": "confirmed",
+      "txHash": "0xee0b173211211771e8a2eecbd5798631270984013d3a0c81109f29f5a570559d",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 13,
+      "contractAddress": "0xFd11F4ecc612800f119fBF82b8860217addfb18B",
+      "receipt": {
+        "txHash": "0xee0b173211211771e8a2eecbd5798631270984013d3a0c81109f29f5a570559d",
+        "blockNumber": 62924896,
+        "blockHash": "0xc30dd62c432433bb0ad4991446b4af34d10fa8ec32019d97ab059e39f1fe8451",
+        "contractAddress": "0xFd11F4ecc612800f119fBF82b8860217addfb18B"
+      }
+    },
+    {
+      "key": "CaseRegistry.setFinalizer",
+      "state": "confirmed",
+      "txHash": "0x118727160366b8a31b1b8586f987f58321cfa6796a5760c8553bf07e2f5ded7a",
+      "sender": "0xb629DC2F437108C7950fD811b11ad2269F902A2B",
+      "nonce": 14,
+      "contractAddress": "0x5209348F7840cbde9d4FEACF12E71159E6D72128",
+      "receipt": {
+        "txHash": "0x118727160366b8a31b1b8586f987f58321cfa6796a5760c8553bf07e2f5ded7a",
+        "blockNumber": 62924899,
+        "blockHash": "0xfd9bd19efe883368cdb5ad3dd638646f63cf41d821296993aea23393b1256bec"
+      }
+    }
+  ]
+}
