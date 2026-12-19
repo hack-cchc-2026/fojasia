@@ -234,6 +234,15 @@ con sesión autorizada. La API y el agente respondieron en la revisión
 [Ensayo en Hetzner](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872620170) ·
 [Publicación automática](https://github.com/hack-cchc-2026/fojasia/actions/runs/50524606536).
 
+El [PR #188](https://github.com/hack-cchc-2026/fojasia/pull/188) amplió el
+navegador central y habilitó el progreso de la consulta pública al SII.
+Hetzner publicó el frontend, la API y el agente en la revisión
+`f36dcf1c5dcc7bdce3cc3eb4a5178eebbc0bc527`. Chromium verificó por HTTPS la
+distribución en escritorio y móvil. El ensayo en Lima comprobó los pasos y
+las vistas de SII y TGR con el lector de prueba y PostgreSQL.
+[Evidencia de los recorridos](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872859556) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50525898462).
+
 ### Avalúo del SII y comprobación asistida de CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
