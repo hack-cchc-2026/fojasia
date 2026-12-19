@@ -31,6 +31,12 @@ documentos y **Llaves** enlaza la vista móvil de solo consulta. Estas vistas
 pueden recorrerse sin iniciar sesión. La ficha pública usa el ejemplo de Buin,
 rol `123-45`. La emisión de llaves privadas está pendiente.
 
+El [PR #233](https://github.com/hack-cchc-2026/fojasia/pull/233) incorporó el
+bucle de la portada en `1b4dc248558f01e599319677a55c12845e9c0354`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50553704632)
+comprobó el arranque automático y el reinicio al final del video. La validación
+por HTTPS se registra en [#81](https://github.com/hack-cchc-2026/fojasia/issues/81).
+
 El [QR de la demo](https://github.com/hack-cchc-2026/fojasia/issues/176) está
 arriba a la derecha en el encabezado común, junto al acceso al área de
 trabajo. El patrón estático generado con Core Image codifica
