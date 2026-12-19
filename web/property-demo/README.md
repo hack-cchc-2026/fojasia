@@ -1,7 +1,8 @@
 # FIA-053 · Demo de Mis propiedades
 
 En [la web de FojasIA](https://fojasia.layontronic.com/#mis-propiedades), abre
-Mis propiedades con la credencial de acceso del piloto. Luego puedes
+**Propiedades** y selecciona **Ver mis propiedades** para ingresar al área de
+trabajo del piloto. Luego puedes
 filtrar los predios autorizados por manzana y predio, con o sin guion.
 Activa el seguimiento una vez y
 vuelve a la sección después de las revisiones de servidor. El aviso y el

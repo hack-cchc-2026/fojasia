@@ -7,6 +7,12 @@
   const parcelRolePattern = "[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}";
   const pilotParcel = {commune: "Buin", block: 123, lot: 45};
   const pilotRole = `${pilotParcel.block}-${pilotParcel.lot}`;
+  const productMenu = [["agente", "Agente"], ["mis-propiedades", "Propiedades"], ["cero-reparo", "Cero Reparo"], ["llaves", "Llaves"]];
+  const sampleDocuments = [
+    ["Dominio vigente", "Conservador de Bienes Raíces", "Acredita quién figura como titular de la inscripción."],
+    ["Avalúo fiscal", "Servicio de Impuestos Internos", "Identifica el predio y el avalúo del período consultado."],
+    ["Contribuciones", "Tesorería General de la República", "Permite revisar el estado de las contribuciones."],
+  ];
   const currency = new Intl.NumberFormat("es-CL", {style: "currency", currency: "CLP"});
   const periodFormat = new Intl.DateTimeFormat("es-CL", {month: "long", year: "numeric", timeZone: "UTC"});
   const period = date => periodFormat.format(new Date(date + "T00:00:00Z"));
@@ -53,10 +59,11 @@
 
   let credential = "";
   let caseRole = "";
+  let loginOpen = false;
   let serviceStatus = "Comprobando conexión…";
   let dossier = null;
   let step = 0;
-  let scenario = "cn-00";
+  let scenario = "agente";
   let busy = false;
   let message = "";
   let evidence = null;
@@ -73,7 +80,8 @@
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
-    scenario = Object.hasOwn(scenarios, path) || ["roadmap", "mis-propiedades"].includes(path) ? path : "cn-00";
+    const publicPage = productMenu.some(([id]) => path === id) || ["roadmap", "consulta"].includes(path);
+    scenario = Object.hasOwn(scenarios, path) || publicPage ? path : "agente";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
 
@@ -133,7 +141,14 @@
   }
 
   function renderDossierEntry() {
-    if (matchesParcelRole(caseRole, pilotParcel)) return renderAccess();
+    if (matchesParcelRole(caseRole, pilotParcel)) {
+      return section(`Rol ${pilotRole} · ${pilotParcel.commune}`, `
+        <p>Predio de ejemplo del piloto.</p>
+        <div class="rowflex wrap gap">
+          <a class="btn primary case-result" href="#cero-reparo">Ver ficha de ejemplo</a>
+          ${button("Cambiar rol", "edit-case-role")}
+        </div>`);
+    }
     return section("Buscar expediente", `
       ${caseRole ? `<p role="status">El piloto no tiene un expediente para el rol ${escape(caseRole)}.</p>` : ""}
       <form id="case-role-form">
@@ -142,10 +157,10 @@
             pattern="${parcelRolePattern}" maxlength="13" aria-describedby="case-role-help">
         </label>
         <p id="case-role-help">Ingresa la manzana y el predio, con o sin guion.</p>
-        <button class="btn primary" ${busy ? "disabled" : ""}>Buscar expediente</button>
-        <button type="button" class="btn secondary" data-action="demo-case-role" ${busy ? "disabled" : ""}>
-          Usar rol de prueba ${pilotRole} · ${pilotParcel.commune}
-        </button>
+        <div class="rowflex wrap gap">
+          <button class="btn primary search-action" ${busy ? "disabled" : ""}>Buscar expediente</button>
+          <a class="btn secondary" href="#cero-reparo">Ver un ejemplo</a>
+        </div>
       </form>`);
   }
 
@@ -153,21 +168,21 @@
     caseRole = value;
     message = "";
     render();
-    app.querySelector('#case-role-form input, #login-form input')?.focus();
+    app.querySelector("#case-role-form input, .case-result")?.focus();
   }
 
-  function renderAccess(forProperties = false) {
-    const heading = forProperties ? "Acceso a Mis propiedades" : "Acceso al expediente";
-    const submit = forProperties ? "Entrar a Mis propiedades" : "Abrir expediente";
-    return section(heading, `
-      ${forProperties ? "" : `<p>Rol predial ${pilotRole} · ${pilotParcel.commune} · Expediente de prueba</p>`}
-      <p>Ingresa la credencial de acceso asignada al Gestor, Aprobador o Profesional.
-        ${forProperties ? "Después de ingresar podrás filtrar tus predios por rol." : ""}</p>
+  function renderLogin(feedback) {
+    return `<dialog class="card workspace-login" aria-labelledby="login-title">
+      <h2 id="login-title">Área de trabajo</h2>
+      ${feedback}
       <form id="login-form">
-        <label class="field"><span>Credencial de acceso</span><input name="credential" type="password" autocomplete="off" required></label>
-        <button class="btn primary" ${busy ? "disabled" : ""}>${submit}</button>
-        ${forProperties ? "" : `<button type="button" class="btn secondary" data-action="edit-case-role" ${busy ? "disabled" : ""}>Cambiar rol predial</button>`}
-      </form>`);
+        <label class="field"><span>Código del piloto</span><input name="credential" type="password" autocomplete="off" required autofocus></label>
+        <div class="rowflex wrap gap">
+          <button class="btn primary" ${busy ? "disabled" : ""}>Ingresar</button>
+          <button type="button" class="btn secondary" data-action="close-login" ${busy ? "disabled" : ""}>Cancelar</button>
+        </div>
+      </form>
+    </dialog>`;
   }
 
   function renderEntry(feedback) {
@@ -176,17 +191,48 @@
       ["evidencia", "Evidencia del expediente", "Consulta al agente y revisa las fuentes de su respuesta."],
       ["fuji", "Integridad del manifiesto", "Comprueba el original o compara una copia."],
     ];
-    return `<section class="entry-hero" aria-labelledby="screen-title">
-      <div class="entry-copy">
-        <p class="entry-context">Piloto CN-00</p>
-        <h2 id="screen-title" tabindex="-1">Estudio de títulos con evidencia verificable</h2>
-        <p>Reúne los antecedentes del predio, revisa las decisiones del expediente y comprueba el origen de los documentos.</p>
-        <div class="entry-meta"><span id="service-status" role="status">${escape(serviceStatus)}</span><span>Datos sintéticos del piloto</span></div>
-      </div>
-      <div class="entry-access">${feedback}${renderDossierEntry()}</div>
-    </section>
-    <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
-      <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>`;
+    return `<div class="product-grid">
+      <section class="product-stack" aria-labelledby="screen-title">
+        <div class="product-intro"><p class="product-kicker">FojasIA</p>
+          <h2 id="screen-title" tabindex="-1">¿Qué necesitas de una propiedad?</h2>
+          <p>Busca por rol predial para explorar la ficha y sus documentos. En el área de trabajo puedes continuar el estudio de títulos con el agente.</p>
+          <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
+        </div>
+        <div class="entry-access">${feedback}${renderDossierEntry()}</div>
+        <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
+          <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
+      </section>
+      <aside class="product-stack" aria-label="Ficha de ejemplo">
+        <section class="card product-feature"><h3>Cada documento, un nodo verificable</h3>
+          <p>Revisa de dónde viene un documento y qué acredita.</p>
+          <a class="btn secondary" href="#cero-reparo">Ver un gemelo digital</a>
+        </section>
+        ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole}</span></a>`)}
+      </aside>
+    </div>`;
+  }
+
+  function renderPublicConsultation() {
+    const title = {"cero-reparo": "Gemelo digital", llaves: "Llaves de consulta", consulta: "Consulta de propiedad"}[scenario];
+    const header = `<div class="product-intro"><p class="product-kicker">Ejemplo de diseño</p>
+      <h2 id="screen-title" tabindex="-1">${title}</h2><p>Rol ${pilotRole} · ${pilotParcel.commune}</p></div>`;
+    if (scenario === "llaves") return `<div class="product-grid">
+      <section class="product-stack">${header}
+        ${section("Vista de quien recibe el enlace", `<p>Explora el formato de solo consulta con el predio sintético.</p>
+          <a class="btn primary" href="#consulta">Abrir ejemplo de consulta</a>`)}</section>
+      <aside class="card product-panel"><h3>Solo consulta</h3><p>La emisión de llaves privadas está pendiente.</p></aside>
+    </div>`;
+    const documents = sampleDocuments.map(([name, source, description]) => `<details class="product-node">
+      <summary><strong>${name}</strong><span>${source}</span></summary><p>${description}</p></details>`).join("");
+    return `<div class="product-grid${scenario === "consulta" ? " consultation-preview" : ""}">
+      <section class="product-stack">${header}<section class="card${scenario === "cero-reparo" ? " twin-documents" : ""}">
+        <h3>Documentos del ejemplo</h3><div class="product-nodes">${documents}</div>
+      </section></section>
+      <aside class="card product-panel">
+        <h3>Origen y vigencia</h3><p>Abre un documento para conocer su fuente y qué acredita.</p>
+        <a class="btn secondary" href="${scenario === "consulta" ? "#llaves" : "#cn-00/fuji"}">${scenario === "consulta" ? "Volver a Llaves" : "Ir a la verificación en Fuji"}</a>
+      </aside>
+    </div>`;
   }
 
   function renderProgress() {
@@ -209,7 +255,12 @@
 
   function renderProperties() {
     const heading = `<h2 class="page-title" id="screen-title" tabindex="-1">Mis propiedades</h2>`;
-    if (!dossier) return heading + renderAccess(true);
+    if (!dossier) return `<div class="product-grid">
+      <section class="product-stack"><div class="product-intro">${heading}</div>
+        ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole} · Ejemplo de diseño</span></a>`)}</section>
+      <aside class="card product-panel"><h3>Seguimiento predial</h3><p>Consulta tus predios registrados y sus avisos en el área de trabajo.</p>
+        ${button("Ver mis propiedades", "open-login")}</aside>
+    </div>`;
     if (!properties) return heading;
     if (properties.length === 0) return heading + "<p>Esta cuenta no tiene predios autorizados.</p>";
 
@@ -517,44 +568,64 @@
 
   function render() {
     const current = inDossier();
-    const landing = scenario === "cn-00" && step === 0 && !dossier;
+    const activeMenu = scenario === "consulta" ? "llaves" : productMenu.some(([id]) => id === scenario) ? scenario : "agente";
+    const showScenarios = Object.hasOwn(scenarios, scenario) || scenario === "roadmap";
     const delivery = dossier && FojasiaDelivery.evaluate(FojasiaDelivery.fromDossier(dossier.document));
     const feedback = `${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
       ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}`;
+    const pageFeedback = loginOpen ? "" : feedback;
     app.innerHTML = `
-      <header><div class="max pad rowflex between wrap gap app-header">
-        <a class="brand-link" href="#cn-00" aria-label="Inicio de FojasIA">
-          <span class="brandbox" aria-hidden="true">FI</span>
-          <div><h1>FojasIA</h1><div class="sub">Estudio preliminar de títulos</div></div>
+      <header><div class="max pad app-header">
+        <a class="brand-link" href="#agente" aria-label="Inicio de FojasIA">
+          <div><h1>Data Bien Raíz</h1><div class="sub">Chile</div></div>
         </a>
-        <div class="rowflex wrap gap app-controls">
+        <nav class="product-menu" aria-label="Principal">${productMenu.map(([id, label]) =>
+          `<a href="#${id}" ${activeMenu === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>
+        <div class="rowflex wrap gap workspace-actions">
+          ${scenario === "consulta" ? '<span class="badge green">Solo consulta</span>'
+            : dossier ? `<span>${escape(roles[dossier.role])}</span><a class="btn secondary" href="#cn-00/expediente">Área de trabajo</a>${button("Cerrar sesión", "logout")}`
+            : '<button id="workspace-login" type="button" class="btn secondary" data-action="open-login">Área de trabajo</button>'}
+        </div>
+      </div>${showScenarios ? `<div class="max pad rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
             `<option value="${id}" ${scenario === id ? "selected" : ""}>${label}</option>`).join("")}
             <option value="roadmap" ${scenario === "roadmap" ? "selected" : ""}>Roadmap</option></select></label>
           <a class="btn secondary" href="#roadmap" ${scenario === "roadmap" ? 'aria-current="page"' : ""}>Roadmap</a>
-          <a class="btn secondary" href="#mis-propiedades" ${scenario === "mis-propiedades" ? 'aria-current="page"' : ""}>Mis propiedades</a>
-          ${scenario === "mis-propiedades" ? '<a class="btn secondary" href="#cn-00">Expediente CN-00</a>' : ""}
-          ${dossier ? `<div class="rowflex wrap gap"><span>${escape(roles[dossier.role])}</span>${button("Cambiar credencial", "logout")}</div>` : ""}
-        </div>
-      </div>${current ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper max">${steps.map(([id, label], i) =>
+        </div>` : ""}${current ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper max">${steps.map(([id, label], i) =>
         `<li><a href="#${scenario}/${id}" data-step="${i}" class="${step === i ? "active" : ""}" ${step === i ? 'aria-current="step"' : ""}>${escape(label)}</a></li>`
       ).join("")}</ol></nav>` : ""}</header>
       <main class="app-main">
-        ${landing ? renderEntry(feedback) : current ? `
+        ${scenario === "agente" ? renderEntry(pageFeedback) : current ? `
         <section class="case-banner rowflex between wrap"><div><strong>${escape(dossier?.reference || "Piloto CN-00")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
         ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</section>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
-        ${feedback}${dossier ? `<div class="workspace-grid">
+        ${pageFeedback}${dossier ? `<div class="workspace-grid">
           <div class="workspace-content">${renderStage(delivery)}</div>
           <aside class="workspace-aside" aria-label="Contexto del expediente">${renderProgress()}${timeline()}</aside>
         </div>` : renderDossierEntry()}`
-          : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}` : renderRoadmap()}
-      </main>`;
+          : scenario === "mis-propiedades" ? `${pageFeedback}${renderProperties()}`
+          : showScenarios ? renderRoadmap() : renderPublicConsultation()}
+      </main>${loginOpen ? renderLogin(feedback) : ""}`;
+    if (loginOpen) {
+      const dialog = app.querySelector("dialog");
+      dialog.addEventListener("cancel", event => {
+        event.preventDefault();
+        if (!busy) closeLogin();
+      });
+      dialog.showModal();
+    }
+  }
+
+  function closeLogin() {
+    loginOpen = false;
+    message = "";
+    render();
+    app.querySelector("#workspace-login")?.focus();
   }
 
   function explain(error) {
-    if (error.status === 401) return "La credencial no es válida.";
-    if ([403, 404].includes(error.status)) return "Tu rol no tiene acceso a esta operación.";
+    if (error.status === 401) return "El código del piloto no es válido.";
+    if ([403, 404].includes(error.status)) return "Tu cuenta no tiene acceso a esta operación.";
     if (["insufficient_evidence", "proposal_unavailable"].includes(error.code)) return "La propuesta está en pausa. Revisa las fuentes del expediente con el profesional.";
     if (error.status === 409) return "El estado del expediente cambió o falta completar el paso anterior.";
     if (error.status === 422) return "Revisa los datos ingresados.";
@@ -596,8 +667,18 @@
     if (!target || busy) return;
     const action = target.dataset.action;
     if (!action) return;
-    if (action === "demo-case-role" || action === "edit-case-role") {
-      selectCaseRole(action === "demo-case-role" ? pilotRole : "");
+    if (action === "edit-case-role") {
+      selectCaseRole("");
+      return;
+    }
+    if (action === "open-login") {
+      loginOpen = true;
+      message = "";
+      render();
+      return;
+    }
+    if (action === "close-login") {
+      closeLogin();
       return;
     }
     if (action === "logout") {
@@ -695,7 +776,9 @@
         case "login-form":
           credential = String(fields.get("credential")).trim();
           try { await refresh(); } catch (error) { credential = ""; throw error; }
+          loginOpen = false;
           if (scenario === "mis-propiedades") await loadProperties();
+          else if (!inDossier()) location.hash = "cn-00/expediente";
           break;
         case "evidence-form":
           query = String(fields.get("question")).trim();
@@ -726,6 +809,7 @@
   });
   window.addEventListener("hashchange", () => {
     selection();
+    loginOpen = false;
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
     else render();
