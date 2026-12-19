@@ -28,6 +28,8 @@ PULL = {
 ASSETS = {name: b"fixture" for name in deploy.ASSETS}
 ASSETS["index.html"] = deploy.MARKER
 ASSETS["copia-sintetica.pdf"] = b"%PDF-fixture"
+ASSETS["portada-predial.jpg"] = b"\xff\xd8\xff-fixture"
+ASSETS["video-proceso.mp4"] = b"\x00\x00\x00\x20ftypisom"
 
 
 class PublishTest(unittest.TestCase):
@@ -45,7 +47,7 @@ class PublishTest(unittest.TestCase):
         self.fetch = self.enterContext(patch.object(deploy, "download", side_effect=self.download))
         self.https = self.enterContext(patch.object(deploy, "verify_https"))
 
-    def github(self, path):
+    def github(self, path, *, fresh=False):
         if path.startswith("actions/"):
             return {"workflow_runs": self.runs}
         if path == f"commits/{NEW}/pulls":
@@ -65,6 +67,7 @@ class PublishTest(unittest.TestCase):
         self.assertIn(f"{deploy.PROJECT}/pull/42", html)
         self.assertIn(f"{deploy.PROJECT}/commit/{NEW}", html)
         self.assertIn("PR #42", html)
+        self.assertEqual((self.current / "portada-predial.jpg").read_bytes(), ASSETS["portada-predial.jpg"])
         self.assertNotIn("Vista local", html)
         deploy.publish_latest(self.frontend)
         self.assertEqual(self.fetch.call_count, len(deploy.ASSETS))
@@ -105,6 +108,12 @@ class PublishTest(unittest.TestCase):
             deploy.publish_latest(self.frontend)
         self.assertEqual(self.current.readlink(), Path("releases") / OLD)
         self.https.assert_not_called()
+
+    def test_invalid_image_cannot_replace_the_current_release(self):
+        with patch.dict(ASSETS, {"portada-predial.jpg": b"Not a JPEG"}):
+            with self.assertRaisesRegex(ValueError, "JPEG inválida"):
+                deploy.publish_latest(self.frontend)
+        self.assertEqual(self.current.readlink(), Path("releases") / OLD)
 
     def test_https_failure_rolls_back_and_can_retry(self):
         self.https.side_effect = subprocess.CalledProcessError(22, "curl")

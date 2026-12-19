@@ -4,7 +4,7 @@ set -euo pipefail
 state=${1:?Indica el directorio de estado}
 [[ $EUID = 0 && $state = /* && ! -L $state ]]
 install -d -m 0700 "$state"
-install -d -m 0700 -o 10001 -g 10001 "$state/config" "$state/originals"
+install -d -m 0700 -o 10001 -g 10001 "$state/config" "$state/originals" "$state/e2e-ops"
 install -d -m 0750 -o root -g 10001 "$state/proofs"
 
 new_secret() {

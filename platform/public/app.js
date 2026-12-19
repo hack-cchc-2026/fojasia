@@ -4,6 +4,15 @@
   const app = document.querySelector("#app");
   const route = "/v1/cn-00";
   const propertyRoute = route + "/mis-propiedades";
+  const parcelRolePattern = "[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}";
+  const pilotParcel = {commune: "Buin", block: 123, lot: 45};
+  const pilotRole = `${pilotParcel.block}-${pilotParcel.lot}`;
+  const productMenu = [["agente", "Agente"], ["mis-propiedades", "Propiedades"], ["cero-reparo", "Cero Reparo"], ["llaves", "Llaves"]];
+  const sampleDocuments = [
+    ["Dominio vigente", "Conservador de Bienes Raíces", "Acredita quién figura como titular de la inscripción."],
+    ["Avalúo fiscal", "Servicio de Impuestos Internos", "Identifica el predio y el avalúo del período consultado."],
+    ["Contribuciones", "Tesorería General de la República", "Permite revisar el estado de las contribuciones."],
+  ];
   const currency = new Intl.NumberFormat("es-CL", {style: "currency", currency: "CLP"});
   const periodFormat = new Intl.DateTimeFormat("es-CL", {month: "long", year: "numeric", timeZone: "UTC"});
   const period = date => periodFormat.format(new Date(date + "T00:00:00Z"));
@@ -48,11 +57,17 @@
     {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[char]
   ));
 
-  let credential = "";
+  const workspaceSessionKey = "fojasia-workspace-session";
+  let credential = sessionStorage.getItem(workspaceSessionKey) || "";
+  let caseRole = "";
+  let assessmentQuery = null;
+  let assessment = null;
+  let publicFuji = null;
+  let fujiLoading = false;
   let serviceStatus = "Comprobando conexión…";
   let dossier = null;
   let step = 0;
-  let scenario = "cn-00";
+  let scenario = "inicio";
   let busy = false;
   let message = "";
   let evidence = null;
@@ -64,11 +79,19 @@
   let proposalKey = null;
   let query = "";
   let properties = null;
+  let propertyRole = "";
   let propertiesRequested = false;
+  let participantOps = false;
+  let opsCatalog = null;
+  let opsMessage = "";
+  let wallet = {provider: null, account: "", chainId: 0, role: null, reason: "", core: false, bound: false};
+  const FUJI_CHAIN = "0xa869";
+  const opsRoute = route + "/institutional";
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
-    scenario = Object.hasOwn(scenarios, path) || ["roadmap", "mis-propiedades"].includes(path) ? path : "cn-00";
+    const publicPage = productMenu.some(([id]) => path === id) || ["inicio", "roadmap", "consulta", "area-de-trabajo"].includes(path);
+    scenario = Object.hasOwn(scenarios, path) || publicPage || (participantOps && path === "operaciones") ? path : "inicio";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
 
@@ -85,15 +108,15 @@
       <a href="#cn-00">Volver a CN-00</a></section>`;
   }
 
-  async function api(path, {method = "GET", body, key} = {}) {
+  async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true} = {}) {
     const headers = {Accept: "application/json"};
-    if (credential) headers.Authorization = "Bearer " + credential;
+    if (authenticated && credential) headers.Authorization = "Bearer " + credential;
     if (key) headers["Idempotency-Key"] = key;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store", credentials: "omit", redirect: "error",
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(timeout),
     });
     if (!response.ok) {
       let error;
@@ -114,27 +137,246 @@
     properties = (await (await api(propertyRoute)).json()).properties;
   }
 
-  function button(text, action, disabled = false) {
-    return `<button type="button" class="btn primary" data-action="${action}" ${busy || disabled ? "disabled" : ""}>${text}</button>`;
+  function button(text, action, disabled = false, operation = "") {
+    return `<button type="button" class="btn primary" data-action="${action}" ${operation ? `data-operation="${operation}"` : ""} ${busy || disabled ? "disabled" : ""}>${text}</button>`;
   }
 
   function section(title, body) {
     return `<section class="card"><h3>${title}</h3>${body}</section>`;
   }
 
-  function renderAccess() {
-    return section("Acceso al expediente", `
-      <p>Ingresa la credencial de Gestor, Aprobador o Profesional para abrir esta sección.</p>
-      <form id="login-form">
-        <label class="field"><span>Credencial de tu rol</span><input name="credential" type="password" autocomplete="off" required></label>
-        <button class="btn primary" ${busy ? "disabled" : ""}>Abrir expediente</button>
+  function matchesParcelRole(value, {block, lot}) {
+    const role = value.includes("-") ? value.split("-").map(Number).join("-") : value;
+    return role === `${block}-${lot}` || role === `${block}${lot}`;
+  }
+
+  function renderDossierEntry() {
+    if (matchesParcelRole(caseRole, pilotParcel)) {
+      return section(`Rol ${pilotRole} · ${pilotParcel.commune}`, `
+        <p>Predio de ejemplo del piloto.</p>
+        <div class="rowflex wrap gap">
+          <a class="btn primary case-result" href="#cero-reparo">Ver ficha de ejemplo</a>
+          ${button("Cambiar rol", "edit-case-role")}
+        </div>`);
+    }
+    return section("Buscar expediente", `
+      ${caseRole ? `<p role="status">El piloto no tiene un expediente para el rol ${escape(caseRole)}.</p>` : ""}
+      <form id="case-role-form">
+        <label class="field"><span>Rol predial</span>
+          <input name="case-role" type="text" value="${escape(caseRole)}" autocomplete="off" required
+            pattern="${parcelRolePattern}" maxlength="13" aria-describedby="case-role-help">
+        </label>
+        <p id="case-role-help">Ingresa la manzana y el predio, con o sin guion.</p>
+        <div class="rowflex wrap gap">
+          <button class="btn primary search-action" ${busy ? "disabled" : ""}>Buscar expediente</button>
+          <a class="btn secondary" href="#cero-reparo">Ver un ejemplo</a>
+        </div>
       </form>`);
   }
 
+  function selectCaseRole(value) {
+    caseRole = value;
+    message = "";
+    render();
+    app.querySelector("#case-role-form input, .case-result")?.focus();
+  }
+
+  function renderWorkspaceEntry() {
+    return `<section class="card"><h2 id="screen-title" tabindex="-1">Área de trabajo</h2>
+      <p>Abre el enlace personal que te entrega el equipo para acceder a los expedientes y avisos de tu cuenta.</p>
+      <a class="btn secondary" href="#agente">Consultar un avalúo público</a>
+    </section>`;
+  }
+
+  function renderEntry(feedback) {
+    const shortcuts = [
+      ["checklist", "Antecedentes del predio", "Revisa documentos disponibles, faltantes y próximos pasos."],
+      ["evidencia", "Evidencia del expediente", "Consulta al agente y revisa las fuentes de su respuesta."],
+      ["fuji", "Integridad del manifiesto", "Comprueba el original o compara una copia."],
+    ];
+    return `<div class="product-grid">
+      <section class="product-stack" aria-labelledby="screen-title">
+        <div class="product-intro"><p class="product-kicker">FojasIA</p>
+          <h2 id="screen-title" tabindex="-1">¿Qué necesitas de una propiedad?</h2>
+          <p>Busca por rol predial para explorar la ficha y sus documentos. En el área de trabajo puedes continuar el estudio de títulos con el agente.</p>
+          <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
+        </div>
+        <div class="entry-access">${feedback}${renderAssessment()}</div>
+        ${dossier ? renderAgentEvidence() : ""}
+        <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
+          <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
+      </section>
+      <aside class="product-stack" aria-label="Ficha de ejemplo">
+        <section class="card product-feature"><h3>Cada documento, un nodo verificable</h3>
+          <p>Revisa de dónde viene un documento y qué acredita.</p>
+          <a class="btn secondary" href="#cero-reparo">Ver un gemelo digital</a>
+        </section>
+        ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole}</span></a>`)}
+      </aside>
+    </div>`;
+  }
+
+  function renderAssessment() {
+    const status = {
+      not_found: "El SII informó que no encontró el predio.",
+      manual_required: "El portal requiere una verificación en el navegador. Abre la fuente para continuar.",
+      layout_changed: "El agente no pudo confirmar la respuesta del SII. Revisa la fuente oficial.",
+      source_unavailable: "El SII no respondió al agente. Puedes volver a intentar o abrir el portal oficial.",
+      busy: "El agente está consultando al SII. Intenta nuevamente en unos segundos.",
+    };
+    return section("Consultar avalúo fiscal", `
+      <form id="assessment-form">
+        <div class="rowflex wrap gap assessment-fields">
+          <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(assessmentQuery?.role)}"
+            autocomplete="off" required pattern="[0-9]{1,6}-[0-9]{1,6}" maxlength="13" aria-describedby="case-role-help"></label>
+          <label class="field"><span>Comuna</span><input name="commune" value="${escape(assessmentQuery?.commune)}"
+            autocomplete="off" required minlength="3" maxlength="80"></label>
+        </div>
+        <p id="case-role-help">Separa manzana y predio con un guion, por ejemplo, 123-45. La consulta usa el avalúo fiscal simple del SII.</p>
+        <button class="btn primary search-action" ${busy ? "disabled" : ""}>Consultar con el agente</button>
+      </form>
+      ${assessment ? `<div class="assessment-result" role="status">
+        ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
+          : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
+        <p><a href="https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
+          ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
+        ${assessment.status === "ok" ? '<a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>' : ""}
+      </div>` : ""}`);
+  }
+
+  async function consultAssessment() {
+    const result = await (await api(route + "/avaluo-publico", {
+      method: "POST", body: assessmentQuery, timeout: 48000, authenticated: false,
+    })).json();
+    assessment = result.mode === "live" ? result : {status: "source_unavailable"};
+  }
+
+  async function loadPublicFuji() {
+    if (fujiLoading) return;
+    fujiLoading = true;
+    updatePublicFujiCard();
+    try { publicFuji = await (await api(route + "/fuji-publico", {authenticated: false})).json(); }
+    catch { publicFuji = {status: "not_verifiable"}; }
+    finally {
+      fujiLoading = false;
+      updatePublicFujiCard();
+    }
+  }
+
+  function updatePublicFujiCard() {
+    const container = app.querySelector("#public-fuji-card");
+    if (container) container.innerHTML = renderPublicFuji();
+  }
+
+  function renderPublicFuji() {
+    const refreshAction = button(fujiLoading ? "Consultando Fuji…" : "Actualizar lectura de Fuji", "public-fuji", fujiLoading);
+    if (!publicFuji || publicFuji.status !== "observed") {
+      const status = fujiLoading ? "Consultando los contratos del despliegue institucional."
+        : publicFuji?.status === "busy" ? "Hay una lectura en curso. Intenta actualizar en unos segundos."
+        : "La infraestructura institucional no es verificable en este momento.";
+      return section("Avalanche Fuji · Infraestructura institucional", `<p role="status">${status}</p>${refreshAction}`);
+    }
+    const {verification, contracts} = publicFuji;
+    const confirmed = verification?.status === "match" && /^0x[a-f0-9]{64}$/i.test(verification.txHash);
+    return section("Avalanche Fuji · Infraestructura institucional", `
+      <p>Recibo de prueba del despliegue. Los recibos del expediente están en el área de trabajo.</p>
+      <dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${escape(publicFuji.chainId)})</dd>
+        <dt>Lectura</dt><dd>${escape(freshnessLabel(publicFuji))} · Bloque ${escape(publicFuji.blockNumber)}
+          ${publicFuji.observedAt ? `· ${escape(eventDate.format(new Date(publicFuji.observedAt)))}` : ""}</dd>
+        <dt>Recibo de infraestructura</dt><dd>${confirmed ? "Coincide" : "No verificable"}</dd>
+        ${Object.entries(contracts || {}).map(([name, address]) => `<dt>${escape(name)}</dt><dd><code>${escape(address)}</code></dd>`).join("")}</dl>
+      <div class="rowflex wrap gap">
+        ${confirmed ? `<a class="btn secondary" href="https://testnet.snowtrace.io/tx/${verification.txHash}" target="_blank" rel="noopener noreferrer">Ver recibo en Fuji</a>` : ""}
+        ${refreshAction}
+      </div>`);
+  }
+
+  function renderLanding() {
+    return `<section class="landing-hero" aria-labelledby="screen-title">
+      <div class="landing-copy"><p class="product-kicker">FojasIA</p>
+        <h2 id="screen-title" tabindex="-1">Estudio de títulos, documento por documento</h2>
+        <p>Busca un predio con el agente y revisa de dónde viene cada antecedente.</p>
+        <div class="rowflex wrap gap">
+          <a class="btn primary search-action" href="#agente">Iniciar el agente</a>
+          <a class="btn secondary" href="#cero-reparo">Ver el gemelo digital</a>
+        </div>
+      </div>
+      <video controls playsinline muted preload="metadata" poster="portada-predial.jpg" aria-label="Video del proceso de estudio de títulos">
+        <source src="video-proceso.mp4" type="video/mp4">
+      </video>
+    </section>`;
+  }
+
+  function renderPublicConsultation() {
+    const title = {"cero-reparo": "Gemelo digital", llaves: "Llaves de consulta", consulta: "Consulta de propiedad"}[scenario];
+    const header = `<div class="product-intro"><p class="product-kicker">Ejemplo de diseño</p>
+      <h2 id="screen-title" tabindex="-1">${title}</h2><p>Rol ${pilotRole} · ${pilotParcel.commune}</p></div>`;
+    if (scenario === "llaves") return `<div class="product-grid">
+      <section class="product-stack">${header}
+        ${section("Vista de quien recibe el enlace", `<p>Explora el formato de solo consulta con el predio sintético.</p>
+          <a class="btn primary" href="#consulta">Abrir ejemplo de consulta</a>`)}</section>
+      <aside class="card product-panel"><h3>Solo consulta</h3><p>La emisión de llaves privadas está pendiente.</p></aside>
+    </div>`;
+    const documents = sampleDocuments.map(([name, source, description]) => `<details class="product-node">
+      <summary><strong>${name}</strong><span>${source}</span></summary><p>${description}</p></details>`).join("");
+    const twin = scenario === "cero-reparo";
+    const linkedAssessment = twin && assessment?.status === "ok" && assessmentQuery;
+    return `<div class="product-grid${scenario === "consulta" ? " consultation-preview" : ""}">
+      <section class="product-stack">${twin ? '<div class="product-intro"><h2 id="screen-title" tabindex="-1">Gemelo digital</h2></div>' : header}
+      ${linkedAssessment ? section("Avalúo oficial del SII", `<p>${escape(assessmentQuery.commune)} · Rol ${escape(assessmentQuery.role)}</p>
+        <p><strong>${currency.format(assessment.amountClp)} CLP</strong> · ${escape(eventDate.format(new Date(assessment.observedAt)))}</p>`) : ""}
+      <section class="card${twin ? " twin-documents" : ""}">
+        <h3>Documentos del ejemplo</h3><div class="product-nodes">${documents}</div>
+      </section>${twin && dossier ? renderInstitutional(dossier.institutional, false) + renderProof(dossier.review) : ""}</section>
+      <aside class="product-stack">
+        ${twin ? `<div id="public-fuji-card">${renderPublicFuji()}</div>` : section("Origen y vigencia", '<p>Abre un documento para conocer su fuente y qué acredita.</p><a class="btn secondary" href="#llaves">Volver a Llaves</a>')}
+        ${twin && !dossier ? section("Evidencia de tu expediente", '<a class="btn secondary" href="#area-de-trabajo">Ir al área de trabajo</a>') : ""}
+      </aside>
+    </div>`;
+  }
+
+  function renderProgress() {
+    const {document, approval, receptionStatus, review} = dossier;
+    const approvalLabel = !approval ? "Por solicitar"
+      : approval.status === "pending" && Date.parse(approval.expiresAt) <= Date.now() ? "Vencida"
+      : decisions[approval.status] || "Pendiente";
+    const milestones = [
+      ["expediente", "Inscripción", document ? "Registrada" : "Pendiente", document ? "green" : "orange"],
+      ["aprobacion", "Decisión humana", approvalLabel, approval?.status === "approved" ? "green"
+        : approval?.status === "rejected" ? "red" : "orange"],
+      ["recepcion", "Recepción documental", receptionStatus === "received" ? "Registrada"
+        : receptionStatus === "pending_reception" ? "Por registrar" : "Bloqueada", receptionStatus === "received" ? "green" : "orange"],
+      ["revision", "Manifiesto", review?.manifest_sha256 ? "Registrado" : "Pendiente", review?.manifest_sha256 ? "green" : "orange"],
+    ];
+    return `<section class="card" aria-labelledby="case-progress-title"><h3 id="case-progress-title">Progreso del expediente</h3>
+      <ul class="case-progress">${milestones.map(([id, label, state, tone]) => `
+        <li><a href="#${scenario}/${id}">${label}</a><span class="badge ${tone}">${escape(state)}</span></li>`).join("")}</ul></section>`;
+  }
+
   function renderProperties() {
-    return `<h2 class="page-title" id="screen-title" tabindex="-1">Mis propiedades</h2>
-      ${!dossier ? renderAccess() : properties?.length === 0 ? "<p>Esta cuenta no tiene predios autorizados.</p>" : ""}
-      ${dossier ? (properties ?? []).map(property => section(escape(property.commune), `
+    const heading = `<h2 class="page-title" id="screen-title" tabindex="-1">Mis propiedades</h2>`;
+    if (!dossier) return `<div class="product-grid">
+      <section class="product-stack"><div class="product-intro">${heading}</div>
+        ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole} · Ejemplo de diseño</span></a>`)}</section>
+      <aside class="card product-panel"><h3>Seguimiento predial</h3><p>Consulta tus predios y avisos desde tu enlace personal.</p>
+        <a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a></aside>
+    </div>`;
+    if (!properties) return heading;
+    if (properties.length === 0) return heading + "<p>Esta cuenta no tiene predios autorizados.</p>";
+
+    const results = propertyRole ? properties.filter(property => matchesParcelRole(propertyRole, property)) : properties;
+
+    return heading + `<form id="property-role-form" class="card property-filter">
+        <label class="field"><span>Rol predial</span>
+          <input name="property-role" value="${escape(propertyRole)}" autocomplete="off"
+            pattern="${parcelRolePattern}" maxlength="13" aria-describedby="property-role-help">
+        </label>
+        <button class="btn primary" ${busy ? "disabled" : ""}>Filtrar predios</button>
+        ${propertyRole ? '<button type="button" class="btn secondary" data-action="clear-property-role">Quitar filtro</button>' : ""}
+        <p id="property-role-help">Escribe la manzana y el predio, con o sin guion.</p>
+      </form>
+      ${results.length === 0 ? '<p role="status">Ningún predio autorizado coincide con ese rol.</p>' : ""}
+      ${results.map(property => section(escape(property.commune), `
         <p>Rol ${escape(property.block)}-${escape(property.lot)} · Manzana ${escape(property.block)}, predio ${escape(property.lot)}</p>
         <p><span class="badge neutral">Simulación</span>
         <span class="badge ${property.active ? "green" : "neutral"}">${property.active ? "Seguimiento activo" : "Seguimiento inactivo"}</span></p>
@@ -150,7 +392,13 @@
             <dt>Nuevo</dt><dd>${currency.format(notice.current.amount_clp)} CLP · ${period(notice.current.period)}</dd></dl>
             <p>Origen · ${escape(notice.current.source)}</p>
             <p>Próximo paso · ${escape(notice.next_step)}</p>
-          </li>`).join("")}</ul>` : "<p>Aún no hay avisos de cambio.</p>"}`)).join("") : ""}`;
+          </li>`).join("")}</ul>` : "<p>Aún no hay avisos de cambio.</p>"}`)).join("")}`;
+  }
+
+  function setPropertyRole(value) {
+    propertyRole = value;
+    render();
+    app.querySelector('[name="property-role"]')?.focus();
   }
 
   function deliveryDetails(delivery) {
@@ -299,6 +547,74 @@
       <p>Comprobación de integridad documental para el piloto.</p>`);
   }
 
+  function stageLabel(item) {
+    if (!item) return "No disponible";
+    if (item.status === "mismatch") return "No coincide";
+    if (item.status === "unbound") return "Sin vinculación institucional";
+    if (item.status === "pending_registration") return "Pendiente de registro";
+    if (item.status === "not_verifiable") return "No verificable";
+    if (item.confirmed === false) return "Pendiente de registro";
+    const names = {open: "Abierto", closed: "Cerrado", delivered: "Entregado", acknowledged: "Acusado",
+      rejected: "Rechazado", approved: "Aprobado", inactive: "Inactivo", expired: "Expirado"};
+    return names[item.status] || item.status;
+  }
+
+  function freshnessLabel(trace) {
+    if (trace.freshness === "stale") return "Desactualizado";
+    if (trace.freshness === "not_verifiable" || trace.status === "not_verifiable") return "No verificable";
+    return "Vigente";
+  }
+
+  function renderInstitutional(trace, includeInfrastructure = true) {
+    if (!trace) return "";
+    if (trace.status === "not_verifiable") {
+      const reason = escape(verificationNotes[trace.reason] || "No verificable por un error de infraestructura.");
+      return section("Trazabilidad blockchain del expediente", `<p><strong>No verificable</strong> · ${reason}</p>`)
+        + (includeInfrastructure ? section("Validación técnica de infraestructura institucional", `<p><strong>No verificable</strong> · ${reason}</p>`) : "");
+    }
+    const rows = [
+      ["Caso", stageLabel(trace.case)],
+      ["Transferencia", stageLabel(trace.handoff)],
+      ["Evidencia documental", stageLabel(trace.documents?.expediente)],
+      ["Decisión", stageLabel(trace.approval)],
+      ["Manifiesto", stageLabel(trace.manifest)],
+    ];
+    const smoke = trace.documents?.smoke || {};
+    const contracts = trace.contracts || {};
+    const roles = trace.participants?.roles || {};
+    const organizations = trace.participants?.organizations || {};
+    const contractLine = name => contracts[name]?.address
+      ? `<dt>${escape(name)}</dt><dd><code>${escape(contracts[name].address)}</code></dd>` : "";
+    const roleLine = name => {
+      const role = roles[name];
+      if (!role) return "";
+      return `<dt>Rol ${escape(name)}</dt><dd><code>${escape(role.account)}</code> · ${role.enabled ? "Habilitado on-chain" : "No habilitado"}</dd>`;
+    };
+    const orgLine = name => {
+      const organization = organizations[name];
+      if (!organization) return "";
+      return `<dt>Organización ${escape(name)}</dt><dd><code>${escape(organization.id)}</code> · ${organization.registered ? "Registrada on-chain" : "No registrada"}</dd>`;
+    };
+    return section("Trazabilidad blockchain del expediente", `
+      <p>${escape(trace.note || "Lectura institucional de solo lectura.")}</p>
+      <dl class="proof-list">${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}
+        <dt>Observación</dt><dd>${escape(freshnessLabel(trace))}${trace.observedAt ? " · " + escape(trace.observedAt) : ""}${trace.blockNumber ? " · bloque " + escape(trace.blockNumber) : ""}${trace.observationScope === "single-block" ? " · mismo bloque" : ""}</dd></dl>
+      <p>Los datos operativos del expediente no sustituyen una confirmación del contrato correspondiente.</p>`)
+      + (includeInfrastructure ? section("Validación técnica de infraestructura institucional", `
+      <p>El smoke confirma el despliegue y no constituye evidencia del expediente CN-00.</p>
+      <dl class="proof-list">
+        <dt>Participantes</dt><dd>${trace.participants?.admin ? "Confirmados on-chain" : "No disponible"}</dd>
+        ${["requester", "source", "recipient"].map(orgLine).join("")}
+        ${["requester", "source", "receiver", "reviewer", "verifier"].map(roleLine).join("")}
+        <dt>Estado de verificación</dt><dd>${smoke.confirmed ? "Coincide" : smoke.verification === "mismatch" ? "No coincide" : "Pendiente de registro"}</dd>
+        ${smoke.version ? `<dt>Versión del smoke</dt><dd>${escape(smoke.version)}</dd>` : ""}
+        ${smoke.txHash ? `<dt>Transacción del smoke</dt><dd><code>${escape(smoke.txHash)}</code></dd>` : ""}
+        <dt>Red</dt><dd>Avalanche Fuji C-Chain (${escape(trace.chainId)})</dd>
+        <dt>Despliegue</dt><dd>Despliegue institucional</dd>
+        <dt>Perfil de lectura</dt><dd><code>${escape(trace.rpcProfileId)}</code></dd>
+        ${["ParticipantRegistry", "HandoffRegistry", "DocumentRegistry", "CaseRegistry", "ApprovalRegistry", "ManifestRegistry"].map(contractLine).join("")}</dl>`) : "");
+  }
+
   function renderEvidenceCitation(citation) {
     const version = `<code>${escape(citation.version.slice(0, 12))}</code>`;
     if (citation.observedAt) {
@@ -312,6 +628,17 @@
     return `<li><q>${escape(citation.quote)}</q> · ${escape(citation.source)} · pág. ${escape(citation.page)} · ${version}</li>`;
   }
 
+  function renderAgentEvidence() {
+    return section("Consultar evidencia con el agente", `
+      <form id="evidence-form">
+        <label class="field"><span>Pregunta sobre el expediente</span><input name="question" maxlength="256" required value="${escape(query)}" placeholder="certificado"></label>
+        <button class="btn primary" ${busy ? "disabled" : ""}>Consultar evidencia</button>
+      </form>
+      ${evidence ? `<p><strong>${evidence.status === "abstained" ? "Abstención" : "Revisión humana requerida"}</strong> · ${escape(evidence.answer)}</p>
+      <p>Recuperación extractiva${evidence.citations.length ? (evidence.citations.some(citation => citation.observedAt) ? " · Evidencia institucional" : " · Corpus sintético") : ""}</p>
+      <ul>${evidence.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}`);
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = dossier.receptionStatus === "received";
@@ -319,11 +646,11 @@
       case 0:
         return section("Inscripción de prueba", original
           ? `<p>Versión ${original.version} guardada en el expediente.</p><code>${escape(original.sha256)}</code>`
-          : `<p>Asocia el documento sintético de Buin al expediente.</p>${button("Registrar inscripción", "inscripcion", role !== "gestor")}`);
+          : `<p>Asocia el documento sintético de Buin al expediente.</p>${button("Registrar inscripción", "inscripcion", role !== "gestor")}`) + renderInstitutional(dossier.institutional);
       case 1:
         return section("Antecedentes del expediente", deliveryDetails(delivery));
       case 2:
-        return institutionalSources() + section("Solicitud de antecedente CBR", `<p>Canal simulado. Destino de prueba. La solicitud queda en revisión humana.</p>
+        return section("Solicitud de antecedente CBR", `<p>Canal simulado. Destino de prueba. La solicitud queda en revisión humana.</p>
           <div class="rowflex wrap gap">${button("Revisar propuesta del agente", "preview-proposal")}
           ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved" || draftProposal?.status === "paused")}
           ${button("Comprobar bloqueo del agente", "check-agent-block")}</div>
@@ -331,7 +658,7 @@
           ${toolBlock?.status === "blocked" && toolBlock.reason === "tool_not_allowed" && toolBlock.nextStep === "request_human_approval"
             ? `<div class="callout warn" role="status"><div><p><strong>Herramienta bloqueada</strong></p>
                <p>La política del agente permite preparar propuestas. La decisión de aprobación corresponde al rol aprobador de la plataforma.</p>
-               <p>Próximo paso · Revisa la propuesta y solicita aprobación.</p></div></div>` : ""}`);
+               <p>Próximo paso · Revisa la propuesta y solicita aprobación.</p></div></div>` : ""}`) + institutionalSources();
       case 3:
         return renderApproval(approval, role);
       case 4:
@@ -342,14 +669,7 @@
           : `<p>La recepción del documento de prueba requiere una aprobación de la versión vigente.</p>
              ${button("Registrar recepción", "recepcion", dossier.receptionStatus !== "pending_reception" || role !== "gestor")}`);
       case 5:
-        return section("Consultar evidencia con el agente", `
-          <form id="evidence-form">
-            <label class="field"><span>Pregunta sobre el expediente</span><input name="question" maxlength="256" required value="${escape(query)}" placeholder="certificado"></label>
-            <button class="btn primary" ${busy ? "disabled" : ""}>Consultar evidencia</button>
-          </form>
-          ${evidence ? `<p><strong>${evidence.status === "abstained" ? "Abstención" : "Revisión humana requerida"}</strong> · ${escape(evidence.answer)}</p>
-          <p>Recuperación extractiva${evidence.citations.length ? (evidence.citations.some(citation => citation.observedAt) ? " · Evidencia institucional" : " · Corpus sintético") : ""}</p>
-          <ul>${evidence.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}`);
+        return renderAgentEvidence();
       case 6:
         return section("Revisión profesional", review?.manifest_sha256
           ? `<p>${escape(review.observation)}</p><p>Huella del manifiesto <code>${escape(review.manifest_sha256)}</code></p>`
@@ -363,38 +683,203 @@
     }
   }
 
+  const announcedProviders = [];
+  window.addEventListener("eip6963:announceProvider", event => {
+    if (event.detail?.provider?.request) announcedProviders.push(event.detail);
+  });
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+
+  function detectWallet() {
+    const core = announcedProviders.find(item => item.info?.rdns === "app.core.extension");
+    if (core?.provider?.request) return {provider: core.provider, core: true};
+    if (window.avalanche?.request) return {provider: window.avalanche, core: true};
+    const injected = announcedProviders.find(item => item.provider?.request);
+    if (injected) return {provider: injected.provider, core: false};
+    return {provider: null, core: false};
+  }
+
+  function listenWallet(provider) {
+    if (!provider?.on || provider.__fojasiaBound) return;
+    provider.__fojasiaBound = true;
+    provider.on("accountsChanged", accounts => {
+      wallet.account = accounts?.[0] || "";
+      wallet.role = null;
+      wallet.bound = false;
+      if (scenario === "operaciones") void perform(loadOperations);
+    });
+    provider.on("chainChanged", chainId => {
+      wallet.chainId = Number.parseInt(chainId, 16) || 0;
+      if (scenario === "operaciones") render();
+    });
+  }
+
+  async function connectWallet() {
+    const detected = detectWallet();
+    wallet.provider = detected.provider;
+    wallet.core = detected.core;
+    if (!wallet.provider) {
+      opsMessage = "No se detectó Core Wallet. Instala la extensión y vuelve a conectar.";
+      return;
+    }
+    listenWallet(wallet.provider);
+    const accounts = await wallet.provider.request({method: "eth_requestAccounts"});
+    wallet.account = accounts?.[0] || "";
+    wallet.chainId = Number.parseInt(await wallet.provider.request({method: "eth_chainId"}), 16) || 0;
+    if (!wallet.account) {
+      opsMessage = "La wallet no expuso una cuenta.";
+      return;
+    }
+    if (wallet.chainId !== 43113) {
+      opsMessage = "Cambia Core Wallet a Avalanche Fuji, chain ID 43113.";
+      wallet.role = null;
+      return;
+    }
+    const identified = await (await api(opsRoute + "/wallet", {method: "POST", body: {account: wallet.account, chainId: 43113}})).json();
+    wallet.role = identified.role;
+    wallet.reason = identified.reason || "";
+    wallet.bound = false;
+    if (!identified.enabled) {
+      opsMessage = "La wallet no tiene un rol institucional habilitado.";
+      return;
+    }
+    const challenge = await (await api(opsRoute + "/wallet/challenge", {method: "POST", body: {
+      account: wallet.account, chainId: 43113,
+    }})).json();
+    const signature = await wallet.provider.request({
+      method: "personal_sign",
+      params: ["0x" + Array.from(new TextEncoder().encode(challenge.message)).map(byte => byte.toString(16).padStart(2, "0")).join(""), wallet.account],
+    });
+    const bound = await (await api(opsRoute + "/wallet/bind", {method: "POST", body: {
+      account: wallet.account, chainId: 43113, nonce: challenge.nonce, signature,
+    }})).json();
+    wallet.bound = Boolean(bound.bound);
+    opsMessage = wallet.bound ? "Wallet vinculada al actor autenticado." : "No se pudo demostrar el control de la wallet.";
+  }
+
+  function disconnectWallet() {
+    wallet.account = "";
+    wallet.role = null;
+    wallet.reason = "";
+    wallet.bound = false;
+    opsMessage = "Wallet desconectada de esta sesión.";
+  }
+
+  async function loadOperations() {
+    if (!participantOps || !credential) return;
+    opsCatalog = await (await api(opsRoute)).json();
+    if (wallet.account && wallet.chainId === 43113) {
+      const identified = await (await api(opsRoute + "/wallet", {method: "POST", body: {account: wallet.account, chainId: 43113}})).json();
+      wallet.role = identified.role;
+      wallet.reason = identified.reason || "";
+    }
+  }
+
+  function renderOperations() {
+    const detected = detectWallet();
+    const chainOk = wallet.chainId === 43113;
+    const operations = opsCatalog?.operations || [];
+    const cards = operations.map(item => {
+      const ready = item.status === "READY" && wallet.role === item.role && wallet.bound && chainOk && item.submitAllowed;
+      const simulate = item.status === "READY" && wallet.role === item.role && wallet.bound && chainOk && item.custody === "participant";
+      return `<article class="card ops-card"><h3>${escape(item.id)} · ${escape(item.purpose)}</h3>
+        <dl class="proof-list">
+          <dt>Método</dt><dd><code>${escape(item.method)}</code></dd>
+          <dt>Rol requerido</dt><dd>${escape(item.role)}</dd>
+          <dt>Contrato</dt><dd>${escape(item.contract)} · <code>${escape(item.contractAddress)}</code></dd>
+          <dt>Red</dt><dd>Avalanche Fuji C-Chain (43113)</dd>
+          <dt>Estado</dt><dd><span class="badge ${item.status === "CONFIRMED" ? "green" : item.status === "READY" ? "blue" : "orange"}">${escape(item.status)}</span></dd>
+          <dt>Dependencias</dt><dd>${item.dependsOn.length ? escape(item.dependsOn.join(", ")) : "Ninguna"}</dd>
+          <dt>Límite de gas</dt><dd>${escape(item.gasLimit)}</dd>
+          <dt>Firmante esperado</dt><dd><code>${escape(item.expectedSigner)}</code></dd>
+          ${item.txHash ? `<dt>Transacción</dt><dd><code>${escape(item.txHash)}</code></dd>` : ""}
+        </dl>
+        ${item.custody === "institutional" ? "<p>Custodia institucional. Esta interfaz solo muestra el estado público y el recibo.</p>" : ""}
+        ${item.role === "reviewer" && item.id === "A7" ? "<p>Verifier permanece en solo lectura. Owner no participa.</p>" : ""}
+        <div class="rowflex wrap gap">
+          ${button("Simular", "ops-simulate", !simulate, item.id)}
+          ${button("Solicitar firma", "ops-sign", !ready, item.id)}
+        </div>
+        ${item.status === "UNCERTAIN" && item.intentId ? `<div class="rowflex wrap gap"><input data-recover-hash="${escape(item.id)}" placeholder="Hash de transacción" autocomplete="off"><button class="secondary" data-action="ops-recover" data-operation="${escape(item.id)}" data-intent="${escape(item.intentId)}">Incorporar hash</button></div><p>La operación está incierta. No repetir el envío. Incorporar el hash solo con la credencial autorizada.</p>` : ""}
+        ${item.status === "READY" && !item.submitAllowed ? "<p>El envío Fuji permanece bloqueado por el servidor.</p>" : ""}
+      </article>`;
+    }).join("");
+    return `<section class="card">
+      <p>Cada integrante firma solo con su wallet. La conexión no sustituye la credencial del servidor.</p>
+      <p>Core Wallet · ${detected.core ? "detectada" : "no detectada"} · ${wallet.account ? `<code>${escape(wallet.account)}</code>` : "sin cuenta"} · chain ${escape(wallet.chainId || "—")}</p>
+      <p>Rol on-chain · ${escape(wallet.role || "sin rol")} ${wallet.reason ? "· " + escape(wallet.reason) : ""} · ${wallet.bound ? "control demostrado" : "sin vinculación"}</p>
+      <div class="rowflex wrap gap">${button("Conectar wallet", "ops-connect")}${button("Desconectar", "ops-disconnect", !wallet.account)}</div>
+      ${opsMessage ? `<p class="callout warn" role="status">${escape(opsMessage)}</p>` : ""}
+      ${opsCatalog ? `<p>Plan <code>${escape(opsCatalog.planHash)}</code> · escrituras Fuji ${opsCatalog.fujiWritesEnabled ? "habilitadas" : "bloqueadas"}</p>` : "<p>Cargando operaciones…</p>"}
+      </section>
+      <section class="ops-grid">${cards}</section>`;
+  }
+
   function render() {
     const current = inDossier();
+    const activeMenu = scenario === "consulta" ? "llaves" : productMenu.some(([id]) => id === scenario) ? scenario : "agente";
+    const showScenarios = Object.hasOwn(scenarios, scenario) || scenario === "roadmap";
     const delivery = dossier && FojasiaDelivery.evaluate(FojasiaDelivery.fromDossier(dossier.document));
     const feedback = `${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
       ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}`;
     app.innerHTML = `
-      <header><div class="max pad rowflex between wrap gap app-header">
-        <div><h1>FojasIA</h1><div class="sub">Estudio preliminar de títulos · CN-00</div></div>
-        <div class="rowflex wrap gap app-controls">
+      <header><div class="max pad app-header">
+        <a class="brand-link" href="#inicio" aria-label="Inicio de FojasIA">
+          <div><h1>Data Bien Raíz</h1><div class="sub">Chile</div></div>
+        </a>
+        <nav class="product-menu" aria-label="Principal">${productMenu.map(([id, label]) =>
+          `<a href="#${id}" ${activeMenu === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>
+        <div class="rowflex wrap gap workspace-actions">
+          ${scenario === "consulta" ? '<span class="badge green">Solo consulta</span>'
+            : dossier ? `<span>${escape(roles[dossier.role])}</span><a class="btn secondary" href="#cn-00/expediente">Área de trabajo</a>${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}${button("Cerrar sesión", "logout")}`
+            : `${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}<a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a>`}
+        </div>
+      </div>${showScenarios ? `<div class="max pad rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
             `<option value="${id}" ${scenario === id ? "selected" : ""}>${label}</option>`).join("")}
             <option value="roadmap" ${scenario === "roadmap" ? "selected" : ""}>Roadmap</option></select></label>
           <a class="btn secondary" href="#roadmap" ${scenario === "roadmap" ? 'aria-current="page"' : ""}>Roadmap</a>
-          <a class="btn secondary" href="#mis-propiedades" ${scenario === "mis-propiedades" ? 'aria-current="page"' : ""}>Mis propiedades</a>
-          ${scenario === "mis-propiedades" ? '<a class="btn secondary" href="#cn-00">Expediente CN-00</a>' : ""}
-          ${dossier ? `<div class="rowflex wrap gap"><span>${escape(roles[dossier.role])}</span>${button("Cambiar credencial", "logout")}</div>` : ""}
-        </div>
-      </div>${current ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper max">${steps.map(([id, label], i) =>
+        </div>` : ""}${current ? `<nav class="stepnav" aria-label="Etapas del expediente"><ol class="stepper max">${steps.map(([id, label], i) =>
         `<li><a href="#${scenario}/${id}" data-step="${i}" class="${step === i ? "active" : ""}" ${step === i ? 'aria-current="step"' : ""}>${escape(label)}</a></li>`
       ).join("")}</ol></nav>` : ""}</header>
       <main class="app-main">
-        ${current ? `<div class="callout info rowflex between wrap"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
-        ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</div>
+        ${scenario === "inicio" ? `${feedback}${renderLanding()}` : scenario === "agente" ? renderEntry(feedback) : current ? `
+        <section class="case-banner rowflex between wrap"><div><strong>${escape(dossier?.reference || "Piloto CN-00")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
+        ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</section>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
-        ${feedback}${dossier ? renderStage(delivery) + timeline() : renderAccess()}`
-          : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}` : renderRoadmap()}
+        ${feedback}${dossier ? `<div class="workspace-grid">
+          <div class="workspace-content">${renderStage(delivery)}</div>
+          <aside class="workspace-aside" aria-label="Contexto del expediente">${renderProgress()}${timeline()}</aside>
+        </div>` : renderDossierEntry()}`
+          : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}`
+          : scenario === "operaciones" ? `${feedback}<h2 class="page-title" id="screen-title" tabindex="-1">Operaciones institucionales</h2>${dossier ? renderOperations() : renderWorkspaceEntry()}`
+          : scenario === "area-de-trabajo" ? `${feedback}${renderWorkspaceEntry()}`
+          : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
   }
 
+  function resetWorkspace() {
+    credential = "";
+    sessionStorage.removeItem(workspaceSessionKey);
+    dossier = null;
+    evidence = null;
+    verification = null;
+    receiptEvidence = null;
+    draftProposal = null;
+    sourcePreview = null;
+    toolBlock = null;
+    proposalKey = null;
+    query = "";
+    properties = null;
+    propertyRole = "";
+  }
+
   function explain(error) {
-    if (error.status === 401) return "La credencial no es válida.";
-    if ([403, 404].includes(error.status)) return "Tu rol no tiene acceso a esta operación.";
+  if (error.code === "assessment_role_format") return "Ingresa la manzana y el predio, ambos mayores que cero, separados por un guion.";
+  if (error.code === "assessment_not_public") return "La versión publicada todavía limita la consulta a los predios habilitados. Puedes consultar el avalúo en el portal oficial del SII.";
+    if (error.code === "assessment_unavailable") return "La consulta del SII está temporalmente indisponible.";
+    if (error.code === "workspace_invite_invalid") return "El enlace de acceso venció o ya se usó. Solicita uno nuevo al equipo.";
+    if (error.status === 401) return "La sesión del área de trabajo terminó. Abre un enlace de acceso vigente.";
+    if ([403, 404].includes(error.status)) return "Tu cuenta no tiene acceso a esta operación.";
     if (["insufficient_evidence", "proposal_unavailable"].includes(error.code)) return "La propuesta está en pausa. Revisa las fuentes del expediente con el profesional.";
     if (error.status === 409) return "El estado del expediente cambió o falta completar el paso anterior.";
     if (error.status === 422) return "Revisa los datos ingresados.";
@@ -406,7 +891,10 @@
     message = "";
     render();
     try { await operation(); }
-    catch (error) { message = explain(error); }
+    catch (error) {
+      if (error.status === 401 && error.code !== "workspace_invite_invalid") resetWorkspace();
+      message = explain(error);
+    }
     finally {
       busy = false;
       if (propertiesRequested && scenario === "mis-propiedades" && dossier) {
@@ -436,20 +924,98 @@
     if (!target || busy) return;
     const action = target.dataset.action;
     if (!action) return;
+    if (action === "ops-connect") {
+      void perform(connectWallet);
+      return;
+    }
+    if (action === "ops-disconnect") {
+      disconnectWallet();
+      render();
+      return;
+    }
+    if (action === "ops-recover") {
+      void perform(async () => {
+        if (!wallet.account || wallet.chainId !== 43113) throw {status: 409, code: "wrong_chain"};
+        const field = app.querySelector(`[data-recover-hash="${target.dataset.operation}"]`);
+        const txHash = (field?.value || "").trim();
+        await api(opsRoute + "/intents/recover", {method: "POST", body: {
+          intentId: target.dataset.intent, account: wallet.account, chainId: 43113, txHash,
+        }});
+        opsMessage = "Hash incorporado. Se conciliará sin retransmitir.";
+        await loadOperations();
+      });
+      return;
+    }
+    if (action === "ops-simulate" || action === "ops-sign") {
+      void perform(async () => {
+        if (!wallet.account || wallet.chainId !== 43113) throw {status: 409, code: "wrong_chain"};
+        if (!wallet.bound) throw {status: 403, code: "wallet_unbound"};
+        if (action === "ops-simulate") {
+          const simulated = await (await api(opsRoute + "/simulate", {method: "POST", body: {
+            operationId: target.dataset.operation, account: wallet.account, chainId: 43113,
+          }})).json();
+          opsMessage = `Simulación de solo lectura lista para ${simulated.operationId}.`;
+          await loadOperations();
+          return;
+        }
+        const intent = await (await api(opsRoute + "/intents", {method: "POST", body: {
+          operationId: target.dataset.operation, account: wallet.account, chainId: 43113,
+        }})).json();
+        const checked = await (await api(opsRoute + "/intents/revalidate", {method: "POST", body: {
+          intentId: intent.intentId, account: wallet.account, chainId: 43113,
+        }})).json();
+        if (!checked.submitAllowed) {
+          opsMessage = "El servidor bloqueó la firma y el envío en Fuji.";
+          await loadOperations();
+          return;
+        }
+        try {
+          const txHash = await wallet.provider.request({
+            method: "eth_sendTransaction",
+            params: [checked.walletTx || {
+              from: checked.account, to: checked.to, data: checked.data, value: "0x0",
+              chainId: FUJI_CHAIN, nonce: "0x" + Number(checked.nonce).toString(16),
+              gas: "0x" + Number(checked.gasLimit).toString(16),
+              gasPrice: "0x" + BigInt(checked.gasPrice).toString(16),
+            }],
+          });
+          await api(opsRoute + "/intents/report", {method: "POST", body: {
+            intentId: checked.intentId, account: wallet.account, chainId: 43113, txHash,
+          }});
+        } catch (error) {
+          if (error?.code === 4001) {
+            await api(opsRoute + "/intents/reject", {method: "POST", body: {
+              intentId: checked.intentId, account: wallet.account, chainId: 43113,
+            }});
+            opsMessage = "Firma rechazada en la wallet.";
+          } else {
+            await api(opsRoute + "/intents/uncertain", {method: "POST", body: {
+              intentId: checked.intentId, account: wallet.account, chainId: 43113,
+            }});
+            opsMessage = "El envío quedó incierto. Conciliar antes de cualquier otra acción. No repetir la operación.";
+          }
+        }
+        await loadOperations();
+      });
+      return;
+    }
+    if (action === "edit-case-role") {
+      selectCaseRole("");
+      return;
+    }
+    if (action === "public-fuji") {
+      void loadPublicFuji();
+      return;
+    }
     if (action === "logout") {
-      credential = "";
-      dossier = null;
-      evidence = null;
-      verification = null;
-      receiptEvidence = null;
-      draftProposal = null;
-      sourcePreview = null;
-      toolBlock = null;
-      proposalKey = null;
-      query = "";
-      properties = null;
+      void api(route + "/sesion", {method: "DELETE"}).catch(() => {});
+      resetWorkspace();
       message = "";
       render();
+      return;
+    }
+    if (action === "clear-property-role") {
+      setPropertyRole("");
       return;
     }
     void perform(async () => {
@@ -512,13 +1078,22 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
+    if (form.id === "assessment-form") {
+      assessmentQuery = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
+      assessment = null;
+      void perform(consultAssessment);
+      return;
+    }
+    if (form.id === "case-role-form") {
+      selectCaseRole(String(fields.get("case-role")).trim());
+      return;
+    }
+    if (form.id === "property-role-form") {
+      setPropertyRole(String(fields.get("property-role")).trim());
+      return;
+    }
     void perform(async () => {
       switch (form.id) {
-        case "login-form":
-          credential = String(fields.get("credential")).trim();
-          try { await refresh(); } catch (error) { credential = ""; throw error; }
-          if (scenario === "mis-propiedades") await loadProperties();
-          break;
         case "evidence-form":
           query = String(fields.get("question")).trim();
           evidence = await (await api(`/v1/expedientes/${dossier.id}/evidence-query`, {method: "POST", body: {question: query}})).json();
@@ -546,22 +1121,63 @@
   app.addEventListener("change", event => {
     if (event.target.id === "scenario") location.hash = event.target.value;
   });
+
+  async function restoreWorkspace() {
+    await refresh();
+    if (scenario === "mis-propiedades") await loadProperties();
+    if (scenario === "operaciones") await loadOperations();
+  }
+
+  function openWorkspaceLink() {
+    const [action, invite, destination, stage] = location.hash.slice(1).split("/");
+    if (action !== "acceso") return false;
+    const stageName = steps.some(([id]) => id === stage) ? stage : "expediente";
+    const target = destination === "mis-propiedades" ? destination : `${destination === "cn-01" ? "cn-01" : "cn-00"}/${stageName}`;
+    history.replaceState(null, "", "#" + target);
+    selection();
+    void perform(async () => {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(invite || "")) throw {code: "workspace_invite_invalid"};
+      const response = await api(route + "/sesion", {method: "POST", body: {invite}, authenticated: false});
+      const session = await response.json();
+      if (credential) void api(route + "/sesion", {method: "DELETE"}).catch(() => {});
+      resetWorkspace();
+      credential = session.token;
+      sessionStorage.setItem(workspaceSessionKey, credential);
+      await restoreWorkspace();
+    });
+    return true;
+  }
+
   window.addEventListener("hashchange", () => {
+    if (openWorkspaceLink()) return;
     selection();
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
+    else if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
     else render();
+    if (scenario === "cero-reparo" && !publicFuji) void loadPublicFuji();
     document.querySelector("#screen-title").focus({preventScroll: true});
   });
   window.addEventListener("pageshow", event => {
     if (event.persisted && scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
   });
-  selection();
-  render();
+  if (!openWorkspaceLink()) {
+    selection();
+    if (credential) void perform(restoreWorkspace);
+    else render();
+    if (scenario === "cero-reparo") void loadPublicFuji();
+  }
   api(route + "/status")
-    .then(() => { serviceStatus = "API y agente conectados"; })
+    .then(async response => {
+      const payload = await response.json();
+      participantOps = payload.participantOps === true;
+      serviceStatus = "API y agente conectados";
+    })
     .catch(() => { serviceStatus = "Servicios temporalmente no disponibles"; })
     .finally(() => {
+      selection();
+      if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
+      else render();
       const status = document.querySelector("#service-status");
       if (status) status.textContent = serviceStatus;
     });

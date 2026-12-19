@@ -10,6 +10,8 @@
 !blockchain/src/**
 !blockchain/config/
 !blockchain/config/**
+!blockchain/deployments/
+!blockchain/deployments/**
 !blockchain/artifacts/
 !blockchain/artifacts/**
 !platform/

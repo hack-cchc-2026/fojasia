@@ -13,10 +13,46 @@ registra cada decisión. La autorización solo permite avanzar la recepción de 
 evidencia sintética. El formulario SERVIU aparece pendiente en el checklist.
 [Integración FIA-040].
 
-El selector de escenarios y las ocho etapas son visibles desde el acceso.
-CN-00 y CN-01 comparten FJ-0001, también al cambiar de escenario tras entrar.
-CN-02, CN-03 y CN-04 abren su hoja de ruta. Cada etapa admite un enlace directo
-y solicita la credencial antes de mostrar el detalle del expediente.
+La navegación pública sigue las referencias de `Data Bien Raiz - disenos`, en
+`02-diseno-de-producto/vistas`. **Agente** busca por rol con o sin guion.
+La portada presenta el video de `03-landing-hero` con reproducción a petición.
+**Propiedades** muestra el predio de ejemplo. **Cero Reparo** presenta sus
+documentos y **Llaves** enlaza la vista móvil de solo consulta. Estas vistas
+pueden recorrerse sin iniciar sesión. La ficha pública usa el ejemplo de Buin,
+rol `123-45`. La emisión de llaves privadas está pendiente.
+
+**Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
+consultar los avisos de los predios autorizados y abrir el detalle de las ocho
+etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
+escenario. CN-02, CN-03 y CN-04 abren su hoja de ruta.
+
+El operador emite un enlace en la consola privada de la VM con
+`sudo docker exec fojasia-cn00-api-1 python -m runtime.workspace_access gestor`.
+También puede emitirlo para `aprobador` o `profesional`. El enlace vence a los
+15 minutos y se comparte por el canal privado del equipo. Al abrirlo se consume
+una sola vez y se inicia una sesión de hasta ocho horas en esa pestaña. Un
+reinicio de la API invalida los enlaces y sesiones vigentes.
+
+### Consultar el avalúo en el SII
+
+Desde **Agente**, ingresa el rol y la comuna y pulsa **Consultar con el agente**.
+La consulta pública se ejecuta directamente, sin iniciar sesión.
+LangGraph envía la lectura de avalúo al navegador privado de FIA-054 en Hetzner.
+El resultado señala la fuente y distingue un avalúo confirmado, ausencia y
+una fuente que requiere revisión. La consulta no registra un expediente nuevo.
+
+La consulta pública acepta la comuna y un rol con manzana y predio separados
+por guion. Se consulta el avalúo fiscal simple en el SII y se muestra su monto,
+fuente y fecha de observación cuando la fuente confirma el resultado. La API
+conserva el resultado oficial por dos minutos para evitar consultas repetidas.
+La autorización de la consulta privada se administra en el directorio `config` de CN-00.
+`sii-assessment-access.json` contiene una lista de entradas con `actor_id`,
+`commune`, `block` y `lot`. El API exige acceso a FJ-0001 y una coincidencia
+única del actor con el rol y comuna. `sii-assessment-token` contiene el token
+del servicio FIA-054, legible solo por el usuario del contenedor. Al instalar
+un runtime con la configuración presente, Compose conecta la API a la red
+interna del lector con `compose.lookup.yml`. El lector conserva sus puertos
+sin publicación. Los datos autorizados y el token se preparan en la VM.
 En Fuentes y solicitud figuran las observaciones asistidas de FIA-054 para
 SII, CBR de Buin y TGR. La solicitud de CN-00 sigue el canal simulado y su
 aprobación por rol.
@@ -25,6 +61,11 @@ La bandeja muestra el alcance de aprobación y el historial del expediente.
 La verificación consulta Fuji cuando existe un recibo para el manifiesto
 original. Puedes descargar ese manifiesto y comparar una copia por archivo o
 huella. La respuesta muestra el estado, la red, el contrato y la transacción.
+**Cero Reparo** consulta la prueba pública de infraestructura institucional en
+Fuji, con el bloque observado, los contratos y el enlace al recibo verificado.
+El avalúo público visto en **Agente** se puede llevar a esa vista con su origen.
+Con el enlace personal se muestran por separado la trazabilidad y el manifiesto
+del expediente. La pantalla de Agente usa la misma API de evidencia del expediente.
 El firmante opera desde su equipo de custodia.
 Los datos, las solicitudes y la fuente documental corresponden al caso de prueba.
 
@@ -80,6 +121,15 @@ cita, una abstención y una revisión profesional. Para una instalación con
 recibos de Fuji ya confirmados, añade `--fuji` para probar coincidencia y copia
 alterada. Las credenciales por rol se generan localmente y se entregan por el
 canal privado autorizado.
+
+## FIA-080-R4 · Interfaz de firma
+
+El módulo de operaciones institucionales permanece apagado salvo
+`FOJASIA_PARTICIPANT_OPS=1`. El envío Fuji sigue bloqueado en el servidor.
+La lectura institucional no autoriza ejecución. La wallet debe demostrar
+control con un desafío firmado. La documentación de arquitectura,
+operación y pruebas está en
+[fia-080-r4-participant-signing.md](docs/fia-080-r4-participant-signing.md).
 
 ## Agente CN-00 con LangGraph y Playwright
 
@@ -141,58 +191,30 @@ sola observación. [Validación real de FIA-054](https://github.com/hack-cchc-20
 
 ## Publicar en la VM existente
 
-Cada push a `main` ejecuta [FojasIA CI]. Tras validar el commit, el temporizador
-de Hetzner recoge sus archivos. Los cambios a la API, al agente o al gateway
-reconstruyen la imagen compartida de CN-00 y ejecutan un smoke con PostgreSQL
-efímero. Los cambios exclusivos de frontend actualizan el sitio sin reiniciar
-la API. Antes de instalar se comprueba que la revisión siga en la punta de
-`main`. [FojasIA CD] espera a que HTTPS confirme la revisión del frontend y la
-de la API y el agente. El pie enlaza ambas revisiones y el PR asociado a la
-publicación del frontend.
+Cada push a `main` ejecuta [FojasIA CI]. El temporizador de Hetzner busca una
+revisión aprobada cada dos minutos. [FojasIA CD] verifica las revisiones servidas
+en HTTPS. El instalador reconstruye la imagen compartida
+de API y agente si cambia el runtime y ejecuta un smoke con PostgreSQL efímero.
+Los cambios de frontend se publican sin reiniciar la API. La instalación valida
+la revisión por HTTPS, conserva el enlace al PR en el pie y restaura el release
+anterior si falla la promoción.
 
-Si falla la promoción, el temporizador restaura la imagen y el frontend
-anteriores. Para volver a probar un intento fallido, relanzar el CI del commit
-en GitHub. El temporizador consulta GitHub cada dos minutos cuando está libre.
-
-Para activar o actualizar el temporizador con autorización, ejecutar en
-`fojasia-mvp-app-01`, como administrador, desde el árbol del commit integrado.
+En la VM, desde una copia del commit integrado, preparar la base del publicador
+si cambia el instalador o se instala una nueva base administrativa. La opción
+`--enable-cd` instala y activa el temporizador. El modo `--revision` permite
+publicar por SSH un commit aprobado de `main`.
 
 ```sh
-bash platform/deploy/install-auto-publish.sh
-systemctl list-timers fojasia-frontend-deploy.timer
-journalctl -u fojasia-frontend-deploy.service -n 30 --no-pager
+sudo bash platform/deploy/install-auto-publish.sh --enable-cd
 readlink /var/lib/fojasia/frontend/current
 ```
 
-El CD reutiliza las dependencias privadas fijadas que ya se encuentran en la VM.
-Los cambios a Caddy, Compose, Dockerfile, aprovisionamiento y esquema requieren
-instalación administrativa. Después de instalarlos, volver a ejecutar
-`install-auto-publish.sh` para actualizar la base privada del CD. El despliegue
-automático usa la base persistente y los anclajes existentes. El entorno de
-prueba tiene sus propias credenciales y su propio volumen, que se elimina al
-terminar. Para pausar nuevos despliegues, usar
-`systemctl disable --now fojasia-frontend-deploy.timer`. Comprobar con
-`systemctl status fojasia-frontend-deploy.service` si hay una ejecución en curso.
-
-Para mantenimiento manual de la configuración de Caddy, con el temporizador
-pausado, usar `bash platform/deploy/publish.sh <commit-de-main>` desde un archivo
-extraído del commit integrado. El comando valida la candidata, reconcilia `edge`
-y restaura la publicación anterior si falla la comprobación. El publicador
-automático y el manual comparten bloqueo. Al reactivar el temporizador, la
-publicación validada vuelve a incluir el pie con el PR y el commit.
-
-`/` y los activos se sirven desde el release versionado. La puesta en servicio
-de la API incluye validar PostgreSQL, RAG y la configuración de Caddy antes de
-activar la publicación automática de CN-00.
-
-En Hetzner, extraer el paquete privado en
-`/opt/fojasia/cn00/releases/<commit>` como administrador. Ejecutar
-`bash platform/deploy/install-cn00.sh <commit>` y validar el API antes de
-ejecutar `bash platform/deploy/activate-cn00-edge.sh`. Tras verificar la API por
-HTTPS, instalar el publicador automático con `install-auto-publish.sh`. La base
-se conserva en el volumen de Compose y los originales en el estado privado de
-la VM. El publicador actualiza la interfaz y la imagen de aplicación usando
-el mismo volumen persistente.
+El instalador conserva la API, el agente y los datos existentes. Si la API ya
+usa la red privada del lector, el publicador conserva esa conexión al promoverla.
+Si se modifica Caddy, primero usar `activate-cn00-edge.sh` desde el commit
+integrado. Para aprovisionar una API nueva o aplicar cambios administrativos
+de Compose o esquema, usar el paquete privado en
+`/opt/fojasia/cn00/releases/<commit>` y `install-cn00.sh <commit>`.
 
 Para un anclaje autorizado, `python -m runtime.anchors` dentro del contenedor
 API exporta las dos solicitudes sintéticas asociadas al expediente revisado.

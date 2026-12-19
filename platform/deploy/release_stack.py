@@ -1,5 +1,6 @@
 """Deploy the latest CI-verified CN-00 frontend and shared API/agent image."""
 
+import argparse
 from contextlib import closing
 import hashlib
 import io
@@ -24,13 +25,16 @@ COMPOSE = "platform/runtime/compose.yml"
 PROJECT = "fojasia-cn00"
 NETWORK = "fojasia-pre-edge_edge"
 PROBE = "fojasia-cd-probe"
+EDGE = Path("/usr/local/libexec/fojasia-frontend/edge-baseline")
+EDGE_FILES = ("platform/deploy/Caddyfile", "platform/deploy/compose.json")
 FROZEN = (
     COMPOSE, "platform/runtime/Dockerfile", "platform/runtime/Dockerfile.dockerignore",
     "platform/runtime/bootstrap.py", "platform/runtime/package.sh", "platform/runtime/provision.sh",
-    "platform/deploy/Caddyfile", "platform/deploy/compose.json",
+    *EDGE_FILES,
     "property_tracking/schema.sql",
 )
-RUNTIME_DIRS = ("platform/runtime", "blockchain/src", "blockchain/artifacts", "blockchain/config")
+RUNTIME_DIRS = ("platform/runtime", "blockchain/src", "blockchain/artifacts",
+                "blockchain/config", "blockchain/deployments")
 RUNTIME_FILES = (
     "agent/expediente_rag.py", "blockchain/package.json", "blockchain/package-lock.json",
     "platform/public/copia-sintetica.pdf",
@@ -48,8 +52,12 @@ def run(*args, env=None, capture=False, timeout=120):
 
 
 def command(root, revision, *args, project=PROJECT, state=SITE_STATE, network=NETWORK, timeout=120):
+    files = ("-f", str(root / COMPOSE))
+    lookup = root / "platform/runtime/compose.lookup.yml"
+    if state == SITE_STATE and lookup.is_file() and (WORK / "lookup-enabled").is_file():
+        files += ("-f", str(lookup))
     return run(
-        "/usr/bin/docker", "compose", "-p", project, "-f", str(root / COMPOSE), *args,
+        "/usr/bin/docker", "compose", "-p", project, *files, *args,
         env=os.environ | {
             "FOJASIA_STATE": str(state), "FOJASIA_REVISION": revision, "FOJASIA_EDGE_NETWORK": network,
         },
@@ -116,7 +124,8 @@ def runtime_digest(directory):
 
 def check_contract(candidate, baseline):
     for path in FROZEN:
-        if (candidate / path).read_bytes() != (baseline / path).read_bytes():
+        installed = EDGE / Path(path).name if path in EDGE_FILES else baseline / path
+        if (candidate / path).read_bytes() != installed.read_bytes():
             raise ValueError(f"El cambio de {path} requiere instalación administrativa")
 
 
@@ -205,19 +214,27 @@ def recover(journal, failed):
     print(f"Restauradas las revisiones {previous.name} y {runtime}", flush=True)
 
 
-def deploy_latest():
+def deploy_latest(expected_revision=None):
     journal = WORK / "promotion.json"
     failed = WORK / "failed.json"
     if journal.exists():
         recover(journal, failed)
-    ci = frontend.ready_run()
+    ci = frontend.ready_run(fresh=True)
+    if expected_revision and (not ci or ci["head_sha"] != expected_revision):
+        raise ValueError("La revisión solicitada aún no tiene CI aprobado en main")
     if not ci:
+        print("main todavía no tiene una ejecución de CI lista para publicar", flush=True)
         return
     revision = ci["head_sha"]
     run_id = [ci["id"], ci["run_attempt"]]
     previous = frontend.read_current(frontend.FRONTEND)
     target = Path("releases") / f"{revision}-stack"
-    if previous == target or (failed.exists() and json.loads(failed.read_text()) == run_id):
+    if previous == target:
+        if expected_revision:
+            wait_health(active_runtime())
+            print(f"Frontend {revision} ya instalado", flush=True)
+        return
+    if not expected_revision and failed.exists() and json.loads(failed.read_text()) == run_id:
         return
 
     baseline = (WORK / "baseline").resolve(strict=True)
@@ -240,7 +257,10 @@ def deploy_latest():
                 root = stage_runtime(candidate, revision, baseline)
                 command(root, revision, "build", "api", timeout=600)
                 probe(root, revision, baseline)
-            if frontend.github("git/ref/heads/main")["object"]["sha"] != revision:
+            if frontend.github("git/ref/heads/main", fresh=True)["object"]["sha"] != revision:
+                if expected_revision:
+                    raise ValueError("main avanzó antes de publicar la revisión solicitada")
+                print(f"main avanzó durante la preparación de {revision}; se comprobará en el próximo ciclo", flush=True)
                 return
             frontend.stage_release(frontend.FRONTEND / target, assets)
             record(journal, {"frontend": str(previous), "runtime": old_runtime,
@@ -262,9 +282,17 @@ def deploy_latest():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Publicar un commit de main verificado en CI")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--revision")
+    mode.add_argument("--from-ci", action="store_true")
+    revision = parser.parse_args().revision
+    if revision is not None and not frontend.SHA.fullmatch(revision):
+        parser.error("--revision debe ser un SHA completo")
     with frontend.lockfile(RUNTIME_LOCK) as runtime_lock, frontend.lockfile(frontend.LOCK) as frontend_lock:
-        if runtime_lock and frontend_lock:
-            deploy_latest()
+        if not runtime_lock or not frontend_lock:
+            raise SystemExit("Hay otra instalación en curso")
+        deploy_latest(revision)
 
 
 if __name__ == "__main__":

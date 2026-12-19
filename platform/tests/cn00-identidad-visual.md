@@ -1,5 +1,32 @@
 # Identidad visual y accesibilidad de CN-00
 
+## Portada y expediente inspirados en Data Bien Raíz
+
+La revisión del [issue #81] incorporó la portada de
+`Data Bien Raiz - disenos/03-landing-hero` en el acceso público de CN-00.
+Los accesos de portada llevan al checklist, a la evidencia del agente y a
+la verificación del manifiesto. El panel de progreso del expediente usa
+los estados que entrega la API para inscripción, aprobación, recepción y
+manifiesto. En móvil, el contenido de la etapa aparece antes del panel.
+
+`portada-predial.jpg` se sirve desde el propio sitio. El despliegue
+verifica su formato y sus bytes junto a los demás archivos públicos.
+La configuración activa de Caddy autoriza la ruta y la carga de imágenes
+del mismo origen. Para la primera publicación, instalar esa configuración
+con `activate-cn00-edge.sh` y actualizar el publicador con
+`install-auto-publish.sh`. El instalador guarda una copia de solo lectura
+de los dos archivos activos para que el servicio aislado valide el release.
+La huella de la API se calcula separadamente de los archivos del frontend.
+
+Capturas del recorrido con datos de prueba.
+[Portada](identity-evidence/data-bien-raiz-portada.jpg) ·
+[Expediente y progreso](identity-evidence/data-bien-raiz-expediente.jpg) ·
+[Portada móvil](identity-evidence/data-bien-raiz-movil.jpg).
+
+[issue #81]: https://github.com/hack-cchc-2026/fojasia/issues/81
+
+## Base visual anterior
+
 La interfaz usa superficies claras, azul `#0B4582` para las acciones
 principales y azul claro `#D3DEF2` para la etapa activa. Los estados tienen
 texto y colores semánticos propios. Se usa la tipografía del sistema y un

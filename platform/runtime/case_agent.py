@@ -9,19 +9,20 @@ from langgraph.graph import END, START, StateGraph
 from .workflow_plan import prepare_plan
 
 
-Task = Literal["proposal", "source"]
+Task = Literal["proposal", "source", "assessment"]
 
 
 class AgentState(TypedDict, total=False):
     task: Task
     case: dict
     document: dict | None
+    parcel: dict
     at: datetime
     evidence: dict | None
     result: dict
 
 
-def build_agent(retrieve: Callable, read_source: Callable) -> Callable:
+def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Callable | None = None) -> Callable:
     def retrieve_document(state: AgentState):
         return {"evidence": retrieve(state["case"])}
 
@@ -31,23 +32,33 @@ def build_agent(retrieve: Callable, read_source: Callable) -> Callable:
     def source(_state: AgentState):
         return {"result": read_source()}
 
+    def assessment(state: AgentState):
+        if read_assessment is None:
+            raise ValueError("Consulta predial no configurada")
+        return {"result": read_assessment(state["parcel"])}
+
     def entry(state: AgentState):
-        if state["task"] == "source":
-            return "source"
+        if state["task"] in ("source", "assessment"):
+            return state["task"]
         return "retrieve" if state["document"] else "proposal"
 
     graph = StateGraph(AgentState)
     graph.add_node("retrieve", retrieve_document)
     graph.add_node("proposal", proposal)
     graph.add_node("source", source)
-    graph.add_conditional_edges(START, entry, {"retrieve": "retrieve", "proposal": "proposal", "source": "source"})
+    graph.add_node("assessment", assessment)
+    graph.add_conditional_edges(START, entry, {name: name for name in ("retrieve", "proposal", "source", "assessment")})
     graph.add_edge("retrieve", "proposal")
     graph.add_edge("proposal", END)
     graph.add_edge("source", END)
+    graph.add_edge("assessment", END)
     compiled = graph.compile()
 
-    def run(task: Task, *, case: dict, document: dict | None = None, at: datetime | None = None) -> dict:
+    def run(task: Task, *, case: dict, document: dict | None = None, at: datetime | None = None,
+            parcel: dict | None = None) -> dict:
         state = {"task": task, "case": case, "document": document}
+        if parcel is not None:
+            state["parcel"] = parcel
         if at is not None:
             state["at"] = at
         return compiled.invoke(state)["result"]

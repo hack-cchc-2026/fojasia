@@ -40,6 +40,7 @@ jobs:
                   runtime = status.get('revision', '')
                   commit = 'https://github.com/hack-cchc-2026/fojasia/commit/'
                   if (status.get('status') == 'ok' and status.get('agent') == 'langchain-core'
+                      and status.get('orchestration') == 'langgraph'
                       and re.fullmatch(r'[0-9a-f]{40}', runtime)
                       and f'href="{commit}{expected}"' in html
                       and f'API y agente <a href="{commit}{runtime}"' in html):

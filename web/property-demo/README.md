@@ -1,9 +1,23 @@
 # FIA-053 · Demo de Mis propiedades
 
-En [la web de FojasIA](https://fojasia.layontronic.com/#mis-propiedades), abre
-Mis propiedades con la credencial del rol. Activa el seguimiento una vez y
+Abre el enlace personal del área de trabajo que entrega el equipo y entra a
+[Propiedades](https://fojasia.layontronic.com/#mis-propiedades) en la misma
+pestaña. Puedes filtrar los predios autorizados por manzana y predio, con o sin
+guion.
+Activa el seguimiento una vez y
 vuelve a la sección después de las revisiones de servidor. El aviso y el
 estado se cargan de PostgreSQL al entrar.
+
+La prueba de interfaz acepta un rol para el entorno ficticio mediante
+`FOJASIA_E2E_PARCEL_ROLE`. Prueba el rechazo de un enlace inválido, el ingreso
+con un enlace simulado y el filtro local de los predios autorizados. Desde la
+raíz del repositorio, en un entorno con
+Playwright y Chromium, ejecuta:
+
+```sh
+FOJASIA_E2E_PARCEL_ROLE=223-554 python3 -B platform/tests/browser_navigation.py \
+  NavigationTest.test_property_role_filters_only_the_authenticated_property_list
+```
 
 La [captura de Hetzner](evidence/fia-053-hetzner.png) muestra el aviso persistido
 tras reabrir la página con el rol de prueba. El seguimiento se pausó después

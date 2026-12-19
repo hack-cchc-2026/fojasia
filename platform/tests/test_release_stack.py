@@ -53,6 +53,8 @@ class DeliveryTest(unittest.TestCase):
         for name in cd.frontend.ASSETS:
             (assets / name).write_bytes(b"%PDF-fixture")
         (assets / "index.html").write_bytes(cd.frontend.MARKER)
+        (assets / "portada-predial.jpg").write_bytes(b"\xff\xd8\xff-fixture")
+        (assets / "video-proceso.mp4").write_bytes(b"\x00\x00\x00\x20ftypisom")
 
     def test_backend_agent_and_frontend_promote_together(self):
         cd.deploy_latest()
@@ -98,8 +100,45 @@ class DeliveryTest(unittest.TestCase):
         self.https.assert_not_called()
         self.assertEqual(self.link.readlink(), Path("releases") / f"{OLD}-ci")
 
+    def test_direct_install_requires_ci_for_the_explicit_commit(self):
+        with self.assertRaisesRegex(ValueError, "CI aprobado"):
+            cd.deploy_latest(OLD)
+        self.compose.assert_not_called()
+        self.assertEqual(self.link.readlink(), Path("releases") / f"{OLD}-ci")
+
 
 class ArchiveTest(unittest.TestCase):
+    def test_production_command_preserves_the_private_lookup_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "platform/runtime"
+            source.mkdir(parents=True)
+            override = source / "compose.lookup.yml"
+            override.touch()
+            (root / "lookup-enabled").touch()
+            with patch.object(cd, "WORK", root), patch.object(cd, "run") as command:
+                cd.command(root, NEW, "config")
+                self.assertIn(str(override), command.call_args.args)
+                cd.command(root, NEW, "config", state=root / "probe")
+                self.assertNotIn(str(override), command.call_args.args)
+
+    def test_institutional_catalog_is_extracted_and_changes_the_runtime_digest(self):
+        descriptor = "blockchain/deployments/fuji-c-chain/fojasia-institutional/deployment.json"
+        payload = io.BytesIO()
+        with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+            for path in (*cd.RUNTIME_FILES, descriptor):
+                data = path.encode()
+                member = tarfile.TarInfo(f"fojasia-{NEW}/{path}")
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cd.unpack_snapshot(payload.getvalue(), NEW, root)
+            self.assertEqual((root / descriptor).read_text(), descriptor)
+            before = cd.runtime_digest(root)
+            (root / descriptor).write_text("updated descriptor")
+            self.assertNotEqual(cd.runtime_digest(root), before)
+
     def test_runtime_revision_changes_for_agent_code_and_not_for_browser_code(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -134,4 +173,24 @@ class ArchiveTest(unittest.TestCase):
                     file.write_text("baseline")
             (candidate / "platform/runtime/bootstrap.py").write_text("changed")
             with self.assertRaisesRegex(ValueError, "bootstrap.py"):
+                cd.check_contract(candidate, baseline)
+
+    def test_frontend_contract_uses_the_read_only_baseline_of_the_installed_edge(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, candidate, edge = (root / name for name in ("baseline", "candidate", "edge"))
+            edge.mkdir()
+            for path in cd.FROZEN:
+                for checkout in (baseline, candidate):
+                    file = checkout / path
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text("previous")
+            for path in cd.EDGE_FILES:
+                (edge / Path(path).name).write_text("previous")
+            caddyfile = cd.EDGE_FILES[0]
+            (candidate / caddyfile).write_text("new frontend route")
+            with patch.object(cd, "EDGE", edge):
+                with self.assertRaisesRegex(ValueError, "Caddyfile"):
+                    cd.check_contract(candidate, baseline)
+                (edge / "Caddyfile").write_text("new frontend route")
                 cd.check_contract(candidate, baseline)

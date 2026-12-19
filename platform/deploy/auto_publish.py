@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 from urllib.request import Request, urlopen
 
 
@@ -19,7 +20,7 @@ API = f"https://api.github.com/repos/{REPOSITORY}"
 SITE = "fojasia.layontronic.com"
 FRONTEND = Path("/var/lib/fojasia/frontend")
 LOCK = Path("/run/lock/fojasia-frontend-publish.lock")
-ASSETS = ("index.html", "app.js", "delivery.js", "styles.css", "copia-sintetica.pdf")
+ASSETS = ("index.html", "app.js", "delivery.js", "styles.css", "copia-sintetica.pdf", "portada-predial.jpg", "video-proceso.mp4")
 LIMIT = 2 * 1024 * 1024
 MARKER = b"<!-- FOJASIA_RELEASE -->Vista local<!-- /FOJASIA_RELEASE -->"
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -32,15 +33,18 @@ def download(url, headers=None):
         return response.read(LIMIT + 1)
 
 
-def github(path):
+def github(path, *, fresh=False):
+    if fresh:
+        separator = "&" if "?" in path else "?"
+        path = f"{path}{separator}_fojasia={time.time_ns()}"
     return json.loads(download(f"{API}/{path}", {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2026-03-10",
     }))
 
 
-def ready_run():
-    runs = github("actions/workflows/frontend-ci.yml/runs?branch=main&event=push&per_page=1")
+def ready_run(*, fresh=False):
+    runs = github("actions/workflows/frontend-ci.yml/runs?branch=main&event=push&per_page=1", fresh=fresh)
     runs = runs["workflow_runs"]
     if not runs:
         return None
@@ -82,6 +86,10 @@ def validate_assets(assets):
         raise ValueError("El HTML debe contener un único marcador de versión")
     if not assets["copia-sintetica.pdf"].startswith(b"%PDF-"):
         raise ValueError("PDF sintético inválido")
+    if not assets["portada-predial.jpg"].startswith(b"\xff\xd8\xff"):
+        raise ValueError("Portada predial JPEG inválida")
+    if assets["video-proceso.mp4"][4:8] != b"ftyp":
+        raise ValueError("Video MP4 inválido")
 
 
 def check_sources(directory):

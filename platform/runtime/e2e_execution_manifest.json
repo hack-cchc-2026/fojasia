@@ -1,0 +1,160 @@
+{
+  "schemaVersion": "1.0.0",
+  "kind": "fia-031-e2e-execution-manifest",
+  "authorization": "PENDING",
+  "mainCommit": "1b82734c82ecdd051e7e7a97ff9d2bc743b8c652",
+  "pr126Head": "b652a68cb862d89df5407eb19032f6bb46e96380",
+  "deploymentId": "df7306cd-020d-4e30-8161-09f74ec16ddb",
+  "chainId": 43113,
+  "activeProfile": "fuji-c-chain",
+  "rpcProfileId": "fuji-fojasia-institutional",
+  "descriptor": "blockchain/deployments/fuji-c-chain/fojasia-institutional/deployment.json",
+  "limits": {
+    "perTransactionAvax": "0.01",
+    "aggregateAvax": "0.11"
+  },
+  "dynamicRules": {
+    "expiresAt": "uint64(fuji.block.timestamp + 86400) at the authorized signing instant; never reuse a preview value",
+    "manifestDigest": "SHA-256(ManifestRegistry.manifestBytes(0xb175e3e33d342d8204a09867838923355267a477566daff56ff069f4a4d4f42f, 0xceefe1f21b2f59e8bab7efbe62982bd460995bd23a7dfed58d67a7a9be50b018)) read from Fuji after A5; never reuse Anvil digest"
+  },
+  "registrarRequests": {
+    "A5": {
+      "schemaVersion": "1.0.0",
+      "operationId": "aeeb4c3b-8deb-47e6-b45e-d0406111874d",
+      "idempotencyKey": "e39feae5-5065-4dde-a21a-f9926abb29d4",
+      "sourceEventId": "7f05785d-e5f2-4706-a169-ca5e407f828c",
+      "correlationId": "9f41d5ef-834d-497d-ba29-237275ca74a9",
+      "scope": {
+        "organizationId": "347277b3-322e-428d-8e32-0e95f6ad1e21",
+        "expedienteId": "ff5a4be2-b49b-4fdf-b484-a0c40d66a93c"
+      },
+      "evidence": {
+        "kind": "document_version",
+        "reference": "ev-c383b305afe0d37d10d3f9b7abdc6300",
+        "version": 1,
+        "sha256": "24a1d0334c65e2b11f1c2cbd25f73844bf62fa0f1fe1a60ddb04454b050d252f",
+        "synthetic": true
+      }
+    },
+    "A6": {
+      "schemaVersion": "1.0.0",
+      "operationId": "db3ecc30-f13d-48bf-95df-5ee3f7649b0f",
+      "idempotencyKey": "7ada5071-593b-4322-88c0-ebd4b4c187d0",
+      "sourceEventId": "24ea403f-76e1-41cb-9594-af82e01297fa",
+      "correlationId": "022d570e-cd4f-457a-9d69-89d76c334f03",
+      "scope": {
+        "organizationId": "1d6ec363-63b1-40e5-8bf3-7bbac32f54f1",
+        "expedienteId": "cf20cbc2-71d2-4374-a617-ca7df31a0c63"
+      },
+      "evidence": {
+        "kind": "manifest",
+        "reference": "ev-c1b28912e337fb889e04c684b6fc966a",
+        "version": 1,
+        "sha256": "PENDING_FUJI_MANIFEST_BYTES",
+        "synthetic": true
+      }
+    }
+  },
+  "operations": [
+    {
+      "id": "R1",
+      "from": "0x14099E209BA3De3bCf7D22E87F87314513ae0a86",
+      "to": "0x5209348F7840cbde9d4FEACF12E71159E6D72128",
+      "value": "0",
+      "gasLimit": 154372,
+      "data": "0x84355b17d23db4b7f929ebb6a5ab2e484c76ba6821a78c57dffa0d4d967c1dbd9cd1d71be5ef6052e6d155b5ec501fcee8698bd79c3410976f57b1161c79fc0e7c1b7d250ccafaebac970729b4c95701e3bf155f667eea5525f0bfd1b9a75b527b2513b513724e82008cd4aef08fbb12602c0e0ed2ebbaec43d9bbee38250fc67c418ce4"
+    },
+    {
+      "id": "R2",
+      "from": "0xFa282107229Dcb94Acb913cC1d4e0442734F4c23",
+      "to": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3",
+      "value": "0",
+      "gasLimit": 232286,
+      "data": "0xd902f6a23e35e6553fc3dcfd0b2692a01cd4e58cf5b31c0f267d70ad2c1650f62787775fd23db4b7f929ebb6a5ab2e484c76ba6821a78c57dffa0d4d967c1dbd9cd1d71b00000000000000000000000000000000000000000000000000000000000000010ccafaebac970729b4c95701e3bf155f667eea5525f0bfd1b9a75b527b2513b513724e82008cd4aef08fbb12602c0e0ed2ebbaec43d9bbee38250fc67c418ce4bda88dc87a3a2193cb6f27e8469fddd437614c191f8e72fee168e2b24c78bbc828eb11067cdffae5b983d5067f204eec7d33fa3cd2e706a314b8729604ef0803"
+    },
+    {
+      "id": "R3",
+      "from": "0x7bef022Aa82B252f863d3072266def58D54D29bF",
+      "to": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3",
+      "value": "0",
+      "gasLimit": 67372,
+      "data": "0x6e5a81943e35e6553fc3dcfd0b2692a01cd4e58cf5b31c0f267d70ad2c1650f62787775f"
+    },
+    {
+      "id": "R4",
+      "from": "0x918263ab70a889540DD8d0B7c841d5f7b56d42C5",
+      "to": "0xCBCE6aAD88522700057eF45C8824DB262fc36E76",
+      "value": "0",
+      "gasLimit": 107689,
+      "method": "decide(bytes32,bool,uint64)",
+      "selector": "0xfd83338d",
+      "handoffId": "0x3e35e6553fc3dcfd0b2692a01cd4e58cf5b31c0f267d70ad2c1650f62787775f",
+      "approved": false,
+      "expiresAtRule": "block.timestamp+86400"
+    },
+    {
+      "id": "A1",
+      "from": "0x14099E209BA3De3bCf7D22E87F87314513ae0a86",
+      "to": "0x5209348F7840cbde9d4FEACF12E71159E6D72128",
+      "value": "0",
+      "gasLimit": 154372,
+      "data": "0x84355b17e9b350e320a3ce5d62a9171873b0b51049f4eb1cd7e83bb68c2f15c6e22eea89e5ef6052e6d155b5ec501fcee8698bd79c3410976f57b1161c79fc0e7c1b7d250ccafaebac970729b4c95701e3bf155f667eea5525f0bfd1b9a75b527b2513b513724e82008cd4aef08fbb12602c0e0ed2ebbaec43d9bbee38250fc67c418ce4"
+    },
+    {
+      "id": "A2",
+      "from": "0xFa282107229Dcb94Acb913cC1d4e0442734F4c23",
+      "to": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3",
+      "value": "0",
+      "gasLimit": 232286,
+      "data": "0xd902f6a2b175e3e33d342d8204a09867838923355267a477566daff56ff069f4a4d4f42fe9b350e320a3ce5d62a9171873b0b51049f4eb1cd7e83bb68c2f15c6e22eea8900000000000000000000000000000000000000000000000000000000000000010ccafaebac970729b4c95701e3bf155f667eea5525f0bfd1b9a75b527b2513b513724e82008cd4aef08fbb12602c0e0ed2ebbaec43d9bbee38250fc67c418ce42bd9fe93b0c5c7c70856dfe3731c44a33b6d45043938fd0a41ec8e89cba9f56924a1d0334c65e2b11f1c2cbd25f73844bf62fa0f1fe1a60ddb04454b050d252f"
+    },
+    {
+      "id": "A3",
+      "from": "0x7bef022Aa82B252f863d3072266def58D54D29bF",
+      "to": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3",
+      "value": "0",
+      "gasLimit": 67372,
+      "data": "0x6e5a8194b175e3e33d342d8204a09867838923355267a477566daff56ff069f4a4d4f42f"
+    },
+    {
+      "id": "A4",
+      "from": "0x918263ab70a889540DD8d0B7c841d5f7b56d42C5",
+      "to": "0xCBCE6aAD88522700057eF45C8824DB262fc36E76",
+      "value": "0",
+      "gasLimit": 107703,
+      "method": "decide(bytes32,bool,uint64)",
+      "selector": "0xfd83338d",
+      "handoffId": "0xb175e3e33d342d8204a09867838923355267a477566daff56ff069f4a4d4f42f",
+      "approved": true,
+      "expiresAtRule": "block.timestamp+86400"
+    },
+    {
+      "id": "A5",
+      "from": "0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4",
+      "to": "0x1235806bd3977D92Df0130518B16ED1478C19e80",
+      "value": "0",
+      "gasLimit": 85821,
+      "data": "0xe8f83f9f2bd9fe93b0c5c7c70856dfe3731c44a33b6d45043938fd0a41ec8e89cba9f569000000000000000000000000000000000000000000000000000000000000000124a1d0334c65e2b11f1c2cbd25f73844bf62fa0f1fe1a60ddb04454b050d252f"
+    },
+    {
+      "id": "A6",
+      "from": "0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4",
+      "to": "0x1235806bd3977D92Df0130518B16ED1478C19e80",
+      "value": "0",
+      "gasLimit": 65287,
+      "method": "register(bytes32,uint256,bytes32)",
+      "selector": "0xe8f83f9f",
+      "referenceId": "0xceefe1f21b2f59e8bab7efbe62982bd460995bd23a7dfed58d67a7a9be50b018",
+      "version": 1,
+      "digestRule": "fuji-manifestBytes-sha256"
+    },
+    {
+      "id": "A7",
+      "from": "0x918263ab70a889540DD8d0B7c841d5f7b56d42C5",
+      "to": "0xFd11F4ecc612800f119fBF82b8860217addfb18B",
+      "value": "0",
+      "gasLimit": 244003,
+      "data": "0x398d4db6e9b350e320a3ce5d62a9171873b0b51049f4eb1cd7e83bb68c2f15c6e22eea890000000000000000000000000000000000000000000000000000000000000001b175e3e33d342d8204a09867838923355267a477566daff56ff069f4a4d4f42fceefe1f21b2f59e8bab7efbe62982bd460995bd23a7dfed58d67a7a9be50b018"
+    }
+  ]
+}
