@@ -35,6 +35,8 @@
 *{box-sizing:border-box}
 html{font-size:16px;-webkit-font-smoothing:antialiased}
 body{margin:0;font:15px/1.55 var(--font-sans);color:var(--fg);background:var(--bg);transition:background .2s,color .2s}
+.release-info{padding:.75rem 1rem;text-align:center;border-top:1px solid var(--border);color:var(--muted);font-size:.8125rem}
+.release-info a{color:inherit;text-underline-offset:.16em}
 h1,h2,h3,h4{margin:0;font-family:var(--font-serif);font-weight:400;line-height:1.2;letter-spacing:-.02em}
 button,input,select{font:inherit}
 button{cursor:pointer}

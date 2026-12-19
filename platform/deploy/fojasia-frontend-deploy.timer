@@ -1,0 +1,10 @@
+[Unit]
+Description=Comprobar nuevas revisiones del frontend de FojasIA
+
+[Timer]
+OnActiveSec=10s
+OnUnitInactiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
