@@ -301,6 +301,7 @@
 
   function stageLabel(item) {
     if (!item) return "No disponible";
+    if (item.status === "mismatch") return "No coincide";
     if (item.status === "unbound") return "Sin vinculación institucional";
     if (item.status === "pending_registration") return "Pendiente de registro";
     if (item.status === "not_verifiable") return "No verificable";
@@ -349,7 +350,7 @@
     return section("Trazabilidad blockchain del expediente", `
       <p>${escape(trace.note || "Lectura institucional de solo lectura.")}</p>
       <dl class="proof-list">${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}
-        <dt>Observación</dt><dd>${escape(freshnessLabel(trace))}${trace.observedAt ? " · " + escape(trace.observedAt) : ""}${trace.blockNumber ? " · bloque " + escape(trace.blockNumber) : ""}</dd></dl>
+        <dt>Observación</dt><dd>${escape(freshnessLabel(trace))}${trace.observedAt ? " · " + escape(trace.observedAt) : ""}${trace.blockNumber ? " · bloque " + escape(trace.blockNumber) : ""}${trace.observationScope === "single-block" ? " · mismo bloque" : ""}</dd></dl>
       <p>Los datos operativos del expediente no sustituyen una confirmación del contrato correspondiente.</p>`)
       + section("Validación técnica de infraestructura institucional", `
       <p>El smoke confirma el despliegue y no constituye evidencia del expediente CN-00.</p>

@@ -18,7 +18,8 @@ CASE = {
     "institutional": {
         "chainId": 43113, "rpcProfileId": "fuji-fojasia-institutional",
         "note": "El expediente operativo FJ-0001 no está anclado como caso institucional.",
-        "binding": "unbound", "freshness": "current", "observedAt": "2026-12-19T12:00:00Z", "blockNumber": 62925735,
+        "binding": "unbound", "freshness": "current", "observedAt": "2026-12-19T12:00:00Z",
+        "blockNumber": 62925735, "observationScope": "single-block",
         "case": {"status": "unbound", "confirmed": False},
         "handoff": {"status": "unbound", "confirmed": False},
         "approval": {"status": "unbound", "confirmed": False},
@@ -95,6 +96,19 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
         expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("mismo bloque", exact=False)).to_be_visible()
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
+    def test_document_mismatch_is_not_shown_as_pending_registration(self):
+        self.case["institutional"]["binding"] = "bound"
+        self.case["institutional"]["documents"]["expediente"] = {
+            "status": "mismatch", "confirmed": False, "version": "1",
+        }
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.page.goto(self.base + "#cn-00/expediente")
+        self.open_case()
+        expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Pendiente de registro", exact=True)).to_have_count(0)
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
     def test_institutional_rpc_failure_still_opens_the_operational_case(self):

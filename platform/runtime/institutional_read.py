@@ -90,7 +90,7 @@ def read_institutional(runner=subprocess.run, binding=None, cache=True, now=mono
         if stderr:
             error = json.loads(stderr)
             reason = error.get("code") or "RPC_UNAVAILABLE"
-            if reason in {"DEPLOYMENT_MISMATCH", "CONTRACT_CODE_MISMATCH", "BINDING_MISMATCH", "SMOKE_MISMATCH"}:
+            if reason in {"DEPLOYMENT_MISMATCH", "CONTRACT_CODE_MISMATCH", "BINDING_MISMATCH", "SMOKE_MISMATCH", "OBSERVATION_BLOCK_CHANGED"}:
                 return _unavailable(reason)
     except (OSError, subprocess.TimeoutExpired, ValueError, json.JSONDecodeError):
         pass

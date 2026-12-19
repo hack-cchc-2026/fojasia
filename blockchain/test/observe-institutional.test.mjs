@@ -167,6 +167,8 @@ test('observer reports missing case, handoff, decision and manifest without trea
   assert.equal(snapshot.manifest.status, 'pending_registration');
   assert.equal(snapshot.case.confirmed, false);
   assert.ok(snapshot.blockNumber > 0);
+  assert.equal(snapshot.observationScope, 'single-block');
+  assert.ok(snapshot.blockHash);
   assert.ok(snapshot.observedAt);
 });
 
@@ -274,6 +276,24 @@ test('observer follows open, delivered, acknowledged, rejected, approved, expire
     observe({ caseId: approvedId, handoffId: rejectedHandoff }),
     { code: 'BINDING_MISMATCH' },
   );
+
+  const absentCase = opaque();
+  await assert.rejects(
+    observe({ caseId: absentCase, handoffId: approvedHandoff }),
+    { code: 'BINDING_MISMATCH' },
+  );
+
+  const foreignReference = keccak256(toUtf8Bytes('fojasia:1:document_version:ev-' + 'ee'.repeat(16)));
+  const mismatchedHandoff = opaque();
+  const mismatchedCase = opaque();
+  await mined(cases.connect(signers.requester).open(mismatchedCase, organizations.requester, organizations.source, organizations.recipient));
+  await mined(handoffs.connect(signers.source).deliver(
+    mismatchedHandoff, mismatchedCase, 1, organizations.source, organizations.recipient, foreignReference, digest,
+  ));
+  await mined(documents.connect(signers.registrar).register(foreignReference, 1, keccak256(toUtf8Bytes('otra-huella'))));
+  const mismatched = await observe({ caseId: mismatchedCase, handoffId: mismatchedHandoff });
+  assert.equal(mismatched.documents.expediente.status, 'mismatch');
+  assert.equal(mismatched.documents.expediente.confirmed, false);
 });
 
 test('descriptor mismatch is not reported as a confirmed observation', async () => {

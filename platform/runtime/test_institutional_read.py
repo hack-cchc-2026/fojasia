@@ -160,6 +160,7 @@ class InstitutionalReadTests(unittest.TestCase):
         self.assertEqual(result["documents"]["smoke"]["verification"], "match")
         self.assertEqual(result["documents"]["smoke"]["purpose"], "infrastructure")
         self.assertTrue(result["blockNumber"])
+        self.assertEqual(result["observationScope"], "single-block")
         for role in result["participants"]["roles"].values():
             self.assertTrue(role["enabled"])
         for organization in result["participants"]["organizations"].values():

@@ -24,14 +24,14 @@ function abiOf(name, deployment) {
   return new Interface(published.abi ?? published);
 }
 
-async function codeHashOf(rpc, contractAddress) {
-  return keccak256(await rpc.call('eth_getCode', [contractAddress, 'latest']));
+async function codeHashOf(rpc, contractAddress, blockTag) {
+  return keccak256(await rpc.call('eth_getCode', [contractAddress, blockTag]));
 }
 
-async function read(rpc, target, method, args = []) {
+async function read(rpc, target, method, args = [], blockTag = 'latest') {
   const raw = await rpc.call('eth_call', [{
     to: target.address, data: target.abi.encodeFunctionData(method, args),
-  }, 'latest']);
+  }, blockTag]);
   try { return target.abi.decodeFunctionResult(method, raw); }
   catch { throw new GatewayError('CONTRACT_RESPONSE_MISMATCH'); }
 }
@@ -102,12 +102,14 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
   const rpc = new Rpc(config);
   await rpc.checkChain(43113);
   const latest = await rpc.call('eth_getBlockByNumber', ['latest', false]);
+  const blockTag = latest.number;
+  const readAt = (target, method, args = []) => read(rpc, target, method, args, blockTag);
 
   const loaded = {};
   for (const name of CONTRACTS) {
     const meta = deployment.contracts[name];
     const contractAddress = address(meta.address);
-    const hash = await codeHashOf(rpc, contractAddress);
+    const hash = await codeHashOf(rpc, contractAddress, blockTag);
     ensure(hash === meta.codeHash, 'CONTRACT_CODE_MISMATCH');
     loaded[name] = { address: contractAddress, abi: abiOf(name, deployment), meta };
   }
@@ -119,22 +121,22 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
   const approvals = loaded.ApprovalRegistry;
   const manifests = loaded.ManifestRegistry;
 
-  const [admin] = await read(rpc, participants, 'admin');
-  const [documentVersion] = await read(rpc, documents, 'VERSION');
-  const [registrar] = await read(rpc, documents, 'registrar');
-  const [registrationCount] = await read(rpc, documents, 'registrationCount');
-  const [participantsOfCases] = await read(rpc, cases, 'participants');
-  const [finalizer] = await read(rpc, cases, 'finalizer');
-  const [handoffParticipants] = await read(rpc, handoffs, 'participants');
-  const [approvalCases] = await read(rpc, approvals, 'cases');
-  const [approvalHandoffs] = await read(rpc, approvals, 'handoffs');
-  const [manifestDocuments] = await read(rpc, manifests, 'documents');
-  const [manifestApprovals] = await read(rpc, manifests, 'approvals');
+  const [admin] = await readAt(participants, 'admin');
+  const [documentVersion] = await readAt(documents, 'VERSION');
+  const [registrar] = await readAt(documents, 'registrar');
+  const [registrationCount] = await readAt(documents, 'registrationCount');
+  const [participantsOfCases] = await readAt(cases, 'participants');
+  const [finalizer] = await readAt(cases, 'finalizer');
+  const [handoffParticipants] = await readAt(handoffs, 'participants');
+  const [approvalCases] = await readAt(approvals, 'cases');
+  const [approvalHandoffs] = await readAt(approvals, 'handoffs');
+  const [manifestDocuments] = await readAt(manifests, 'documents');
+  const [manifestApprovals] = await readAt(manifests, 'approvals');
 
   const organizations = {};
   for (const [name, id] of Object.entries(deployment.organizations)) {
     organizations[name] = {
-      id, registered: Boolean((await read(rpc, participants, 'organizations', [id]))[0]),
+      id, registered: Boolean((await readAt(participants, 'organizations', [id]))[0]),
     };
   }
   const roles = {};
@@ -149,13 +151,13 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
     roles[name] = {
       account,
       organization: roleOrg[name],
-      enabled: Boolean((await read(rpc, participants, 'hasRole', [roleOrg[name], account, ROLE_INDEX[name]]))[0]),
+      enabled: Boolean((await readAt(participants, 'hasRole', [roleOrg[name], account, ROLE_INDEX[name]]))[0]),
     };
   }
 
   let smokeState = null;
   if (smoke?.evidence) {
-    const smokeHash = (await read(rpc, documents, 'getHash', [smoke.evidence.referenceId, smoke.evidence.version]))[0];
+    const smokeHash = (await readAt(documents, 'getHash', [smoke.evidence.referenceId, smoke.evidence.version]))[0];
     smokeState = {
       reference: smoke.evidence.reference, version: smoke.evidence.version,
       sha256: smoke.evidence.sha256, digest: smokeHash,
@@ -174,7 +176,7 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
   let documentState = bound ? pending('Evidencia documental') : unbound('Evidencia documental');
 
   if (caseId) {
-    const item = (await read(rpc, cases, 'getCase', [caseId]))[0];
+    const item = (await readAt(cases, 'getCase', [caseId]))[0];
     caseState = item.openedBy === ZeroAddress
       ? pending('Caso institucional')
       : {
@@ -184,7 +186,7 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
       };
   }
   if (handoffId) {
-    const item = (await read(rpc, handoffs, 'getHandoff', [handoffId]))[0];
+    const item = (await readAt(handoffs, 'getHandoff', [handoffId]))[0];
     handoffState = item.deliveredBy === ZeroAddress
       ? pending('Transferencia documental')
       : {
@@ -194,8 +196,8 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
         documentReference: item.documentReference, documentDigest: item.documentDigest,
         deliveredBy: item.deliveredBy, acknowledgedBy: item.acknowledgedBy,
       };
-    const decision = decodeDecision(await read(rpc, approvals, 'decisions', [handoffId]));
-    const approved = (await read(rpc, approvals, 'isApproved', [handoffId]))[0];
+    const decision = decodeDecision(await readAt(approvals, 'decisions', [handoffId]));
+    const approved = (await readAt(approvals, 'isApproved', [handoffId]))[0];
     const now = BigInt(latest.timestamp);
     approvalState = decision.reviewer === ZeroAddress
       ? pending('Decisión de revisión')
@@ -207,7 +209,7 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
         expiresAt: decision.expiresAt.toString(),
       };
     if (handoffState.confirmed) {
-      const digest = (await read(rpc, documents, 'getHash', [handoffState.documentReference, Number(handoffState.version)]))[0];
+      const digest = (await readAt(documents, 'getHash', [handoffState.documentReference, Number(handoffState.version)]))[0];
       documentState = digest === ZeroHash
         ? pending('Evidencia documental')
         : {
@@ -218,7 +220,7 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
     }
   }
   if (caseId) {
-    const item = decodeManifest(await read(rpc, manifests, 'manifests', [caseId]));
+    const item = decodeManifest(await readAt(manifests, 'manifests', [caseId]));
     manifestState = item.digest === ZeroHash
       ? pending('Manifiesto de cierre')
       : {
@@ -227,8 +229,10 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
       };
   }
 
-  if (caseState.confirmed && handoffState.confirmed) {
+  if (handoffState.confirmed && caseId) {
     ensure(sameHex(handoffState.caseId, caseId), 'BINDING_MISMATCH');
+  }
+  if (caseState.confirmed && handoffState.confirmed) {
     ensure(sameHex(handoffState.source, caseState.source) && sameHex(handoffState.recipient, caseState.recipient), 'BINDING_MISMATCH');
   }
   if (manifestState.confirmed && handoffId) {
@@ -250,6 +254,7 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
     observedAt: new Date().toISOString(),
     blockNumber: Number(BigInt(latest.number)),
     blockHash: latest.hash,
+    observationScope: 'single-block',
     freshness: 'current',
     binding: bound ? 'bound' : 'unbound',
     contracts: Object.fromEntries(CONTRACTS.map(name => [name, {
@@ -280,6 +285,8 @@ export async function observeInstitutional({ caseId, handoffId } = {}, env = pro
   };
   validateIntegrity(deployment, snapshot);
   if (smokeState && !smokeState.confirmed) throw new GatewayError('SMOKE_MISMATCH');
+  const confirmedBlock = await rpc.call('eth_getBlockByNumber', [blockTag, false]);
+  ensure(confirmedBlock?.hash === latest.hash, 'OBSERVATION_BLOCK_CHANGED');
   return snapshot;
 }
 
