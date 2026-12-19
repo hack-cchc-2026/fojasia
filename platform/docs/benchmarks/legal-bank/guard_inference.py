@@ -30,7 +30,10 @@ for record in report["results"]:
         record["generationError"] = "generation_failed_output_guard"
     else:
         record["generation"] = {key: result[key] for key in ("status", "answer", "generationMode")}
-        record["generation"]["citationSources"] = [part["source"] for part in result["citations"]]
+        record["generation"]["citations"] = [
+            {key: part[key] for key in ("source", "version", "page", "chunkSha256")}
+            for part in result["citations"]
+        ]
         assert result["humanReviewRequired"] and not result["externalExecutionAllowed"]
 report["localModel"] = {"image": model["image"], "model": model["model"]}
 print(json.dumps(report, ensure_ascii=False))
