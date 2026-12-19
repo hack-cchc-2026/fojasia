@@ -226,21 +226,29 @@ class NavigationTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.case.update(receptionStatus="received", review={"received_at": "2026-12-19T01:17:00Z"},
                          document={"version": 2, "sha256": "a" * 64})
+        tx_hash = "0x" + "b" * 64
         result = {"status": "received", "document": {"version": 2, "sha256": "a" * 64},
                   "verification": {"status": "match", "chainId": 43113, "contractAddress": "0x" + "c" * 40,
-                                   "txHash": "0x" + "b" * 64, "receipt": {"blockNumber": 123}}}
+                                   "txHash": tx_hash, "receipt": {"blockNumber": 123}}}
         self.page.route("**/v1/cn-00/recepcion/evidencia", lambda route: route.fulfill(json=result))
         self.page.goto(self.base + "#cn-00/recepcion")
         self.open_case()
         self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
         expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Documento versión 2", exact=False)).to_be_visible()
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_be_visible()
+        transaction = self.page.get_by_role("link", name="Abrir transacción en Fuji")
+        expect(transaction).to_have_attribute("href", f"https://testnet.snowtrace.io/tx/{tx_hash}")
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
-        result["verification"] = {"status": "not_verifiable"}
+        result = {"status": "approval_required", "verification": {"status": "not_verifiable"}}
+        self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
+        expect(self.page.get_by_text("La versión vigente requiere una recepción y aprobación asociadas.")).to_be_visible()
+        expect(self.page.get_by_text("Coincide", exact=True)).to_have_count(0)
+        expect(transaction).to_have_count(0)
+        result = {"status": "received", "document": {"version": 2, "sha256": "a" * 64},
+                  "verification": {"status": "not_verifiable"}}
         self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
         expect(self.page.get_by_text("No verificable", exact=True)).to_be_visible()
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_count(0)
+        expect(transaction).to_have_count(0)
 
     def test_properties_load_the_persisted_notice_when_reopened(self):
         state = {"active": False, "notice": False, "reads": 0, "writes": 0}
