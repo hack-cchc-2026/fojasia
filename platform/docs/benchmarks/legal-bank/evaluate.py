@@ -237,10 +237,22 @@ def main():
     else:
         def fetch(connection, query, embedding):
             return retrieve_document(connection, query, embedding, model_revision=REVISION)
-    with psycopg.connect(**dsn, user="postgres", password=Path("/run/fojasia-postgres").read_text().strip()) as admin:
+    admin_password = Path("/run/fojasia-postgres").read_text().strip()
+    with psycopg.connect(**dsn, user="postgres", password=admin_password) as admin:
         metrics = index(admin, copies, lock, provider, bank, review)
     with psycopg.connect(**dsn, user="cn00_reader", password=(config / "cn00_reader").read_text().strip()) as reader:
         reports = evaluate(reader, bank, provider, fetch, include_evidence=options.include_evidence)
+        if options.profile == "candidate" and options.environment == "hetzner":
+            fiscal = next(entry["query"] for entry in bank if entry["id"] == "RAG-04")
+            with psycopg.connect(**dsn, user="postgres", password=admin_password, autocommit=True) as admin:
+                for case_id, source in (("MISSING-SII", "INST-04"), ("MISSING-REGISTRY", "LEG-01")):
+                    update = "UPDATE pre_rag.sources SET revoked=%s WHERE tenant=%s AND case_id=%s AND source=%s"
+                    assert admin.execute(update, (True, *SCOPE, source)).rowcount == 1
+                    try:
+                        withheld = [{"id": case_id, "query": fiscal, "sourceIds": [], "expectedOutcome": "abstained"}]
+                        reports.extend(evaluate(reader, withheld, provider, fetch, include_evidence=options.include_evidence))
+                    finally:
+                        assert admin.execute(update, (False, *SCOPE, source)).rowcount == 1
     print(json.dumps({"environment": f"disposable {options.environment}", "profile": options.profile, "modelRevision": REVISION,
                       "lockSha256": hashlib.sha256(manifest).hexdigest(), **metrics,
                       "distinctScopeDenied": True, "tamperedCitationsDenied": controls, "attempted": len(reports),

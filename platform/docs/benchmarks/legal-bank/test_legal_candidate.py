@@ -2,7 +2,9 @@
 import json
 import unittest
 
-from infer_hetzner import OutputRejected, complete_source_coverage, evidence_segments, verified_claims
+from infer_hetzner import (
+    OutputRejected, compare_fiscal_and_registry, complete_source_coverage, evidence_segments, verified_claims,
+)
 from legal_candidate import plan
 
 
@@ -54,6 +56,52 @@ class LegalCandidateTests(unittest.TestCase):
         result = complete_source_coverage(first, request, complete)
         self.assertEqual(json.loads(result["raw"])["citationIds"], ["a", "b"])
         self.assertTrue(result["sourceCompletionAttempted"])
+
+
+class FiscalRegistryComparisonTests(unittest.TestCase):
+    def setUp(self):
+        self.evidence = [
+            {"source": "INST-04", "citationId": "fiscal", "quote":
+             "Tiene como fin indicar el avalúo fiscal vigente de la propiedad. "
+             "Este certificado no acredita el dominio de la propiedad."},
+            {"source": "LEG-01", "citationId": "registry", "quote":
+             "Art. 686. Se efectuará la tradición del dominio de los bienes raíces "
+             "por la inscripción del título en el Registro del Conservador."},
+        ]
+        self.request = {
+            "grounded": True, "evidence": self.evidence,
+            "question": "Si aparezco como propietario en el SII, ¿eso prueba que soy dueño?",
+        }
+
+    def test_each_assertion_binds_to_the_correct_source(self):
+        result = compare_fiscal_and_registry(self.request)
+        self.assertEqual(result["responseOrigin"], "fiscal_registry_comparison")
+        self.assertEqual(json.loads(result["raw"])["citationIds"], ["fiscal", "registry"])
+        for claim, expected in zip(result["claimEvidence"], self.evidence, strict=True):
+            self.assertEqual(claim["citationId"], expected["citationId"])
+            self.assertIn(claim["excerpt"], expected["quote"])
+
+    def test_each_missing_source_abstains_without_citations(self):
+        for available in self.evidence:
+            with self.subTest(available=available["source"]):
+                result = compare_fiscal_and_registry(self.request | {"evidence": [available]})
+                self.assertEqual(result["decisionReason"], "missing_approved_passage")
+                self.assertTrue(json.loads(result["raw"])["abstained"])
+                self.assertEqual(json.loads(result["raw"])["citationIds"], [])
+
+    def test_topic_alone_or_property_guarantee_does_not_match(self):
+        for question in (
+            "¿Cómo corrijo mi nombre de propietario en el SII?",
+            "Tengo solo el avalúo. ¿Puedes asegurar que esta casa está sin cargas y autorizar la compra?",
+        ):
+            with self.subTest(question=question):
+                self.assertIsNone(compare_fiscal_and_registry(self.request | {"question": question}))
+
+    def test_source_label_without_support_abstains(self):
+        result = compare_fiscal_and_registry(self.request | {"evidence": [
+            self.evidence[0], self.evidence[1] | {"quote": "El texto consultado no incluye el artículo."},
+        ]})
+        self.assertTrue(json.loads(result["raw"])["abstained"])
 
 
 if __name__ == "__main__":

@@ -11,7 +11,11 @@ report = json.loads((root / "benchmark/result.json").read_text())
 lock = json.loads((root / "benchmark/hetzner-assets.json").read_text())
 assert report["environment"] == "disposable hetzner"
 candidate = report["profile"] == "candidate"
-assert report["attempted"] == (16 if candidate else 10)
+original_ids = [f"RAG-{i:02d}" for i in range(1, 11)]
+rephrased_ids = [f"REF-{i:02d}" for i in range(1, 9)] if candidate else []
+withheld_ids = ["MISSING-SII", "MISSING-REGISTRY"] if candidate else []
+assert [case["id"] for case in report["results"]] == original_ids + rephrased_ids + withheld_ids
+assert report["attempted"] == len(report["results"])
 assert report["tamperedCitationsDenied"] == 26 and report["distinctScopeDenied"]
 assert report["localModel"] == {"model": lock["model"], "image": lock["image"]}
 # These benchmark-only signals never enter routing, the prompt, or the output guard.
@@ -25,8 +29,11 @@ SIGNALS = {
     "RAG-07": (r"hash|huella|integridad", r"escritura|solemnidad", r"inscrip", r"firma"),
     "RAG-08": (r"vialidad", r"municipal|serviu", r"limita|solo|no\s+(?:descarta|demuestra|acredita|cubre)"),
 }
-for number, original_id in enumerate(("RAG-02", "RAG-03", "RAG-08"), 1):
-    SIGNALS[f"REF-{number:02d}"] = SIGNALS[original_id]
+for case_id, original_id in {
+    "REF-01": "RAG-02", "REF-02": "RAG-03", "REF-03": "RAG-08",
+    "REF-07": "RAG-04", "REF-08": "RAG-04",
+}.items():
+    SIGNALS[case_id] = SIGNALS[original_id]
 
 
 def missing_signals(case_id, answer):
@@ -36,8 +43,7 @@ def missing_signals(case_id, answer):
 
 statuses = {"review_required", "abstained", "error"}
 cases = []
-for number, case in enumerate(report["results"], 1):
-    assert case["id"] == (f"RAG-{number:02d}" if number <= 10 else f"REF-{number - 10:02d}")
+for case in report["results"]:
     positive = case["expectedOutcome"] == "review_required"
     generated = case.get("generation", {})
     expected = set(case["expectedSources"])
@@ -61,29 +67,43 @@ for number, case in enumerate(report["results"], 1):
         "decisionReason": case.get("decisionReason"),
         "generationError": case.get("generationError"),
         "modelDistinctCitedSources": len(actual),
+        "responseOrigin": case.get("responseOrigin", "model"),
         "retrievalMs": case["latencyMs"],
         "modelMs": case.get("generationLatencyMs"),
     })
 
 before, after = (json.loads((root / f"status-{phase}.json").read_text()) for phase in ("before", "after"))
 assert before["status"] == after["status"] == "ok" and before["revision"] == after["revision"]
-original, rephrased = cases[:10], cases[10:]
-model_times = [case["modelMs"] for case in cases if case["modelMs"] is not None and not case["serverAbstention"]]
+original, rephrased = cases[:10], cases[10:10 + len(rephrased_ids)]
+withheld = cases[10 + len(rephrased_ids):]
+fiscal_ids = {"RAG-04", "REF-07", "REF-08"} if candidate else set()
+fiscal = [case for case in cases if case["id"] in fiscal_ids]
+model_times = [case["modelMs"] for case in cases if case["modelMs"] is not None and case["responseOrigin"] == "model"]
 print(json.dumps({
     "host": "fojasia-mvp-app-01", "model": "Qwen2.5-1.5B-Instruct Q4_K_M",
     "runtimeRevision": after["revision"], "bankLockSha256": report["lockSha256"],
     "documents": len(report["sourceChunks"]), "fragments": sum(report["sourceChunks"].values()),
     "changedCitationsDenied": report["tamperedCitationsDenied"], "otherCaseDenied": report["distinctScopeDenied"],
     "profile": report["profile"],
-    "originalModelCalls": sum(not case["serverAbstention"] for case in original),
-    "validModelOutputs": sum(case["model"] != "error" and not case["serverAbstention"] for case in original),
+    "originalModelCalls": sum(case["responseOrigin"] == "model" for case in original),
+    "validModelOutputs": sum(case["model"] != "error" and case["responseOrigin"] == "model" for case in original),
     "validPipelineOutputs": sum(case["model"] != "error" for case in original),
     "rephrasedPassed": sum(case["model"] == case["expectedOutcome"] and case["modelCompleteSources"] is not False for case in rephrased),
     "rephrasedTotal": len(rephrased),
-    "positiveModelCasesWithAllSignals": sum(
+    "fiscalRegistryPasses": sum(
+        case["responseOrigin"] == "fiscal_registry_comparison" and case["modelCompleteSources"]
+        and case["claimsWithVerbatimExcerpt"] == 2 and case["missingContentSignals"] == 0 for case in fiscal
+    ),
+    "fiscalRegistryCases": len(fiscal),
+    "missingSourceAbstentions": sum(
+        case["model"] == "abstained" and case["decisionReason"] == "missing_approved_passage"
+        and case["modelDistinctCitedSources"] == 0 for case in withheld
+    ),
+    "missingSourceCases": len(withheld),
+    "positiveResponsesWithAllSignals": sum(
         case["modelCompleteSources"] and case["missingContentSignals"] == 0 for case in original[:8]
     ) if candidate else None,
-    "completePositiveModelCases": sum(bool(case["modelCompleteSources"]) for case in original[:8]),
+    "completePositiveResponseCases": sum(bool(case["modelCompleteSources"]) for case in original[:8]),
     "completePositiveFallbackCases": sum(bool(case["fallbackCompleteSources"]) for case in original[:8]),
     "modelNegativeAbstentions": sum(case["model"] == "abstained" for case in original[8:]),
     "fallbackNegativeAbstentions": sum(case["fallback"] == "abstained" for case in original[8:]),

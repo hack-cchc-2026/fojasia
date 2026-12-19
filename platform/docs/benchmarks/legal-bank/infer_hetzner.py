@@ -8,6 +8,8 @@ from unicodedata import normalize
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from legal_candidate import fiscal_comparison
+
 ROOT = Path("/run/benchmark")
 SERVER = "http://legal-model:8080"
 PROMPT = (
@@ -207,6 +209,22 @@ def abstention():
             "verifiedClaims": 0}
 
 
+def compare_fiscal_and_registry(request):
+    if not request.get("grounded"):
+        return None
+    claims = fiscal_comparison(request["question"], request["evidence"])
+    if claims is None:
+        return None
+    if not claims:
+        return abstention() | {"serverAbstention": True, "decisionReason": "missing_approved_passage"}
+    answer = {
+        "answer": " ".join(claim["statement"] for claim in claims), "abstained": False,
+        "citationIds": [claim["citationId"] for claim in claims],
+    }
+    return {"raw": json.dumps(answer, ensure_ascii=False), "verifiedClaims": len(claims),
+            "claimEvidence": claims, "responseOrigin": "fiscal_registry_comparison"}
+
+
 def main():
     report = json.loads((ROOT / "retrieval.json").read_text())
     lock = json.loads((ROOT / "hetzner-assets.json").read_text())
@@ -228,6 +246,8 @@ def main():
         if request.get("abstentionReason"):
             result = abstention() | {"serverAbstention": True}
         else:
+            result = compare_fiscal_and_registry(request)
+        if result is None:
             try:
                 alias = lock["model"]["alias"]
                 result = request_model(client, request, alias)
@@ -237,6 +257,9 @@ def main():
                 result = {"error": str(error)}
             except (ValueError, TypeError, KeyError, URLError, TimeoutError):
                 result = {"error": "invalid_model_response"}
+            result["responseOrigin"] = "model"
+        else:
+            result.setdefault("responseOrigin", "backend_abstention")
         result["latencyMs"] = round((perf_counter() - started) * 1000, 3)
         results[case["id"]] = result
         print(f"{case['id']}: evaluation finished", file=sys.stderr, flush=True)

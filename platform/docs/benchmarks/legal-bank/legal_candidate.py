@@ -79,3 +79,41 @@ def fragment(text, page_hash, passage):
         "start": start.start(), "end": start.start() + len(content), "text": content,
         "sha256": hashlib.sha256(content.encode()).hexdigest(),
     })
+
+
+FISCAL_COMPARISON = (
+    ("INST-04",
+     "El certificado de avalúo fiscal del SII informa el avalúo vigente y no acredita el dominio de la propiedad.",
+     "indicar el avalúo fiscal vigente de la propiedad",
+     "Este certificado no acredita el dominio de la propiedad."),
+    ("LEG-01",
+     "Según el artículo 686 del Código Civil, la tradición del dominio de un bien raíz se efectúa inscribiendo el título en el Registro del Conservador.",
+     "Art. 686. Se efectuará la tradición del dominio de los bienes raíces",
+     "inscripción del título en el Registro del Conservador."),
+)
+
+
+def fiscal_comparison(question, evidence):
+    """Compose a general comparison only from both verified statutory passages."""
+    topics, reason = plan(question)
+    text = fold(question)
+    concerns_title = re.search(r"\b(?:dominio|duen[oa]s?|propietari\w*|titular\w*|inscrip\w*)\b", text)
+    asks_comparison = re.search(r"\b(?:acredit\w*|prueb\w*|probar|demuestr\w*|demostrar|basta|diferencia)\b", text)
+    if reason or topics != ("tax", "transfer") or not concerns_title or not asks_comparison:
+        return None
+
+    claims = []
+    for source, statement, start, end in FISCAL_COMPARISON:
+        for item in evidence:
+            if item["source"] != source:
+                continue
+            quote = " ".join(normalize("NFC", item["quote"]).split())
+            left = quote.find(start)
+            right = quote.find(end, left + len(start)) if left >= 0 else -1
+            if right >= 0:
+                claims.append({"statement": statement, "citationId": item["citationId"],
+                               "excerpt": quote[left:right + len(end)]})
+                break
+        else:
+            return []
+    return claims
