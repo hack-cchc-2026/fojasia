@@ -19,6 +19,7 @@ TOOLS = {
     "cbr": {"title": "Consultar índice de propiedad", "institution": "CBR de Buin", "operation": "property-index"},
 }
 REVIEW_PORTALS = {"tgr": TGR_URL, "sii": SII_URL, "cbr": CBR_URL}
+INITIAL_TOOLS = ("sii", "tgr", "cbr")
 REVIEW_WINDOW = timedelta(minutes=15)
 RESULT_STATUS = {"ok", "not_found", "manual_required", "source_unavailable", "layout_changed", "permission_required"}
 PHASES = ("portal", "form", "waiting")
@@ -29,6 +30,17 @@ CBR = re.compile(r"\b(?:cbr(?: de buin)?|conservador de buin|[íi]ndice de propi
 INFORMATIONAL = re.compile(r"^\W*(?:c[oó]mo|qu[eé] (?:es|acredita|significa|documentos)|est[aá] disponible|d[oó]nde)\b", re.I)
 FOLLOWUP = re.compile(r"^\W*(?:y\s+(?:el|la)\s+|(?:el\s+)?certificado de contribuciones\b)", re.I)
 ALL_READS = re.compile(r"\b(?:los tres tr[aá]mites|las tres consultas)\b", re.I)
+INITIAL_READ_REQUEST = re.compile(
+    r"\W*(?:consulta|revisa|verifica|obt[eé]n)(?: (?:los|el))? "
+    r"(?:antecedentes iniciales|tres documentos(?: iniciales)?|diagn[oó]stico inicial)"
+    r"(?: (?:del predio|del expediente|de (?:la|esta) propiedad))?\W*",
+    re.I,
+)
+PROPERTY_STATUS = re.compile(
+    r"\W*(?:(?:cu[aá]l es|mu[eé]strame|dime|ver)\s+(?:el\s+)?)?"
+    r"(?:estado|status|resumen) (?:del predio|de (?:la|esta|mi) propiedad|de los antecedentes(?: iniciales)?)\W*",
+    re.I,
+)
 CHANGE = re.compile(r"\b(?:en vez de|en lugar de|cambia(?:r)? el objetivo|solo quiero)\b", re.I)
 SAVE = "UPDATE fojas.agent_workspace SET state=%s WHERE (organization_id,expediente_id,actor_ref)=(%s,%s,%s)"
 READ = "SELECT state FROM fojas.agent_workspace WHERE (organization_id,expediente_id,actor_ref)=(%s,%s,%s)"
@@ -40,22 +52,64 @@ def now():
 
 
 def tools_for(text):
-    if INFORMATIONAL.search(text) or not (READ_INTENT.search(text) or FOLLOWUP.search(text)):
+    if asks_property_status(text) or INFORMATIONAL.search(text) or not (READ_INTENT.search(text) or FOLLOWUP.search(text)):
         return []
     # A change expressed as “consulta X en vez de Y” proposes only X.
     target = re.split(r"\b(?:en vez de|en lugar de)\b", text, maxsplit=1, flags=re.I)[0]
-    if ALL_READS.search(target):
-        return ["sii", "tgr", "cbr"]
+    if INITIAL_READ_REQUEST.fullmatch(target) or ALL_READS.search(target):
+        return list(INITIAL_TOOLS)
     return [tool for tool, pattern in (("sii", SII), ("tgr", TGR), ("cbr", CBR)) if pattern.search(target)]
+
+
+def asks_property_status(text):
+    return PROPERTY_STATUS.fullmatch(text) is not None
 
 
 def new_state():
     return {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "requests": []}
 
 
-def add_message(state, kind, text, *, citations=()):
-    state["messages"] = (state["messages"] + [{"id": str(uuid4()), "kind": kind, "text": text,
-                                               "at": now().isoformat(), "citations": list(citations)}])[-30:]
+def add_message(state, kind, text, *, citations=(), assessment=None):
+    message = {"id": str(uuid4()), "kind": kind, "text": text, "at": now().isoformat(), "citations": list(citations)}
+    if assessment is not None:
+        message["initialAssessment"] = assessment
+    state["messages"] = (state["messages"] + [message])[-30:]
+
+
+def add_property_status(state):
+    per_tool = {step["tool"]: step for step in state["steps"] if step["status"] != "not_applicable"}
+    statuses = {
+        "planned": "Consulta pendiente.",
+        "running": "Consulta en curso.",
+        "not_found": "La fuente no encontró coincidencias con los antecedentes consultados.",
+        "manual_required": "La fuente pide revisión asistida. Continúa en el portal oficial.",
+        "source_unavailable": "La fuente no estuvo disponible. Puedes volver a consultar.",
+        "layout_changed": "La respuesta de la fuente está por confirmar.",
+        "permission_required": "Faltan antecedentes autorizados para consultar esta fuente.",
+        "rejected": "Consulta descartada.",
+    }
+    checks = []
+    for tool in INITIAL_TOOLS:
+        step = per_tool.get(tool, {})
+        result = step.get("result") or {}
+        status = step.get("status")
+        if status == "ok":
+            if tool == "sii" and type(result.get("amountClp")) is int:
+                amount = f"{result['amountClp']:,}".replace(",", ".")
+                detail = f"Avalúo fiscal informado · ${amount} CLP."
+            elif tool == "tgr" and result.get("certificateAvailable") is True:
+                detail = "Certificado de contribuciones disponible. El monto de deuda se verifica en el certificado."
+            elif tool == "cbr":
+                detail = "El índice registró una coincidencia. La vigencia del dominio se verifica con el certificado del Conservador."
+            else:
+                detail = "Lectura registrada. El antecedente sigue por confirmar."
+        elif status == "permission_required" and tool == "cbr":
+            detail = "Faltan foja, número y año de una inscripción vinculada al expediente y a la cuenta."
+        else:
+            detail = statuses.get(status, "Antecedente por consultar.")
+        checks.append({"tool": tool, "detail": detail, "mode": step.get("mode"), "observedAt": result.get("observedAt")})
+
+    add_message(state, "agent", "Estado de los antecedentes iniciales del predio.", assessment=checks)
 
 
 def stale_step(state):
@@ -96,6 +150,8 @@ class Workspace:
             if stale:
                 stale.update(status="source_unavailable", phase=None, result={"status": "source_unavailable"})
                 self.event(stale, "source_unavailable")
+                if state.pop("initialAssessmentPending", False):
+                    add_property_status(state)
             value = apply(state)
             state["revision"] = state.get("revision", 0) + 1
             connection.execute(SAVE, (Jsonb(state), *scope))
@@ -163,10 +219,19 @@ class Workspace:
                 pending = [step for tool in selected for step in state["steps"] if step["tool"] == tool
                            and step["status"] in {"planned", "permission_required", "source_unavailable", "layout_changed"}]
                 if execute_mode:
-                    add_message(state, "agent", "Inicio las lecturas solicitadas y mostraré su avance en el plan."
-                                if pending else "El plan conserva el resultado o el próximo paso de esas consultas.")
+                    if selected == list(INITIAL_TOOLS):
+                        if pending:
+                            state["initialAssessmentPending"] = True
+                            add_message(state, "agent", "Consultaré SII, TGR y el índice de propiedad del CBR.")
+                        else:
+                            add_property_status(state)
+                    else:
+                        add_message(state, "agent", "Inicio las lecturas solicitadas y mostraré su avance en el plan."
+                                    if pending else "El plan conserva el resultado o el próximo paso de esas consultas.")
                 else:
                     add_message(state, "agent", "Revisa el plan y autoriza la lectura que quieres ejecutar.")
+            elif asks_property_status(text):
+                add_property_status(state)
             else:
                 add_message(state, "agent", informational["answer"], citations=informational["citations"])
             state["requests"] = (state["requests"] + [request_id])[-50:]
@@ -285,5 +350,8 @@ class Workspace:
                                        and item["status"] in {"planned", "permission_required", "source_unavailable", "layout_changed"}), None)
                         if queued:
                             return self.begin(queued, step["mode"]), remaining[index + 1:]
+                    if state.pop("initialAssessmentPending", False):
+                        add_property_status(state)
+                    return None
 
         return self.change(scope, update)

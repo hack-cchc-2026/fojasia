@@ -581,6 +581,44 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Flujo 2", exact=False)).to_be_visible()
         expect(self.page.get_by_text(version[:12], exact=True)).to_be_visible()
 
+    def test_workspace_runs_the_three_initial_sources_and_shows_the_cbr_index_status(self):
+        self.case["conversationalWorkspace"] = True
+        sent = []
+        state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None}
+
+        def conversation(route):
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+                assert route.request.headers.get("authorization") == "Bearer local-browser-fixture"
+                state["revision"] = 1
+                state["messages"] = [{"kind": "agent", "text": "Estado de los antecedentes iniciales del predio.",
+                                      "citations": [], "initialAssessment": [
+                                          {"tool": "sii", "mode": "fixture", "detail": "Avalúo informado."},
+                                          {"tool": "tgr", "mode": "fixture", "detail": "Certificado disponible."},
+                                          {"tool": "cbr", "mode": "fixture", "detail": "El índice pide revisión asistida."},
+                                      ]}]
+            route.fulfill(json=state)
+
+        self.page.route("**/v1/cn-00/conversacion", conversation)
+        self.page.goto(self.base + "#agente")
+        run = self.page.get_by_role("button", name="Consultar SII, TGR y CBR")
+        expect(run).to_have_count(0)
+        self.open_case()
+        self.page.goto(self.base + "#agente")
+        self.page.get_by_label("Mensaje al agente").fill("Conservar este borrador")
+        run.click()
+        summary = self.page.get_by_role("list", name="Antecedentes iniciales")
+        expect(summary.get_by_role("listitem")).to_have_count(3)
+        expect(summary.get_by_text("El índice pide revisión asistida.")).to_be_visible()
+        expect(summary.get_by_role("link", name="CBR de Buin · Índice de propiedad")).to_have_attribute(
+            "href", "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php")
+        expect(self.page.get_by_label("Mensaje al agente")).to_have_value("Conservar este borrador")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["text"], "Consulta los antecedentes iniciales")
+        self.assertTrue(sent[0]["execute"])
+        self.page.reload()
+        expect(summary.get_by_role("listitem")).to_have_count(3)
+
     def test_workspace_switches_the_central_preview_from_tgr_to_sii(self):
         self.case["conversationalWorkspace"] = True
         state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None}

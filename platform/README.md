@@ -439,6 +439,21 @@ continúa en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178), junto
 con la evolución del asesor de CN-01. Las comprobaciones por portal quedan en
 [#93](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
+### Antecedentes iniciales del predio
+
+En **Agente → Plan y actividad**, selecciona **Consultar SII, TGR y CBR**.
+El expediente autorizado reutiliza las tres lecturas en ese orden. En la
+conversación, el Agente resume el avalúo que informó el SII, el estado del
+certificado de contribuciones y el resultado del índice del CBR de Buin.
+Si una fuente pide revisión, falla o carece de antecedentes autorizados,
+el plan muestra el motivo y continúa con las demás lecturas.
+
+Puedes preguntar **¿Cuál es el estado de esta propiedad?** para recuperar
+el resumen guardado. El índice del CBR consulta foja, número y año. Una
+coincidencia es un antecedente registral, y la vigencia del dominio se
+verifica con el certificado del Conservador.
+[Índice de Propiedad](https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php).
+
 ### Revisión asistida de portales · #201
 
 Cuando una lectura del expediente devuelve **Revisión asistida**, el plan
