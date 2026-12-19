@@ -21,20 +21,30 @@ documentos y **Llaves** enlaza la vista móvil de solo consulta. Estas vistas
 pueden recorrerse sin iniciar sesión. La ficha pública usa el ejemplo de Buin,
 rol `123-45`. La emisión de llaves privadas está pendiente.
 
-**Área de trabajo** abre el ingreso al piloto. Allí se puede operar FJ-0001,
+**Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
 etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
 escenario. CN-02, CN-03 y CN-04 abren su hoja de ruta.
 
+El operador emite un enlace en la consola privada de la VM con
+`sudo docker exec fojasia-cn00-api-1 python -m runtime.workspace_access gestor`.
+También puede emitirlo para `aprobador` o `profesional`. El enlace vence a los
+15 minutos y se comparte por el canal privado del equipo. Al abrirlo se consume
+una sola vez y se inicia una sesión de hasta ocho horas en esa pestaña. Un
+reinicio de la API invalida los enlaces y sesiones vigentes.
+
 ### Consultar el avalúo en el SII
 
 Desde **Agente**, ingresa el rol y la comuna y pulsa **Consultar con el agente**.
-El área de trabajo solicita el código del piloto si todavía no hay sesión.
+La consulta pública se ejecuta directamente, sin iniciar sesión.
 LangGraph envía la lectura de avalúo al navegador privado de FIA-054 en Hetzner.
 El resultado señala la fuente y distingue un avalúo confirmado, ausencia y
 una fuente que requiere revisión. La consulta no registra un expediente nuevo.
 
-La autorización se administra en el directorio privado `config` de CN-00.
+El archivo privado `sii-assessment-public.json` declara los predios habilitados
+para la consulta pública por `commune`, `block` y `lot`. La API conserva el
+resultado oficial por dos minutos para evitar consultas repetidas al portal.
+La autorización de la consulta privada se administra en el directorio `config` de CN-00.
 `sii-assessment-access.json` contiene una lista de entradas con `actor_id`,
 `commune`, `block` y `lot`. El API exige acceso a FJ-0001 y una coincidencia
 única del actor con el rol y comuna. `sii-assessment-token` contiene el token
