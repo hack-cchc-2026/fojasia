@@ -4,6 +4,9 @@
   const app = document.querySelector("#app");
   const route = "/v1/cn-00";
   const propertyRoute = route + "/mis-propiedades";
+  const parcelRolePattern = "[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}";
+  const pilotParcel = {commune: "Buin", block: 123, lot: 45};
+  const pilotRole = `${pilotParcel.block}-${pilotParcel.lot}`;
   const currency = new Intl.NumberFormat("es-CL", {style: "currency", currency: "CLP"});
   const periodFormat = new Intl.DateTimeFormat("es-CL", {month: "long", year: "numeric", timeZone: "UTC"});
   const period = date => periodFormat.format(new Date(date + "T00:00:00Z"));
@@ -49,6 +52,7 @@
   ));
 
   let credential = "";
+  let caseRole = "";
   let serviceStatus = "Comprobando conexión…";
   let dossier = null;
   let step = 0;
@@ -123,15 +127,46 @@
     return `<section class="card"><h3>${title}</h3>${body}</section>`;
   }
 
+  function matchesParcelRole(value, {block, lot}) {
+    const role = value.includes("-") ? value.split("-").map(Number).join("-") : value;
+    return role === `${block}-${lot}` || role === `${block}${lot}`;
+  }
+
+  function renderDossierEntry() {
+    if (matchesParcelRole(caseRole, pilotParcel)) return renderAccess();
+    return section("Buscar expediente", `
+      ${caseRole ? `<p role="status">El piloto no tiene un expediente para el rol ${escape(caseRole)}.</p>` : ""}
+      <form id="case-role-form">
+        <label class="field"><span>Rol predial</span>
+          <input name="case-role" type="text" value="${escape(caseRole)}" autocomplete="off" required
+            pattern="${parcelRolePattern}" maxlength="13" aria-describedby="case-role-help">
+        </label>
+        <p id="case-role-help">Ingresa la manzana y el predio, con o sin guion.</p>
+        <button class="btn primary" ${busy ? "disabled" : ""}>Buscar expediente</button>
+        <button type="button" class="btn secondary" data-action="demo-case-role" ${busy ? "disabled" : ""}>
+          Usar rol de prueba ${pilotRole} · ${pilotParcel.commune}
+        </button>
+      </form>`);
+  }
+
+  function selectCaseRole(value) {
+    caseRole = value;
+    message = "";
+    render();
+    app.querySelector('#case-role-form input, #login-form input')?.focus();
+  }
+
   function renderAccess(forProperties = false) {
     const heading = forProperties ? "Acceso a Mis propiedades" : "Acceso al expediente";
     const submit = forProperties ? "Entrar a Mis propiedades" : "Abrir expediente";
     return section(heading, `
+      ${forProperties ? "" : `<p>Rol predial ${pilotRole} · ${pilotParcel.commune} · Expediente de prueba</p>`}
       <p>Ingresa la credencial de acceso asignada al Gestor, Aprobador o Profesional.
         ${forProperties ? "Después de ingresar podrás filtrar tus predios por rol." : ""}</p>
       <form id="login-form">
         <label class="field"><span>Credencial de acceso</span><input name="credential" type="password" autocomplete="off" required></label>
         <button class="btn primary" ${busy ? "disabled" : ""}>${submit}</button>
+        ${forProperties ? "" : `<button type="button" class="btn secondary" data-action="edit-case-role" ${busy ? "disabled" : ""}>Cambiar rol predial</button>`}
       </form>`);
   }
 
@@ -143,12 +178,12 @@
     ];
     return `<section class="entry-hero" aria-labelledby="screen-title">
       <div class="entry-copy">
-        <p class="entry-context">Piloto CN-00 · Expediente FJ-0001</p>
+        <p class="entry-context">Piloto CN-00</p>
         <h2 id="screen-title" tabindex="-1">Estudio de títulos con evidencia verificable</h2>
         <p>Reúne los antecedentes del predio, revisa las decisiones del expediente y comprueba el origen de los documentos.</p>
         <div class="entry-meta"><span id="service-status" role="status">${escape(serviceStatus)}</span><span>Datos sintéticos del piloto</span></div>
       </div>
-      <div class="entry-access">${feedback}${renderAccess()}</div>
+      <div class="entry-access">${feedback}${renderDossierEntry()}</div>
     </section>
     <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
       <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>`;
@@ -178,14 +213,12 @@
     if (!properties) return heading;
     if (properties.length === 0) return heading + "<p>Esta cuenta no tiene predios autorizados.</p>";
 
-    const role = propertyRole.includes("-") ? propertyRole.split("-").map(Number).join("-") : propertyRole;
-    const results = role ? properties.filter(({block, lot}) =>
-      role === `${block}-${lot}` || role === `${block}${lot}`) : properties;
+    const results = propertyRole ? properties.filter(property => matchesParcelRole(propertyRole, property)) : properties;
 
     return heading + `<form id="property-role-form" class="card property-filter">
         <label class="field"><span>Rol predial</span>
           <input name="property-role" value="${escape(propertyRole)}" autocomplete="off"
-            pattern="[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}" maxlength="13" aria-describedby="property-role-help">
+            pattern="${parcelRolePattern}" maxlength="13" aria-describedby="property-role-help">
         </label>
         <button class="btn primary" ${busy ? "disabled" : ""}>Filtrar predios</button>
         ${propertyRole ? '<button type="button" class="btn secondary" data-action="clear-property-role">Quitar filtro</button>' : ""}
@@ -508,13 +541,13 @@
       ).join("")}</ol></nav>` : ""}</header>
       <main class="app-main">
         ${landing ? renderEntry(feedback) : current ? `
-        <section class="case-banner rowflex between wrap"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
+        <section class="case-banner rowflex between wrap"><div><strong>${escape(dossier?.reference || "Piloto CN-00")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
         ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</section>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
         ${feedback}${dossier ? `<div class="workspace-grid">
           <div class="workspace-content">${renderStage(delivery)}</div>
           <aside class="workspace-aside" aria-label="Contexto del expediente">${renderProgress()}${timeline()}</aside>
-        </div>` : renderAccess()}`
+        </div>` : renderDossierEntry()}`
           : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}` : renderRoadmap()}
       </main>`;
   }
@@ -563,8 +596,13 @@
     if (!target || busy) return;
     const action = target.dataset.action;
     if (!action) return;
+    if (action === "demo-case-role" || action === "edit-case-role") {
+      selectCaseRole(action === "demo-case-role" ? pilotRole : "");
+      return;
+    }
     if (action === "logout") {
       credential = "";
+      caseRole = "";
       dossier = null;
       evidence = null;
       verification = null;
@@ -644,6 +682,10 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
+    if (form.id === "case-role-form") {
+      selectCaseRole(String(fields.get("case-role")).trim());
+      return;
+    }
     if (form.id === "property-role-form") {
       setPropertyRole(String(fields.get("property-role")).trim());
       return;
