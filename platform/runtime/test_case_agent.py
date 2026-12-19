@@ -36,13 +36,20 @@ def lookup_service():
 
 
 class CaseAgentTests(unittest.TestCase):
-    def test_public_scope_must_be_explicit_and_reuses_a_recent_live_response(self):
+    def test_public_scope_uses_the_requested_commune_and_role(self):
+        for commune, role, expected in (
+            ("Otra comuna", "123-45", {"commune": "OTRA COMUNA", "block": 123, "lot": 45}),
+            ("Mostazal", "00123-045", {"commune": "SAN FRANCISCO DE MOSTAZAL", "block": 123, "lot": 45}),
+            ("San Francisco  de Mostazal", "2-104", {"commune": "SAN FRANCISCO DE MOSTAZAL", "block": 2, "lot": 104}),
+            ("Otra comuna", "12345", None),
+            ("Otra comuna", "0-45", None),
+            ("Otra comuna", "45-0", None),
+        ):
+            with self.subTest(commune=commune, role=role):
+                self.assertEqual(public_parcel(AssessmentQuery(commune=commune, role=role)), expected)
+
+    def test_public_cache_reuses_a_recent_live_response(self):
         parcel = {"commune": "Comuna de prueba", "block": 123, "lot": 45}
-        role = AssessmentQuery(commune="Comuna de prueba", role="12345")
-        self.assertIsNone(public_parcel("[]", role))
-        self.assertEqual(public_parcel(json.dumps([parcel]), role), parcel)
-        other = AssessmentQuery(commune="Otra comuna", role="12345")
-        self.assertIsNone(public_parcel(json.dumps([parcel]), other))
         reader = Mock(return_value={"status": "ok", "mode": "live", "amountClp": 12345})
         self.now = 100
         cache = PublicAssessmentCache(reader, clock=lambda: self.now)
@@ -73,9 +80,14 @@ class CaseAgentTests(unittest.TestCase):
         connection.getresponse.return_value = response
         read_assessment = lambda fields: live_assessment("service-token", fields, connect=lambda: connection)
         agent = build_agent(Mock(), Mock(), read_assessment)
-        payload = {"institution": "sii", "operation": "assessment", "mode": "live", "observed_at": NOW.isoformat()}
+        payload = {"institution": "sii", "operation": "assessment", "mode": "live", "observed_at": NOW.isoformat(),
+                   "source_url": "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"}
         for item, expected in (({"status": "ok", "amount_clp": 12345}, "ok"),
+                               ({"status": "ok", "amount_clp": 0}, "ok"),
+                               ({"status": "not_found"}, "not_found"),
                                ({"status": "manual_required"}, "manual_required"),
+                               ({"status": "layout_changed"}, "layout_changed"),
+                               ({"status": "ok", "source_url": "https://invalid.example", "amount_clp": 1}, "source_unavailable"),
                                ({"status": "ok", "mode": "fixture", "amount_clp": 12345}, "source_unavailable")):
             response.read.return_value = json.dumps(payload | item).encode()
             result = agent("assessment", case=CASE, parcel=parcel)

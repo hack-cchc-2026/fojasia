@@ -245,17 +245,38 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00/avaluo-publico", assess)
         self.page.goto(self.base + "#agente")
-        self.page.get_by_label("Rol predial").fill("12345")
+        role = self.page.get_by_label("Rol predial")
+        role.fill("12345")
         self.page.get_by_label("Comuna").fill("Comuna de prueba")
+        self.assertFalse(role.evaluate("(field) => field.checkValidity()"))
+        role.fill("123-45")
         self.page.get_by_role("button", name="Consultar con el agente").click()
         expect(self.page.locator('input[type="password"]')).to_have_count(0)
         expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
         expect(self.page.get_by_role("link", name="Fuente oficial · SII")).to_be_visible()
-        self.assertEqual(requests, [({"role": "12345", "commune": "Comuna de prueba"}, None)])
+        self.assertEqual(requests, [({"role": "123-45", "commune": "Comuna de prueba"}, None)])
         self.assertEqual(self.opened, [])
         self.page.get_by_role("link", name="Ver avalúo en Cero Reparo").click()
         expect(self.page.get_by_role("heading", name="Avalúo oficial del SII")).to_be_visible()
-        expect(self.page.get_by_text("Comuna de prueba · Rol 12345", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Comuna de prueba · Rol 123-45", exact=True)).to_be_visible()
+
+    def test_public_assessment_explains_source_errors_and_discards_fixture_results(self):
+        responses = iter((
+            {"mode": "live", "status": "not_found"},
+            {"mode": "live", "status": "manual_required"},
+            {"mode": "fixture", "status": "ok", "amountClp": 12000000},
+        ))
+        self.page.route("**/v1/cn-00/avaluo-publico", lambda route: route.fulfill(json=next(responses)))
+        self.page.goto(self.base + "#agente")
+        self.page.get_by_label("Rol predial").fill("123-45")
+        self.page.get_by_label("Comuna").fill("Comuna de prueba")
+        action = self.page.get_by_role("button", name="Consultar con el agente")
+        for expected in ("El SII informó que no encontró el predio.",
+                         "El portal requiere una verificación en el navegador.",
+                         "El SII no respondió al agente."):
+            action.click()
+            expect(self.page.get_by_text(expected, exact=False)).to_be_visible()
+            expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
 
     def test_agent_page_reuses_the_case_evidence_endpoint_with_session(self):
         self.page.goto(self.base + "#cn-00/evidencia")
