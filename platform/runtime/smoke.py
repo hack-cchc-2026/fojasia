@@ -1,6 +1,7 @@
 """Exercise the integrated HTTP API against the synthetic CN-00 case."""
 
 import json
+import hashlib
 from os import environ
 import sys
 import time
@@ -79,7 +80,12 @@ def main():
     assert request(path, reviewer, {"question": "astronomía"}, method="POST")["status"] == "abstained"
     request(FLOW + "/revision", manager, {"observation": "Revisión fuera del rol"}, method="POST", status=403)
     manifest = request(FLOW + "/revision", reviewer, {"observation": "Comparé la inscripción y registré el antecedente sintético."}, method="POST")
-    assert request(FLOW, reviewer)["review"]["manifest_sha256"] == manifest["manifestSha256"]
+    reviewed = request(FLOW, reviewer)
+    assert reviewed["review"]["manifest_sha256"] == manifest["manifestSha256"]
+    assert any(event["role"] == "aprobador" for event in reviewed["timeline"])
+    request(FLOW + "/manifiesto", status=401)
+    original_manifest = request(FLOW + "/manifiesto", reviewer, pdf=True)
+    assert hashlib.sha256(original_manifest).hexdigest() == manifest["manifestSha256"]
     verification = request(FLOW + "/verify", reviewer, {"sha256": manifest["manifestSha256"]}, method="POST")
     if "--fuji" in sys.argv:
         assert verification["status"] == "match" and verification["chainId"] == 43113

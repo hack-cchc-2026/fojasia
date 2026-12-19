@@ -28,6 +28,10 @@
   const roles = {gestor: "Gestor documental", aprobador: "Aprobador", profesional: "Profesional revisor"};
   const decisions = {approved: "Aprobada", rejected: "Rechazada", pending: "Pendiente"};
   const outcomes = {match: "Coincide", mismatch: "No coincide", not_verifiable: "No verificable"};
+  const eventNames = {"expediente.created": "Expediente creado", "document.received": "Documento registrado",
+    "approval.requested": "Solicitud en revisión", "approval.approved": "Solicitud aprobada",
+    "approval.rejected": "Solicitud rechazada", "case.received": "Recepción registrada", "case.reviewed": "Manifiesto fijado"};
+  const eventDate = new Intl.DateTimeFormat("es-CL", {dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago"});
   const escape = value => String(value ?? "").replace(/[&<>"']/g, char => (
     {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[char]
   ));
@@ -145,6 +149,57 @@
       <p>Objetivo del expediente · preparar la entrega para revisión y aprobación por rol.</p>`;
   }
 
+  function timeline() {
+    const events = [...(dossier.timeline ?? [])];
+    if (dossier.review?.received_at) events.push({kind: "case.received", at: dossier.review.received_at, role: "gestor"});
+    if (dossier.review?.reviewed_at) events.push({kind: "case.reviewed", at: dossier.review.reviewed_at, role: "profesional"});
+    events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    return `<details class="card" ${[3, 7].includes(step) ? "open" : ""}><summary>Historial del expediente</summary>
+      ${events.length ? `<ol class="timeline-list">${events.map(event => `<li>
+        <strong>${escape(eventNames[event.kind] || event.kind)}</strong>
+        <div>${escape(roles[event.role] || "Sistema")} · ${escape(eventDate.format(new Date(event.at)))}</div>
+      </li>`).join("")}</ol>` : "<p>Aún no hay eventos registrados.</p>"}</details>`;
+  }
+
+  function renderApproval(approval, role) {
+    if (!approval) return section("Bandeja de aprobación", "<p>La solicitud todavía no se ha ingresado.</p>");
+    const pending = approval.status === "pending";
+    const expired = pending && Date.parse(approval.expiresAt) <= Date.now();
+    const status = expired ? "Vencida" : pending ? "En pausa para aprobación" : decisions[approval.status];
+    return section("Bandeja de aprobación", `
+      <p><strong>${escape(status)}</strong> · Solicitud simulada al CBR de Buin</p>
+      <dl class="proof-list"><dt>Origen</dt><dd>Gestor documental</dd>
+        <dt>Destino</dt><dd><code>${escape(approval.destination)}</code></dd>
+        <dt>Versión del flujo</dt><dd>${escape(approval.workflowVersion)}</dd>
+        <dt>Vigencia</dt><dd>${escape(eventDate.format(new Date(approval.expiresAt)))}</dd>
+        <dt>Huella del alcance</dt><dd><code>${escape(approval.scopeSha256)}</code></dd>
+        <dt>Evento</dt><dd><code>${escape(approval.eventId)}</code></dd></dl>
+      ${approval.status === "rejected" ? "<p>La recepción sigue bloqueada.</p>" : ""}
+      ${pending && !expired ? `<p>La solicitud espera la decisión del aprobador.</p><div class="rowflex wrap gap">
+        ${button("Aprobar", "approve", role !== "aprobador")}${button("Rechazar", "reject", role !== "aprobador")}</div>` : ""}`);
+  }
+
+  function renderProof(review) {
+    if (!review?.manifest_sha256) {
+      return section("Evidencia en Avalanche Fuji", "<p><strong>No verificable</strong> · El expediente aún no tiene un manifiesto.</p>");
+    }
+    const hasTransaction = verification?.chainId === 43113 && /^0x[a-f0-9]{64}$/i.test(verification.txHash);
+    return section("Evidencia en Avalanche Fuji", `
+      <p>Contrasta la huella del manifiesto original o de una copia con el recibo confirmado.</p>
+      <div class="rowflex wrap gap">${button("Descargar manifiesto", "download-manifest")}${button("Verificar original", "verify-original")}</div>
+      <form id="verify-form"><label class="field"><span>Copia del manifiesto</span><input type="file" name="candidate" accept=".json,application/json"></label>
+        <label class="field"><span>O ingresa una huella SHA-256</span><input name="digest" pattern="[0-9a-f]{64}" value="${escape(review.manifest_sha256)}"></label>
+        <button class="btn primary" ${busy ? "disabled" : ""}>Verificar copia</button></form>
+      ${verification ? `<p role="status"><strong>${escape(outcomes[verification.status])}</strong></p>
+        ${hasTransaction ? `<dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${verification.chainId})</dd>
+          <dt>DocumentRegistry</dt><dd><code>${escape(verification.contractAddress)}</code></dd>
+          <dt>Transacción</dt><dd><code>${escape(verification.txHash)}</code></dd>
+          <dt>Bloque</dt><dd>${escape(verification.receipt?.blockNumber)}</dd></dl>
+          <p><a href="https://testnet.snowtrace.io/tx/${verification.txHash}" target="_blank" rel="noopener noreferrer">Abrir transacción en Fuji</a></p>`
+          : "<p>Sin confirmación verificable del anclaje.</p>"}` : ""}
+      <p>Comprobación de integridad documental para el piloto.</p>`);
+  }
+
   function renderStage(delivery) {
     const {document: original, approval, review, role} = dossier;
     const hasReceipt = Boolean(review?.received_at);
@@ -159,11 +214,7 @@
         return section("Solicitud de antecedente CBR", `<p>Destino de prueba. La solicitud queda en revisión humana.</p>
           ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved")}`);
       case 3:
-        return section("Decisión de aprobación", approval
-          ? `<p><strong>${escape(decisions[approval.status])}</strong> · Vence ${escape(new Date(approval.expiresAt).toLocaleString("es-CL"))}</p>
-             <p>Evento <code>${escape(approval.eventId)}</code></p>
-             ${approval.status === "pending" ? `<div class="rowflex gap">${button("Aprobar", "approve", role !== "aprobador")}${button("Rechazar", "reject", role !== "aprobador")}</div>` : ""}`
-          : "<p>La solicitud todavía no se ha ingresado.</p>");
+        return renderApproval(approval, role);
       case 4:
         return section("Recepción manual", hasReceipt
           ? `<p>Recepción registrada el ${escape(new Date(review.received_at).toLocaleString("es-CL"))}.</p>${button("Descargar original custodiado", "download")}`
@@ -184,13 +235,7 @@
              <textarea name="observation" maxlength="240" required></textarea></label>
              <button class="btn primary" ${busy || !hasReceipt || role !== "profesional" ? "disabled" : ""}>Registrar revisión y manifiesto</button></form>`);
       case 7:
-        return section("Evidencia en Avalanche Fuji", `<p>Compara la huella del manifiesto con el anclaje confirmado por el servidor.</p>
-          <form id="verify-form"><label class="field"><span>SHA-256 a verificar</span>
-            <input name="digest" pattern="[0-9a-f]{64}" required value="${escape(review?.manifest_sha256)}"></label>
-            <button class="btn primary" ${busy || !review?.manifest_sha256 ? "disabled" : ""}>Verificar</button>
-          </form>
-          ${verification ? `<p><strong>${escape(outcomes[verification.status])}</strong></p>
-            <p>${verification.txHash ? `Fuji · Transacción <code>${escape(verification.txHash)}</code>` : "Sin confirmación verificable del anclaje"}</p>` : ""}`);
+        return renderProof(review);
       default:
         return "";
     }
@@ -220,7 +265,7 @@
         ${current ? `<div class="callout info rowflex between wrap"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
         ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</div>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
-        ${feedback}${dossier ? renderStage(delivery) : renderAccess()}`
+        ${feedback}${dossier ? renderStage(delivery) + timeline() : renderAccess()}`
           : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}` : renderRoadmap()}
       </main>`;
   }
@@ -249,6 +294,18 @@
         render();
       }
     }
+  }
+
+  async function download(path, filename) {
+    const result = await api(path);
+    const url = URL.createObjectURL(await result.blob());
+    Object.assign(document.createElement("a"), {href: url, download: filename}).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function verifyDigest(sha256) {
+    if (!/^[a-f0-9]{64}$/.test(sha256)) throw {status: 422};
+    verification = await (await api(route + "/verify", {method: "POST", body: {sha256}})).json();
   }
 
   app.addEventListener("click", event => {
@@ -280,12 +337,12 @@
       }
       if (action === "download") {
         const doc = dossier.document;
-        const result = await api(`/v1/expedientes/${dossier.id}/documents/${doc.document_id}/versions/${doc.version}/content`);
-        const url = URL.createObjectURL(await result.blob());
-        const link = Object.assign(document.createElement("a"), {href: url, download: "inscripcion-cn00.pdf"});
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        return;
+        return download(`/v1/expedientes/${dossier.id}/documents/${doc.document_id}/versions/${doc.version}/content`, "inscripcion-cn00.pdf");
+      }
+      if (action === "download-manifest") return download(route + "/manifiesto", "manifiesto-fj-0001.json");
+      if (action === "verify-original") {
+        verification = null;
+        return verifyDigest(dossier.review.manifest_sha256);
       }
       if (action === "approve" || action === "reject") {
         const {approvalId, scopeSha256} = dossier.approval;
@@ -324,9 +381,18 @@
           await api(route + "/revision", {method: "POST", body: {observation: String(fields.get("observation"))}});
           await refresh();
           break;
-        case "verify-form":
-          verification = await (await api(route + "/verify", {method: "POST", body: {sha256: String(fields.get("digest"))}})).json();
+        case "verify-form": {
+          const file = fields.get("candidate");
+          let digest = String(fields.get("digest")).trim();
+          verification = null;
+          if (file?.size) {
+            if (file.size > 1048576) throw {status: 422};
+            const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+            digest = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+          }
+          await verifyDigest(digest);
           break;
+        }
       }
     });
   });
