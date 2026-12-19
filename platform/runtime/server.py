@@ -16,7 +16,7 @@ from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import psycopg
 from psycopg.rows import dict_row
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent.expediente_rag import create_hack_app, recover_evidence
 from fojasia_api.app import ApiError, FixtureIdentity, Service, canonical
@@ -26,7 +26,7 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
-from .browser_lookup import fixture_lookup
+from .browser_lookup import AssessmentQuery, authorized_parcel, fixture_lookup, live_assessment
 from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
 from .institutional_read import load_binding, read_institutional
@@ -212,7 +212,14 @@ def create_demo_app():
                                 embed_question=lexical_features, model_revision=MODEL)
 
     read_source = fixture_lookup(Path("/run/lookup-fixture-token").read_text().strip()) if browser_enabled else browser_disabled
-    run_agent = build_agent(recover, read_source)
+    def read_live_assessment(parcel):
+        try:
+            token = load_secret("sii-assessment-token")
+        except OSError:
+            raise ApiError(503, "assessment_unavailable") from None
+        return live_assessment(token, parcel)
+
+    run_agent = build_agent(recover, read_source, read_live_assessment)
 
     def agent_scope(case):
         return {"organizationId": str(case["organization_id"]), "id": str(case["id"]),
@@ -286,6 +293,20 @@ def create_demo_app():
         with service.connect() as conn:
             case = service.access(conn, actor, CASE)
         return run_agent("source", case=agent_scope(case))
+
+    @app.post("/v1/cn-00/avaluo")
+    def assess_property(query: AssessmentQuery, response: Response, actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+        try:
+            parcel = authorized_parcel(load_secret("sii-assessment-access.json"), actor.actor_id, query)
+        except (OSError, ValidationError):
+            raise ApiError(503, "assessment_unavailable") from None
+        if parcel is None:
+            raise ApiError(403, "assessment_forbidden")
+        response.headers["Cache-Control"] = "no-store"
+        return run_agent("assessment", case=agent_scope(case), parcel=parcel)
 
     @app.post("/v1/cn-00/propuesta")
     def request_approval(idempotency_key: UUID = Header(), actor: Principal = Depends(principal)):

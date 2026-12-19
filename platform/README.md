@@ -25,6 +25,23 @@ rol `123-45`. La emisión de llaves privadas está pendiente.
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
 etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
 escenario. CN-02, CN-03 y CN-04 abren su hoja de ruta.
+
+### Consultar el avalúo en el SII
+
+Desde **Agente**, ingresa el rol y la comuna y pulsa **Consultar con el agente**.
+El área de trabajo solicita el código del piloto si todavía no hay sesión.
+LangGraph envía la lectura de avalúo al navegador privado de FIA-054 en Hetzner.
+El resultado señala la fuente y distingue un avalúo confirmado, ausencia y
+una fuente que requiere revisión. La consulta no registra un expediente nuevo.
+
+La autorización se administra en el directorio privado `config` de CN-00.
+`sii-assessment-access.json` contiene una lista de entradas con `actor_id`,
+`commune`, `block` y `lot`. El API exige acceso a FJ-0001 y una coincidencia
+única del actor con el rol y comuna. `sii-assessment-token` contiene el token
+del servicio FIA-054, legible solo por el usuario del contenedor. Al instalar
+un runtime con la configuración presente, Compose conecta la API a la red
+interna del lector con `compose.lookup.yml`. El lector conserva sus puertos
+sin publicación. Los datos autorizados y el token se preparan en la VM.
 En Fuentes y solicitud figuran las observaciones asistidas de FIA-054 para
 SII, CBR de Buin y TGR. La solicitud de CN-00 sigue el canal simulado y su
 aprobación por rol.
