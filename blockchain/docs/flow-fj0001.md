@@ -20,7 +20,7 @@ npm test
 
 Esta etapa permanece en Anvil. `.fojasia/flow/fuji-pending.json` enumera la configuración que habría que completar antes de un despliegue autorizado en Fuji: RPC HTTPS, DocumentRegistry existente, cinco direcciones distintas, organizaciones opacas, cuenta administrativa, firmante técnico y autorización expresa. No incluye claves ni autoriza el envío.
 
-La preparación institucional posterior está en [fuji-institutional.md](fuji-institutional.md): perfil `fuji-fojasia-institutional`, Owner y Registrar separados, DocumentRegistry histórico preservado y gate PREPARE_ONLY. `deploy-flow.mjs` sigue siendo exclusivo de Anvil.
+La preparación institucional posterior está en [fuji-institutional.md](fuji-institutional.md): perfil `fuji-fojasia-institutional`, Owner y Registrar separados, DocumentRegistry histórico preservado y gate PREPARE_ONLY. Los descriptores del despliegue confirmado están en [fia-078-despliegue-institucional.md](fia-078-despliegue-institucional.md). `deploy-flow.mjs` sigue siendo exclusivo de Anvil. El perfil activo permanece `fuji-c-chain`.
 
 ## Despliegue y recorrido de referencia
 

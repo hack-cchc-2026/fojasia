@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "1.0.0",
+  "kind": "deploy",
+  "state": "confirmed",
+  "operationId": "a0e38ef2-113c-47cb-acec-9d86cb19391a",
+  "destination": {
+    "deploymentId": "df7306cd-020d-4e30-8161-09f74ec16ddb",
+    "chainId": 43113,
+    "contractAddress": "0x1235806bd3977D92Df0130518B16ED1478C19e80",
+    "contractVersion": "1.0.0",
+    "abiVersion": "1.0.0",
+    "codeHash": "0xd969213d73ed89e45bfd6fdb156920af4b1607480f81416065c62815ba2e1afb",
+    "rpcProfileId": "fuji-fojasia-institutional"
+  },
+  "txHash": "0x663a57e5de6fbbe01c24940407a90b1a78f3984b215db9fe459d4c97d4cab76b",
+  "registrar": "0xEDe7049B8cfd995E96BF43dd0c1DF61a24D19eB4",
+  "receipt": {
+    "txHash": "0x663a57e5de6fbbe01c24940407a90b1a78f3984b215db9fe459d4c97d4cab76b",
+    "blockNumber": 62924890,
+    "blockHash": "0xd9d29ba98a0c6dcfefdb20a04bbc49e6ce2ee87ff3eadbbf0fb05bae95f2ac25",
+    "contractAddress": "0x1235806bd3977D92Df0130518B16ED1478C19e80"
+  },
+  "activated": false,
+  "sourceCommit": "97e8fd86718799828e286bd1378873d749e323a7",
+  "artifactHash": "3105836bd4159aa351f3d710c6745b7ecd21fad0c9ac30207fffc8374c9f2414"
+}
