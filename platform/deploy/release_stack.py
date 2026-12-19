@@ -30,7 +30,8 @@ FROZEN = (
     "platform/deploy/Caddyfile", "platform/deploy/compose.json",
     "property_tracking/schema.sql",
 )
-RUNTIME_DIRS = ("platform/runtime", "blockchain/src", "blockchain/artifacts", "blockchain/config")
+RUNTIME_DIRS = ("platform/runtime", "blockchain/src", "blockchain/artifacts",
+                "blockchain/config", "blockchain/deployments")
 RUNTIME_FILES = (
     "agent/expediente_rag.py", "blockchain/package.json", "blockchain/package-lock.json",
     "platform/public/copia-sintetica.pdf",
