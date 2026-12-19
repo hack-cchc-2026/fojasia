@@ -191,8 +191,9 @@ class PublicQuestion(BaseModel):
 class ConversationStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["execute", "reject"]
+    action: Literal["execute", "reject", "confirm_review"]
     requestId: UUID
+    attemptId: UUID | None = None
 
 
 def latest_document(conn):
@@ -397,6 +398,8 @@ def create_demo_app():
         except (OSError, ValidationError):
             return None
 
+    source_grants = {"sii": assessment_parcel_for, "tgr": tgr_parcel_for, "cbr": cbr_record_for}
+
     run_agent = build_agent(recover, read_source, read_live_assessment, read_tgr=read_live_tgr, read_cbr=read_live_cbr)
     public_assessment = PublicAssessmentCache(
         lambda parcel, progress=None: run_agent("assessment", case={}, parcel=parcel, progress=progress)
@@ -513,7 +516,7 @@ def create_demo_app():
         try:
             case, _ = authorized_conversation(actor)
             if tool in ("tgr", "cbr"):
-                grant_for = tgr_parcel_for if tool == "tgr" else cbr_record_for
+                grant_for = source_grants[tool]
                 parcel = {} if browser_enabled else grant_for(case, actor)
                 if parcel is None:
                     result = {"status": "permission_required"}
@@ -568,9 +571,10 @@ def create_demo_app():
     @app.post("/v1/cn-00/conversacion/pasos/{step_id}")
     def update_conversation_step(step_id: UUID, body: ConversationStep, background: BackgroundTasks,
                                  response: Response, actor: Principal = Depends(principal)):
-        _, scope = authorized_conversation(actor)
+        case, scope = authorized_conversation(actor)
         scheduled = conversation.step_action(scope, str(step_id), body.action, "fixture" if browser_enabled else "live",
-                                             str(body.requestId))
+                                             str(body.requestId), review_attempt=str(body.attemptId) if body.attemptId else None,
+                                             can_review=lambda tool: browser_enabled or source_grants[tool](case, actor) is not None)
         if scheduled:
             background.add_task(run_conversation_steps, actor, scope, scheduled)
         response.headers["Cache-Control"] = "no-store"

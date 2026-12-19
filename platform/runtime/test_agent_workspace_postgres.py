@@ -1,6 +1,7 @@
 """Workspace round trip with disposable PostgreSQL and the fixture reader."""
 
 from dataclasses import replace
+from datetime import datetime, timedelta
 import json
 from os import environ
 from pathlib import Path
@@ -10,7 +11,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from . import public_rag, server
+from . import agent_workspace, browser_lookup, public_rag, server
 
 
 @skipUnless(environ.get("FOJASIA_AGENT_WORKSPACE_TEST") == "isolated", "Requires disposable CN-00 and fixture reader")
@@ -193,3 +194,79 @@ class WorkspacePostgresTest(TestCase):
             self.assertEqual(response["browserFrames"], {})
         with server.db("cn00_api") as connection:
             self.assertEqual(connection.execute("SELECT count(*) AS total FROM fojas.agent_workspace").fetchone()["total"], 0)
+
+    def test_workspace_review_requires_the_current_attempt_and_preserves_history(self):
+        route = "/v1/cn-00/conversacion"
+        owner = {"Authorization": "Bearer " + server.load_secret("token-profesional")}
+        outsider = {"Authorization": "Bearer " + server.load_secret("token-gestor")}
+        challenged_record = browser_lookup._CBR_FIXTURE | {"year": 2022}
+        with patch.object(browser_lookup, "_CBR_FIXTURE", challenged_record), TestClient(
+            server.create_demo_app()
+        ) as client:
+            execution = client.post(route, headers=owner, json={
+                "text": "Consulta el índice del CBR", "requestId": str(uuid4()), "execute": True,
+            })
+            self.assertEqual(execution.status_code, 200, execution.text)
+            step_id = next(item["id"] for item in execution.json()["steps"] if item["tool"] == "cbr")
+            action_route = f"{route}/pasos/{step_id}"
+
+            def current():
+                return next(step for step in client.get(route, headers=owner).json()["steps"] if step["id"] == step_id)
+
+            def act(action, attempt=None, *, headers=owner, request_id=None, through=client, **extra):
+                payload = {"action": action, "requestId": request_id or str(uuid4()), **extra}
+                if attempt is not None:
+                    payload["attemptId"] = attempt
+                return through.post(action_route, headers=headers, json=payload)
+
+            paused = current()
+            self.assertEqual((paused["status"], paused["mode"]), ("manual_required", "fixture"), paused)
+            review = paused["review"]
+            old_attempt = review["attemptId"]
+            expiry = datetime.fromisoformat(review["expiresAt"])
+            self.assertEqual(expiry - datetime.fromisoformat(paused["events"][-1]["at"]), timedelta(minutes=15))
+            self.assertEqual(review["sourceUrl"], agent_workspace.REVIEW_PORTALS["cbr"])
+            self.assertFalse(review["expired"])
+            self.assertEqual(current()["review"], review)
+            self.assertEqual(act("confirm_review", old_attempt, headers={}).status_code, 401)
+            self.assertEqual(act("confirm_review", old_attempt, headers=outsider).status_code, 404)
+            for invalid in (None, str(uuid4())):
+                self.assertEqual(act("confirm_review", invalid).status_code, 409)
+            self.assertEqual(act("execute", old_attempt).status_code, 409)
+            self.assertEqual(act("reject", str(uuid4())).status_code, 409)
+            self.assertEqual(act("confirm_review", old_attempt, password="fixture").status_code, 422)
+            self.assertEqual(current()["attempt"], old_attempt)
+
+            with patch.dict(environ, {"FOJASIA_LOOKUP_FIXTURE": "0"}), patch.object(
+                server, "authorized_cbr_record", return_value=None
+            ), TestClient(server.create_demo_app()) as live:
+                self.assertEqual(act("confirm_review", old_attempt, through=live).status_code, 403)
+
+            request_id = str(uuid4())
+            confirmed = act("confirm_review", old_attempt, request_id=request_id)
+            self.assertEqual(confirmed.status_code, 200, confirmed.text)
+            paused_again = current()
+            self.assertEqual(paused_again["status"], "manual_required")
+            second_attempt = paused_again["review"]["attemptId"]
+            self.assertNotEqual(old_attempt, second_attempt)
+            self.assertEqual(act("confirm_review", old_attempt, request_id=request_id).status_code, 200)
+            self.assertEqual(act("confirm_review", old_attempt).status_code, 409)
+            self.assertEqual(current()["events"], paused_again["events"])
+
+            second_expiry = datetime.fromisoformat(paused_again["review"]["expiresAt"])
+            with patch.object(agent_workspace, "now", return_value=second_expiry):
+                self.assertTrue(current()["review"]["expired"])
+                self.assertEqual(act("confirm_review", second_attempt).status_code, 409)
+                fresh = act("execute", second_attempt)
+                self.assertEqual(fresh.status_code, 200, fresh.text)
+                fresh_attempt = current()["review"]["attemptId"]
+                self.assertNotEqual(fresh_attempt, second_attempt)
+                self.assertEqual(act("reject", fresh_attempt).status_code, 200)
+                discarded = current()
+                self.assertEqual(discarded["status"], "rejected")
+                self.assertNotIn("review", discarded)
+                self.assertEqual([(event["stage"], event["attemptId"]) for event in discarded["events"]
+                                  if "attemptId" in event],
+                                 [("review_confirmed", old_attempt), ("review_expired", second_attempt),
+                                  ("rejected", fresh_attempt)])
+                self.assertEqual(act("confirm_review", fresh_attempt).status_code, 409)

@@ -432,6 +432,33 @@ continúa en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178), junto
 con la evolución del asesor de CN-01. Las comprobaciones por portal quedan en
 [#93](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
+### Revisión asistida de portales · #201
+
+Cuando una lectura del expediente devuelve **Revisión asistida**, el plan
+muestra el portal, la tarea del operador y el próximo paso. La verificación
+se completa directamente en el canal oficial.
+
+| Fuente | Canal para el operador |
+| --- | --- |
+| SII | [Consulta pública de avalúo](https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC) y [guía de certificados](https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf). |
+| TGR | [Certificado de deuda de contribuciones](https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/) y [ayuda oficial](https://portal-ayuda.tgr.cl/ayuda/obtener-certificados-y-comprobantes/certificados-de-contribuciones). |
+| CBR de Buin | [Índice de propiedad](https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php), con foja, número y año del registro correspondiente. |
+
+En **Agente → Plan y actividad**, abre el portal oficial. Al volver,
+selecciona **Confirmar revisión y volver a consultar**. La misma cuenta
+puede confirmar ese intento durante 15 minutos. FojasIA comprueba el vínculo
+autorizado, registra la decisión e inicia una nueva lectura. Playwright
+mantiene separada su sesión de la del operador. Si el portal vuelve a pedir
+verificación, el nuevo intento queda en revisión asistida. La confirmación
+registra la acción del operador y el resultado oficial depende de la lectura.
+
+Al recargar se conserva la pausa. Si venció, el plan ofrece **Iniciar nueva
+consulta**. **Descartar paso** registra el cierre de ese intento. Las
+pruebas con portales ficticios ejercitan la pausa, el aislamiento entre
+cuentas, la pérdida del vínculo, la repetición, la expiración y el descarte.
+Las lecturas oficiales pendientes se siguen en [#93](https://github.com/hack-cchc-2026/fojasia/issues/93)
+y [#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
+
 ### Evidencia oficial de TGR para el RAG
 
 Cuando la cuenta y el expediente tienen un predio habilitado, **Agente** y

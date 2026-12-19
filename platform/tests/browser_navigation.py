@@ -668,6 +668,57 @@ class NavigationTest(unittest.TestCase):
         self.page.goto(self.base + "#conversacion")
         expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
 
+    def test_workspace_confirms_a_paused_review_against_the_displayed_attempt(self):
+        self.case["conversationalWorkspace"] = True
+        attempt = "00000000-0000-4000-8000-000000000057"
+        review = {"attemptId": attempt, "expiresAt": "2026-12-19T19:15:00Z", "expired": False,
+                  "sourceUrl": "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/",
+                  "responsible": "Cuenta que inició la lectura",
+                  "requirement": "Completa la verificación solicitada por la institución en su portal.",
+                  "nextStep": "Vuelve al plan y confirma la revisión para iniciar otra consulta."}
+        step = {"id": "00000000-0000-4000-8000-000000000055", "tool": "tgr", "title": "Consultar certificado",
+                "institution": "TGR", "status": "manual_required", "mode": "fixture", "phase": None,
+                "result": {"status": "manual_required"}, "events": [{"stage": "manual_required"}], "review": review}
+        state = {"revision": 1, "planVersion": 1, "messages": [], "steps": [step], "preview": None}
+        requests = []
+
+        def action(route):
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            requests.append(route.request.post_data_json)
+            if len(requests) == 1:
+                step.pop("review")
+                step.update(status="ok", result={"status": "ok"}, events=[{"stage": "review_confirmed"}])
+                state.update(revision=2)
+            route.fulfill(json=state)
+
+        self.page.route("**/v1/cn-00/conversacion", lambda route: route.fulfill(json=state))
+        self.page.route(f"**/v1/cn-00/conversacion/pasos/{step['id']}", action)
+        self.page.goto(self.base + "#agente")
+        self.open_case()
+        self.page.goto(self.base + "#agente")
+        plan = self.page.get_by_role("complementary", name="Plan y actividad")
+        expect(plan.get_by_text(review["requirement"])).to_be_visible()
+        portal = plan.get_by_role("link", name="Abrir portal oficial")
+        expect(portal).to_have_attribute("href", review["sourceUrl"])
+        expect(portal).to_have_attribute("rel", "noopener noreferrer")
+        expect(plan.get_by_role("button", name="Reintentar lectura")).to_have_count(0)
+        self.page.reload()
+        plan.get_by_role("button", name="Confirmar revisión y volver a consultar").click()
+        expect(plan.get_by_text("Revisión confirmada por la cuenta")).to_be_visible()
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0].keys(), {"action", "attemptId", "requestId"})
+        self.assertEqual((requests[0]["action"], requests[0]["attemptId"]), ("confirm_review", attempt))
+
+        review.update(expired=True, nextStep="Inicia una nueva consulta desde FojasIA.")
+        step.update(status="manual_required", review=review, events=[{"stage": "manual_required"}])
+        state.update(revision=3)
+        self.page.reload()
+        expect(plan.get_by_text("La confirmación anterior venció.")).to_be_visible()
+        expect(plan.get_by_role("button", name="Confirmar revisión y volver a consultar")).to_have_count(0)
+        plan.get_by_role("button", name="Iniciar nueva consulta").click()
+        self.assertEqual((requests[1]["action"], requests[1]["attemptId"]), ("execute", attempt))
+        self.assertNotEqual(requests[0]["requestId"], requests[1]["requestId"])
+
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
         self.case["document"] = {"document_type": "cn00_inscripcion", "version": 2, "sha256": "a" * 64}
         api_requests = []
