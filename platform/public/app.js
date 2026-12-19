@@ -64,6 +64,7 @@
   let proposalKey = null;
   let query = "";
   let properties = null;
+  let propertyRole = "";
   let propertiesRequested = false;
 
   function selection() {
@@ -122,12 +123,15 @@
     return `<section class="card"><h3>${title}</h3>${body}</section>`;
   }
 
-  function renderAccess() {
-    return section("Acceso al expediente", `
-      <p>Ingresa la credencial de Gestor, Aprobador o Profesional para abrir esta sección.</p>
+  function renderAccess(forProperties = false) {
+    const heading = forProperties ? "Acceso a Mis propiedades" : "Acceso al expediente";
+    const submit = forProperties ? "Entrar a Mis propiedades" : "Abrir expediente";
+    return section(heading, `
+      <p>Ingresa la credencial de acceso asignada al Gestor, Aprobador o Profesional.
+        ${forProperties ? "Después de ingresar podrás filtrar tus predios por rol." : ""}</p>
       <form id="login-form">
-        <label class="field"><span>Credencial de tu rol</span><input name="credential" type="password" autocomplete="off" required></label>
-        <button class="btn primary" ${busy ? "disabled" : ""}>Abrir expediente</button>
+        <label class="field"><span>Credencial de acceso</span><input name="credential" type="password" autocomplete="off" required></label>
+        <button class="btn primary" ${busy ? "disabled" : ""}>${submit}</button>
       </form>`);
   }
 
@@ -169,9 +173,26 @@
   }
 
   function renderProperties() {
-    return `<h2 class="page-title" id="screen-title" tabindex="-1">Mis propiedades</h2>
-      ${!dossier ? renderAccess() : properties?.length === 0 ? "<p>Esta cuenta no tiene predios autorizados.</p>" : ""}
-      ${dossier ? (properties ?? []).map(property => section(escape(property.commune), `
+    const heading = `<h2 class="page-title" id="screen-title" tabindex="-1">Mis propiedades</h2>`;
+    if (!dossier) return heading + renderAccess(true);
+    if (!properties) return heading;
+    if (properties.length === 0) return heading + "<p>Esta cuenta no tiene predios autorizados.</p>";
+
+    const role = propertyRole.includes("-") ? propertyRole.split("-").map(Number).join("-") : propertyRole;
+    const results = role ? properties.filter(({block, lot}) =>
+      role === `${block}-${lot}` || role === `${block}${lot}`) : properties;
+
+    return heading + `<form id="property-role-form" class="card property-filter">
+        <label class="field"><span>Rol predial</span>
+          <input name="property-role" value="${escape(propertyRole)}" autocomplete="off"
+            pattern="[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}" maxlength="13" aria-describedby="property-role-help">
+        </label>
+        <button class="btn primary" ${busy ? "disabled" : ""}>Filtrar predios</button>
+        ${propertyRole ? '<button type="button" class="btn secondary" data-action="clear-property-role">Quitar filtro</button>' : ""}
+        <p id="property-role-help">Escribe la manzana y el predio, con o sin guion.</p>
+      </form>
+      ${results.length === 0 ? '<p role="status">Ningún predio autorizado coincide con ese rol.</p>' : ""}
+      ${results.map(property => section(escape(property.commune), `
         <p>Rol ${escape(property.block)}-${escape(property.lot)} · Manzana ${escape(property.block)}, predio ${escape(property.lot)}</p>
         <p><span class="badge neutral">Simulación</span>
         <span class="badge ${property.active ? "green" : "neutral"}">${property.active ? "Seguimiento activo" : "Seguimiento inactivo"}</span></p>
@@ -187,7 +208,13 @@
             <dt>Nuevo</dt><dd>${currency.format(notice.current.amount_clp)} CLP · ${period(notice.current.period)}</dd></dl>
             <p>Origen · ${escape(notice.current.source)}</p>
             <p>Próximo paso · ${escape(notice.next_step)}</p>
-          </li>`).join("")}</ul>` : "<p>Aún no hay avisos de cambio.</p>"}`)).join("") : ""}`;
+          </li>`).join("")}</ul>` : "<p>Aún no hay avisos de cambio.</p>"}`)).join("")}`;
+  }
+
+  function setPropertyRole(value) {
+    propertyRole = value;
+    render();
+    app.querySelector('[name="property-role"]')?.focus();
   }
 
   function deliveryDetails(delivery) {
@@ -548,8 +575,13 @@
       proposalKey = null;
       query = "";
       properties = null;
+      propertyRole = "";
       message = "";
       render();
+      return;
+    }
+    if (action === "clear-property-role") {
+      setPropertyRole("");
       return;
     }
     void perform(async () => {
@@ -612,6 +644,10 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
+    if (form.id === "property-role-form") {
+      setPropertyRole(String(fields.get("property-role")).trim());
+      return;
+    }
     void perform(async () => {
       switch (form.id) {
         case "login-form":
