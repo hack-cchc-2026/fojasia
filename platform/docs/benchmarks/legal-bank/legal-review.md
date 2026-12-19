@@ -2,8 +2,8 @@
 
 El 19/12/2026 Alejandro confirmó que Lautaro revisó y aprobó las diez respuestas
 del ensayo de Hetzner integrado en el PR #171. La aprobación abarca RAG-01 a
-RAG-10, incluidas las dos abstenciones. La decisión de adopción en la aplicación
-queda pendiente. [Constancia de aprobación del ensayo](https://github.com/hack-cchc-2026/fojasia/issues/112#issuecomment-7871300646).
+RAG-10, incluidas las dos abstenciones. El 19/12/2026 se aplazó la incorporación
+del banco a la aplicación. [Constancia de aprobación del ensayo](https://github.com/hack-cchc-2026/fojasia/issues/112#issuecomment-7871300646).
 
 Esta pauta conserva los criterios de revisión para repetir el ensayo. Si una
 afirmación requiere cambios en una futura revisión, registra el ID del caso y
@@ -45,5 +45,6 @@ en #112 la decisión por caso y la revisión del ensayo. Retirar `legal-review.j
 del directorio temporal al terminar la revisión. El informe `results.json` se
 puede adjuntar a la evidencia del issue y contiene solo métricas.
 
-Las decisiones de adopción y la extensión posterior a HACK se siguen en
-[#112](https://github.com/hack-cchc-2026/fojasia/issues/112).
+El [#112](https://github.com/hack-cchc-2026/fojasia/issues/112) conserva la
+validación del banco original. La extensión posterior a HACK continúa en
+[#173](https://github.com/hack-cchc-2026/fojasia/issues/173).
