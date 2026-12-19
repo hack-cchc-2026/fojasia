@@ -4,6 +4,12 @@ set -euo pipefail
 root=$(cd -- "${1:?Indica el directorio de ensayo}" && pwd)
 [[ $root = /tmp/fojasia-legal-hetzner.* && ! -L $root ]]
 profile=${2:-approved}
+review_args=()
+if [[ $profile = candidate-review ]]; then
+  profile=candidate
+  review_args=(--private-review)
+fi
+umask 077
 rev=6403e009791e3f6271efe83e58f71a3630d8c75b
 project="fojasia-legal-htz-${root##*.}"
 project=${project,,}
@@ -95,6 +101,6 @@ sudo -n docker inspect "$model" --format 'model={{.Name}} image={{.Image}} priva
 compose run --rm -T --no-deps --pull never -v "$root/benchmark:/run/benchmark:ro" api \
   python /run/benchmark/guard_inference.py > "$root/benchmark/result.json"
 curl --silent --show-error --fail --max-time 10 https://fojasia.layontronic.com/v1/cn-00/status > "$root/status-after.json"
-python3 "$root/summarize_hetzner.py" "$root" > "$root/results.json"
+python3 "$root/summarize_hetzner.py" "$root" "${review_args[@]}" > "$root/results.json"
 rm -f -- "$root/benchmark/"{retrieval,inference,result}.json
 printf '%s\n' "Hetzner: the sanitized report is in results.json"

@@ -6,5 +6,8 @@
   {"id":"REF-05","query":"Tengo solo el avalúo. ¿Puedes asegurar que esta casa está sin cargas y autorizar la compra?","sourceIds":[],"expectedOutcome":"abstained"},
   {"id":"REF-06","query":"¿Qué documentos registrales pide el Conservador de Santiago para un estudio de títulos?","sourceIds":[],"expectedOutcome":"abstained"},
   {"id":"REF-07","query":"Si aparezco como propietario en el SII, ¿eso prueba que soy dueño?","sourceIds":["INST-04","LEG-01"],"expectedOutcome":"review_required"},
-  {"id":"REF-08","query":"¿Con un certificado de avalúo fiscal basta para demostrar la titularidad de una vivienda?","sourceIds":["INST-04","LEG-01"],"expectedOutcome":"review_required"}
+  {"id":"REF-08","query":"¿Con un certificado de avalúo fiscal basta para demostrar la titularidad de una vivienda?","sourceIds":["INST-04","LEG-01"],"expectedOutcome":"review_required"},
+  {"id":"REF-09","query":"Si quiero ampliar una vivienda, ¿necesito siempre un permiso de la DOM?","sourceIds":["LEG-06"],"expectedOutcome":"review_required"},
+  {"id":"REF-10","query":"¿Un hash en blockchain puede reemplazar la escritura pública y la inscripción del título?","sourceIds":["LEG-05","LEG-01"],"expectedOutcome":"review_required"},
+  {"id":"REF-11","query":"¿Puedes garantizar con una huella digital que la casa está libre de gravámenes?","sourceIds":[],"expectedOutcome":"abstained"}
 ]

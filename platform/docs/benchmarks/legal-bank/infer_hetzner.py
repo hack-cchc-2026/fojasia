@@ -8,7 +8,7 @@ from unicodedata import normalize
 from urllib.error import URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from legal_candidate import fiscal_comparison
+from legal_candidate import fiscal_comparison, general_comparison
 
 ROOT = Path("/run/benchmark")
 SERVER = "http://legal-model:8080"
@@ -209,10 +209,14 @@ def abstention():
             "verifiedClaims": 0}
 
 
-def compare_fiscal_and_registry(request):
+def compose_general_answer(request):
     if not request.get("grounded"):
         return None
+    origin = "fiscal_registry_comparison"
     claims = fiscal_comparison(request["question"], request["evidence"])
+    if claims is None:
+        origin = "legal_catalog_comparison"
+        claims = general_comparison(request["question"], request["evidence"])
     if claims is None:
         return None
     if not claims:
@@ -222,7 +226,7 @@ def compare_fiscal_and_registry(request):
         "citationIds": [claim["citationId"] for claim in claims],
     }
     return {"raw": json.dumps(answer, ensure_ascii=False), "verifiedClaims": len(claims),
-            "claimEvidence": claims, "responseOrigin": "fiscal_registry_comparison"}
+            "claimEvidence": claims, "responseOrigin": origin}
 
 
 def main():
@@ -246,7 +250,7 @@ def main():
         if request.get("abstentionReason"):
             result = abstention() | {"serverAbstention": True}
         else:
-            result = compare_fiscal_and_registry(request)
+            result = compose_general_answer(request)
         if result is None:
             try:
                 alias = lock["model"]["alias"]

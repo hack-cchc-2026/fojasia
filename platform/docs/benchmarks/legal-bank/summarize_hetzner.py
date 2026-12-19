@@ -12,7 +12,7 @@ lock = json.loads((root / "benchmark/hetzner-assets.json").read_text())
 assert report["environment"] == "disposable hetzner"
 candidate = report["profile"] == "candidate"
 original_ids = [f"RAG-{i:02d}" for i in range(1, 11)]
-rephrased_ids = [f"REF-{i:02d}" for i in range(1, 9)] if candidate else []
+rephrased_ids = [f"REF-{i:02d}" for i in range(1, 12)] if candidate else []
 withheld_ids = ["MISSING-SII", "MISSING-REGISTRY"] if candidate else []
 assert [case["id"] for case in report["results"]] == original_ids + rephrased_ids + withheld_ids
 assert report["attempted"] == len(report["results"])
@@ -31,7 +31,7 @@ SIGNALS = {
 }
 for case_id, original_id in {
     "REF-01": "RAG-02", "REF-02": "RAG-03", "REF-03": "RAG-08",
-    "REF-07": "RAG-04", "REF-08": "RAG-04",
+    "REF-07": "RAG-04", "REF-08": "RAG-04", "REF-09": "RAG-06", "REF-10": "RAG-07",
 }.items():
     SIGNALS[case_id] = SIGNALS[original_id]
 
@@ -65,6 +65,8 @@ for case in report["results"]:
         "serverAbstention": case.get("serverAbstention", False),
         "sourceCompletionAttempted": case.get("sourceCompletionAttempted", False),
         "decisionReason": case.get("decisionReason"),
+        "reviewInstructionPresent": bool(case.get("reviewInstruction")),
+        "reviewReferenceSources": sorted({ref["source"] for ref in case.get("reviewReferences", [])}),
         "generationError": case.get("generationError"),
         "modelDistinctCitedSources": len(actual),
         "responseOrigin": case.get("responseOrigin", "model"),
@@ -79,6 +81,14 @@ withheld = cases[10 + len(rephrased_ids):]
 fiscal_ids = {"RAG-04", "REF-07", "REF-08"} if candidate else set()
 fiscal = [case for case in cases if case["id"] in fiscal_ids]
 model_times = [case["modelMs"] for case in cases if case["modelMs"] is not None and case["responseOrigin"] == "model"]
+if sys.argv[2:] == ["--private-review"]:
+    # Keep just the guarded drafts and associated evidence for the ten original cases.
+    review_cases = [{key: record[key] for key in (
+        "id", "question", "expectedOutcome", "generation", "responseOrigin", "decisionReason",
+        "reviewInstruction", "reviewReferences", "generationError",
+    ) if key in record} for record in report["results"][:10]]
+    with (root / "legal-review.json").open("x", encoding="utf-8") as stream:
+        json.dump({"bankLockSha256": report["lockSha256"], "cases": review_cases}, stream, ensure_ascii=False, indent=2)
 print(json.dumps({
     "host": "fojasia-mvp-app-01", "model": "Qwen2.5-1.5B-Instruct Q4_K_M",
     "runtimeRevision": after["revision"], "bankLockSha256": report["lockSha256"],
@@ -90,6 +100,10 @@ print(json.dumps({
     "validPipelineOutputs": sum(case["model"] != "error" for case in original),
     "rephrasedPassed": sum(case["model"] == case["expectedOutcome"] and case["modelCompleteSources"] is not False for case in rephrased),
     "rephrasedTotal": len(rephrased),
+    "rephrasedPositiveResponsesWithAllSignals": sum(
+        case["modelCompleteSources"] is True and case["missingContentSignals"] == 0 for case in rephrased
+    ),
+    "rephrasedPositiveCases": sum(case["expectedOutcome"] == "review_required" for case in rephrased),
     "fiscalRegistryPasses": sum(
         case["responseOrigin"] == "fiscal_registry_comparison" and case["modelCompleteSources"]
         and case["claimsWithVerbatimExcerpt"] == 2 and case["missingContentSignals"] == 0 for case in fiscal

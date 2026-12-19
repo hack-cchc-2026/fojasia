@@ -102,8 +102,12 @@ def fiscal_comparison(question, evidence):
     if reason or topics != ("tax", "transfer") or not concerns_title or not asks_comparison:
         return None
 
+    return compose_from_passages(evidence, FISCAL_COMPARISON)
+
+
+def compose_from_passages(evidence, rules):
     claims = []
-    for source, statement, start, end in FISCAL_COMPARISON:
+    for source, statement, start, end in rules:
         for item in evidence:
             if item["source"] != source:
                 continue
@@ -117,3 +121,64 @@ def fiscal_comparison(question, evidence):
         else:
             return []
     return claims
+
+
+GENERAL_COMPARISONS = {
+    ("transfer",): (
+        r"\b(?:firm\w*|transf\w*|adquir\w*|tradicion|inscrip\w*)\b",
+        (("LEG-01",
+          "La firma de la escritura por sí sola no acredita la transferencia. Según el artículo 686 del Código Civil, la tradición del dominio se efectúa con la inscripción del título en el Registro del Conservador.",
+          FISCAL_COMPARISON[1][2], FISCAL_COMPARISON[1][3]),),
+    ),
+    ("works",): (
+        r"^(?=.*\bamplia\w*\b).*\b(?:permis\w*|exent\w*|excepcion\w*|requier\w*|necesit\w*)\b",
+        (("LEG-06",
+          "Como regla general, una ampliación requiere permiso de la Dirección de Obras Municipales. El artículo 116 encarga a la Ordenanza General señalar las excepciones y los casos en que se habilitan otras técnicas. Aplicar una excepción requiere revisar las características de la obra.",
+          "Artículo 116º.- La construcción", "los permisos a que se refiere este inciso."),),
+    ),
+    ("signed", "sale", "transfer"): (
+        r"\b(?:sustitu\w*|reempla\w*|equival\w*|acredit\w*|basta|en lugar|sirve)\b",
+        (
+            ("LEG-05",
+             "Una huella digital permite comparar la integridad de un archivo. Por sí sola no acredita la identidad de los firmantes ni la firma electrónica regulada por el artículo 3 de la Ley 19.799. Ese artículo contempla una excepción cuando la solemnidad no puede cumplirse por documento electrónico.",
+             "Artículo 3º.- Los actos y contratos", "cumplirse mediante documento electrónico;"),
+            ("LEG-01",
+             "La compraventa de bienes raíces requiere escritura pública. Registrar un hash o huella digital por sí solo no acredita el cumplimiento de esa solemnidad.",
+             "La venta de los bienes raíces", "escritura pública."),
+            ("LEG-01",
+             "La tradición del dominio de un bien raíz requiere la inscripción del título en el Registro del Conservador. La huella por sí sola tampoco acredita esa inscripción.",
+             FISCAL_COMPARISON[1][2], FISCAL_COMPARISON[1][3]),
+        ),
+    ),
+    ("roads", "affectation"): (
+        r"\b(?:alcance|demuestr\w*|acredit\w*|descart\w*|cub\w*|sirve|diferencia)\b",
+        (
+            ("INST-05",
+             "El informe se limita a la expropiación por obras de la Dirección de Vialidad. Su alcance no permite descartar afectaciones de la municipalidad o del SERVIU.",
+             "Si eres una persona natural o jurídica", "debido a obras de la Dirección de Vialidad."),
+            ("LEG-07",
+             "El Certificado de Informaciones Previas también sirve como certificado de número y de afectación de utilidad pública del predio. Para consultar por otras afectaciones, pide la información a la autoridad correspondiente.",
+             "El Certificado de Informaciones Previas servirá también", "afectación de utilidad pública del predio."),
+        ),
+    ),
+}
+
+
+def general_comparison(question, evidence):
+    topics, reason = plan(question)
+    profile = GENERAL_COMPARISONS.get(topics)
+    if reason or profile is None or not re.search(profile[0], fold(question)):
+        return None
+    return compose_from_passages(evidence, profile[1])
+
+
+def review_context(question, reason):
+    """Offer next steps without using context documents as proof of a property result."""
+    if reason == "period_not_in_approved_catalog":
+        return (), "Solicitar la norma específica y confirmar su vigencia y alcance con el CBR competente."
+    if reason == "requires_property_evidence":
+        topics = ("registry", "registry-titles")
+        if re.search(r"\b(?:avaluo|sii)\b", fold(question)):
+            topics = ("tax",) + topics
+        return topics, "Solicitar el dominio vigente, la cadena de títulos y los certificados registrales pertinentes. Derivar a revisión profesional."
+    return (), None

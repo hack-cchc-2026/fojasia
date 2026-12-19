@@ -16,6 +16,7 @@ for record in report["results"]:
     record["fallback"] = {key: record.pop(key) for key in ("status", "answer", "generationMode") if key in record}
     if request is None:
         continue
+    record["question"] = request["question"]
     generated = model["results"][record["id"]]
     record["generationLatencyMs"] = generated["latencyMs"]
     record["responseOrigin"] = generated.get("responseOrigin", "model")
@@ -44,7 +45,7 @@ for record in report["results"]:
     else:
         record["generation"] = {key: result[key] for key in ("status", "answer", "generationMode")}
         record["generation"]["citations"] = [
-            {key: part[key] for key in ("source", "version", "page", "chunkSha256")}
+            {key: part[key] for key in ("citationId", "source", "version", "page", "chunkSha256")}
             for part in result["citations"]
         ]
         assert result["humanReviewRequired"] and not result["externalExecutionAllowed"]

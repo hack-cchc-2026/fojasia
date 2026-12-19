@@ -6,7 +6,7 @@ repo=$(cd -- "$here/../../../.." && pwd)
 sources=$(cd -- "${1:?Indica el directorio con las ocho copias verificadas}" && pwd)
 socket=${FOJASIA_SSH_CONTROL_SOCKET:?Indica la sesión SSH autorizada de Hetzner}
 profile=${2:-approved}
-case "$profile" in approved|candidate) ;; *) exit 2 ;; esac
+case "$profile" in approved|candidate|candidate-review) ;; *) exit 2 ;; esac
 rag_repo=${RAG_CHECKOUT:-"$repo/../cchdc-agent"}
 review_revision=c3a1193d8c93a9a08edc8130d72ba3703fcb17fa
 runtime_revision=6403e009791e3f6271efe83e58f71a3630d8c75b
