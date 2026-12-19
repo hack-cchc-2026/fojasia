@@ -86,12 +86,14 @@ revisión y estado. El token permanece en el directorio privado.
 La configuración adicional `compose.live.yml` habilita solo SII y TGR,
 con salida HTTPS a sus portales y sin puertos publicados. CBR queda para el
 canal asistido. El modo real requiere el sandbox de Chromium. Preparar el
-[perfil oficial seccomp de Playwright 1.62.0] en el directorio privado y
-comprobar su SHA-256
-`cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849`.
+[perfil oficial seccomp de Playwright 1.62.0]. El siguiente comando comprueba
+su SHA-256 y permite `chroot` para el sandbox de Chromium en su propio
+espacio de nombres. El kernel comprueba la capacidad del proceso y el
+contenedor conserva `cap_drop: [ALL]` y `no-new-privileges`.
 
 ```sh
 export FOJASIA_LOOKUP_SECCOMP="$FOJASIA_LOOKUP_STATE/seccomp_profile.json"
+python3 -m institutional_lookup.prepare_seccomp "$PERFIL_OFICIAL_PLAYWRIGHT" > "$FOJASIA_LOOKUP_SECCOMP"
 docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
   -f institutional_lookup/compose.live.yml up -d --build --wait
 docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.yml \
