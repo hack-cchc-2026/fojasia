@@ -255,8 +255,8 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 /* fields + grids */
 .field{display:flex;flex-direction:column;gap:.25rem;min-width:0}
 .field span{font-size:.75rem;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
-.field input{min-height:44px;width:100%;padding:.5rem .75rem;border:1px solid var(--border-strong);border-radius:var(--r-md);background:var(--surface);color:var(--fg);font-size:.875rem}
-.field input:focus{border-color:var(--focus)}
+.field :is(input,select){min-height:44px;width:100%;padding:.5rem .75rem;border:1px solid var(--border-strong);border-radius:var(--r-md);background:var(--surface);color:var(--fg);font-size:.875rem}
+.field :is(input,select):focus{border-color:var(--focus)}
 .grid3{display:grid;grid-template-columns:1fr;gap:.75rem}
 @media(min-width:480px){.grid3{grid-template-columns:repeat(2,1fr)}}
 @media(min-width:768px){.grid3{grid-template-columns:repeat(3,1fr)}}

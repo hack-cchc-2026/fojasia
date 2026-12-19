@@ -109,6 +109,10 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
         self.assertNotIn("#acceso/", self.page.url)
 
+    def select_commune(self, commune, region="13"):
+        self.page.get_by_label("Región", exact=True).select_option(region)
+        self.page.get_by_label("Comuna", exact=True).select_option(label=commune)
+
     def test_public_qr_stays_in_the_common_header(self):
         public_url = "https://fojasia.layontronic.com/"
         self.page.set_viewport_size({"width": 1440, "height": 900})
@@ -283,7 +287,7 @@ class NavigationTest(unittest.TestCase):
         self.page.goto(self.base + "#agente")
         role = self.page.get_by_label("Rol predial")
         role.fill("12345")
-        self.page.get_by_label("Comuna").fill("Comuna de prueba")
+        self.select_commune("Ñuñoa")
         self.assertFalse(role.evaluate("(field) => field.checkValidity()"))
         role.fill("123-45")
         self.page.get_by_role("button", name="Consultar con el agente").click()
@@ -291,11 +295,36 @@ class NavigationTest(unittest.TestCase):
         center = self.page.get_by_role("region", name="Interacción del agente")
         expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
         expect(self.page.get_by_role("link", name="Obtener el PDF en el SII")).to_be_visible()
-        self.assertEqual(requests, [({"role": "123-45", "commune": "Comuna de prueba"}, None)])
+        self.assertEqual(requests, [({"role": "123-45", "commune": "Ñuñoa"}, None)])
+        expect(self.page.get_by_label("Región", exact=True)).to_have_value("13")
+        expect(self.page.get_by_label("Comuna", exact=True)).to_have_value("Ñuñoa")
         self.assertEqual(self.opened, [])
         self.page.get_by_role("link", name="Ver avalúo en Cero Reparo").click()
         expect(self.page.get_by_role("heading", name="Avalúo oficial del SII")).to_be_visible()
-        expect(self.page.get_by_text("Comuna de prueba · Rol 123-45", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Ñuñoa · Rol 123-45", exact=True)).to_be_visible()
+
+    def test_agent_region_limits_and_resets_the_commune(self):
+        self.page.goto(self.base + "#agente")
+        expect(self.page.get_by_text("API y agente conectados", exact=True)).to_be_visible()
+        region = self.page.get_by_label("Región", exact=True)
+        commune = self.page.get_by_label("Comuna", exact=True)
+        expect(commune).to_be_disabled()
+        codes = region.locator('option[value]:not([value=""])').evaluate_all("items => items.map(item => item.value)")
+        self.assertEqual(len(codes), 16)
+        count = 0
+        for code in codes:
+            region.select_option(code)
+            count += commune.locator('option[value]:not([value=""])').count()
+        self.assertEqual(count, 346)
+
+        self.select_commune("Paine")
+        self.page.get_by_label("Rol predial").fill("137-902")
+        region.select_option("05")
+        expect(commune).to_have_value("")
+        expect(commune.locator('option[value="Paine"]')).to_have_count(0)
+        expect(commune.locator('option[value="Viña del Mar"]')).to_have_count(1)
+        expect(self.page.get_by_label("Rol predial")).to_have_value("137-902")
+        self.assertFalse(commune.evaluate("element => element.checkValidity()"))
 
     def test_public_assessment_explains_source_errors_and_discards_fixture_results(self):
         responses = iter((
@@ -306,7 +335,7 @@ class NavigationTest(unittest.TestCase):
         self.page.route("**/v1/cn-00/avaluo-publico", lambda route: route.fulfill(json=next(responses)))
         self.page.goto(self.base + "#agente")
         self.page.get_by_label("Rol predial").fill("123-45")
-        self.page.get_by_label("Comuna").fill("Comuna de prueba")
+        self.select_commune("Paine")
         action = self.page.get_by_role("button", name="Consultar con el agente")
         for expected in ("El SII informó que no encontró el predio.",
                          "El portal requiere una verificación en el navegador.",
@@ -331,7 +360,7 @@ class NavigationTest(unittest.TestCase):
         run.click()
         self.assertEqual(requests, [])
         self.page.get_by_label("Rol predial").fill("456-78")
-        self.page.get_by_label("Comuna").fill("Paine")
+        self.select_commune("Paine")
         run.click()
         center = self.page.get_by_role("region", name="Interacción del agente")
         expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
@@ -413,7 +442,7 @@ class NavigationTest(unittest.TestCase):
             try:
                 self.page.goto(f"http://127.0.0.1:{server.server_port}/#agente")
                 self.page.get_by_label("Rol predial").fill("123-45")
-                self.page.get_by_label("Comuna").fill("Comuna de prueba")
+                self.select_commune("Paine")
                 self.page.get_by_role("button", name="Consultar con el agente").click()
                 center = self.page.get_by_role("region", name="Interacción del agente")
                 expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
@@ -450,7 +479,7 @@ class NavigationTest(unittest.TestCase):
                 if video_path:
                     download.save_as(Path(video_path).with_stem(Path(video_path).stem + "-descargado"))
                 self.assertEqual(requests, [("/v1/cn-00/avaluo-publico", "text/event-stream", None,
-                                             {"role": "123-45", "commune": "Comuna de prueba"})])
+                                             {"role": "123-45", "commune": "Paine"})])
             finally:
                 release_form.set()
                 release_result.set()
@@ -595,7 +624,7 @@ class NavigationTest(unittest.TestCase):
             self.page.get_by_role("link", name="Agente", exact=True).first.click()
         expect(left.get_by_role("button", name="Consultar con el agente")).to_be_enabled()
         left.get_by_label("Rol predial").fill("123-45")
-        left.get_by_label("Comuna").fill("Paine")
+        self.select_commune("Paine")
         left.get_by_role("button", name="Consultar con el agente").click()
         expect(center.get_by_text("SII · Consultar avalúo fiscal", exact=True)).to_be_visible()
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
