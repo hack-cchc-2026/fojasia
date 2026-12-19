@@ -167,3 +167,84 @@ El [informe sanitizado](results-hetzner-2026-12-19.json) conserva los resultados
 por caso, las latencias y los controles, sin respuestas ni fragmentos.
 
 [#112]: https://github.com/hack-cchc-2026/fojasia/issues/112
+
+## Perfil jurídico con pasajes aprobados
+
+`candidate` conserva las ocho copias fijadas y añade extractos localizados
+por página y huella. El catálogo de pasajes clasifica ventas, tradición,
+registro local, avalúo, documentos electrónicos, urbanismo y Vialidad. Los
+temas y la jurisdicción seleccionan el ámbito de búsqueda. PostgreSQL
+recupera los fragmentos elegibles dentro de ese ámbito con el lector de
+expediente y las mismas comprobaciones de procedencia.
+
+El backend registra abstención cuando el catálogo carece de una regla
+temporal aprobada o cuando se requiere acreditar el estado de un predio
+determinado. En las consultas que llegan al modelo, cada afirmación elige
+una referencia a un segmento. El servidor adjunta el extracto original y
+verifica su coincidencia literal con el pasaje, normalizando espacios de
+maquetación. La
+coincidencia valida la procedencia del texto de apoyo. Las señales de
+contenido se calculan después de la inferencia y no sustituyen la revisión
+profesional de si la cita respalda la afirmación completa.
+
+La comparación usa las mismas copias y el mismo Qwen2.5-1.5B del ensayo
+anterior. Las seis reformulaciones se evalúan junto al banco congelado.
+La tabla de respuestas esperadas permanece fuera del enrutamiento y del
+prompt. El informe exportado desde Hetzner contiene solo métricas.
+
+```sh
+python3 -B -m unittest discover -s platform/docs/benchmarks/legal-bank -p 'test_*.py'
+FOJASIA_SSH_CONTROL_SOCKET=/ruta/al/socket-ssh \
+  bash platform/docs/benchmarks/legal-bank/run-hetzner.sh /ruta/a/copias-fia026 candidate
+```
+
+El perfil `approved` permite repetir el ensayo anterior.
+
+La primera variante, que pedía al modelo copiar el extracto, recuperó
+todas las fuentes en 8/8 positivos y activó las dos abstenciones del
+backend. El control rechazó varias transcripciones modificadas. El
+[primer informe](results-grounded-first-pass-2026-12-19.json) conserva
+esa comparación.
+
+Al hacer que el servidor adjunte el extracto por referencia, las ocho
+generaciones originales pasaron el control estructural, 7/8 reunieron las
+fuentes esperadas y las seis reformulaciones cumplieron el comportamiento y
+la cobertura del ensayo. El [informe de referencias](results-grounded-references-2026-12-19.json)
+muestra RAG-04 como el único caso original con una fuente recuperada y omitida
+en la respuesta.
+
+El perfil final permite una sola llamada adicional para las fuentes omitidas
+que ya estaban en la evidencia autorizada. Conserva las afirmaciones
+anteriores y su vínculo con los pasajes. La llamada adicional no se usa
+cuando el backend o el modelo se abstienen. Si la fuente omitida no aporta
+una afirmación verificable, la respuesta queda parcial.
+
+### Comparación final en Hetzner
+
+| Medida | Perfil anterior | Perfil candidato |
+| --- | ---: | ---: |
+| Positivos con todas las fuentes en la recuperación | 5/8 | 8/8 |
+| Positivos con todas las fuentes en la respuesta | 3/8 | 7/8 |
+| Abstenciones correctas del banco original | 1/2 | 2/2 |
+| Reformulaciones con resultado y cobertura esperados | Sin medición | 6/6 |
+
+Las 8 llamadas del banco original produjeron
+8 salidas estructuradas que pasaron los controles.
+Las dos abstenciones originales fueron decisiones del backend. La segunda
+pasada se activó en RAG-04.
+Pasaron los 26 controles de alteración de citas y el rechazo de acceso a
+otro expediente. Se verificó la misma revisión pública de CN-00 antes y
+después, y el ensayo mantuvo el modelo en una red privada sin puerto público.
+
+El control automático halló todas las señales de contenido en
+3/8 respuestas positivas.
+Quedaron señales por revisar en RAG-02, RAG-04, RAG-06, RAG-07, RAG-08.
+La respuesta quedó con fuentes incompletas en RAG-04.
+Las señales detectan conceptos esperados y sirven para dirigir la revisión
+profesional. La comprobación literal del extracto identifica el texto que
+el modelo eligió para apoyar cada afirmación. La confirmación de que ese
+texto sostiene jurídicamente cada afirmación queda pendiente.
+
+El [registro sanitizado final](results-grounded-final-2026-12-19.json)
+conserva las métricas por caso. El perfil permanece limitado al banco de
+ensayo en la VM. La integración al recorrido público sigue pendiente en #112.

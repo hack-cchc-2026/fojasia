@@ -14,7 +14,7 @@ trap 'rm -rf -- "$bundle"' EXIT
 COPYFILE_DISABLE=1 bash platform/runtime/package.sh "$rev" "$bundle"
 mkdir -p "$bundle/benchmark"
 cp "$here/evaluate.py" "$bundle/benchmark/run.py"
-cp "$here/legal_profile.py" "$bundle/benchmark/legal_profile.py"
+cp "$here/legal_profile.py" "$here/legal_candidate.py" "$bundle/benchmark/"
 cp "$here/sources.json" "$bundle/benchmark/legal-sources.json"
 git -C "$rag_repo" archive "$review_revision" evals/datasets/drive-legal-bank.json \
   evals/datasets/drive-legal-review-2026-12-11.csv |

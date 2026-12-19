@@ -3,6 +3,7 @@ set -euo pipefail
 [[ $(hostname) = fojasia-mvp-app-01 ]]
 root=$(cd -- "${1:?Indica el directorio de ensayo}" && pwd)
 [[ $root = /tmp/fojasia-legal-hetzner.* && ! -L $root ]]
+profile=${2:-approved}
 rev=6403e009791e3f6271efe83e58f71a3630d8c75b
 project="fojasia-legal-htz-${root##*.}"
 project=${project,,}
@@ -61,12 +62,12 @@ compose run --rm -T --no-deps --pull never \
 
 # Run retrieval first, so the embedding worker and model do not peak simultaneously.
 touch "$root/dataset/model.onnx" "$root/dataset/tokenizer.json"
-printf "%s\n" "Hetzner: running the ten legal retrievals"
+printf "%s\n" "Hetzner: running the legal retrievals"
 compose run --rm -T --no-deps --pull never \
   -v "$root/benchmark:/run/benchmark:ro" -v "$root/dataset:/run/dataset:ro" \
   -v "$cache/model.onnx:/run/dataset/model.onnx:ro" -v "$cache/tokenizer.json:/run/dataset/tokenizer.json:ro" \
   -v "$FOJASIA_STATE/postgres:/run/fojasia-postgres:ro" api \
-  python /run/benchmark/run.py --profile approved --include-evidence --environment hetzner > "$root/benchmark/retrieval.json"
+  python /run/benchmark/run.py --profile "$profile" --include-evidence --environment hetzner > "$root/benchmark/retrieval.json"
 chmod 0644 "$root/benchmark/retrieval.json"
 
 read -r image file alias < <(python3 - "$root/benchmark/hetzner-assets.json" <<'PY'
@@ -83,7 +84,7 @@ sudo -n docker run -d --name "$model" --network "$FOJASIA_EDGE_NETWORK" --networ
   --entrypoint /app/llama-server "$image" -m /models/legal.gguf --alias "$alias" \
   --host 0.0.0.0 --port 8080 --ctx-size 2048 --parallel 1 --threads 2 --gpu-layers 0
 [[ $(sudo -n docker port "$model") = "" ]]
-printf "%s\n" "Hetzner: running the ten model requests"
+printf "%s\n" "Hetzner: running the legal model requests"
 if ! compose run --rm -T --no-deps --pull never -v "$root/benchmark:/run/benchmark:ro" api \
      python /run/benchmark/infer_hetzner.py > "$root/benchmark/inference.json"; then
   sudo -n docker logs --tail 15 "$model" >&2
