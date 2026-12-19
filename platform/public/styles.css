@@ -108,9 +108,6 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .assessment-result p{margin:.25rem 0}
 .btn.primary.search-action{background:var(--accent);border-color:var(--accent)}
 .btn.primary.search-action:hover:not(:disabled){background:#9b241f}
-.workspace-login{width:min(29rem,calc(100% - 2rem));color:var(--fg)}
-.workspace-login::backdrop{background:rgb(12 41 76/.55)}
-.workspace-login form{display:grid;gap:1rem;margin-top:1rem}
 .entry-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
 .entry-shortcuts a{display:grid;align-content:start;gap:.35rem;color:var(--navy);text-decoration:none}
 .entry-shortcuts a:hover{border-color:var(--brand);background:var(--brand-lighter)}

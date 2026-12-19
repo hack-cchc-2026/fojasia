@@ -26,12 +26,14 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
-from .browser_lookup import AssessmentQuery, authorized_parcel, fixture_lookup, live_assessment
+from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_parcel,
+                             fixture_lookup, live_assessment, public_parcel)
 from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
 from .institutional_read import load_binding, read_institutional
 from .reception import reception_state
 from .workflow_plan import check_execution_tool
+from .workspace_access import TOKEN_PATTERN, WorkspaceAccess, WorkspaceIdentity
 
 CASE = UUID("10000000-0000-4000-8000-000000000001")
 ORG = UUID("10000000-0000-4000-8000-000000000002")
@@ -89,6 +91,11 @@ class Review(BaseModel):
 class Candidate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class WorkspaceInvite(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    invite: str = Field(pattern=TOKEN_PATTERN)
 
 
 def latest_document(conn):
@@ -167,13 +174,12 @@ def verify_anchor(expected, candidate):
 
 
 def create_demo_app():
-    principals = {
-        load_secret(f"token-{role}"): Principal(ORG, actor, frozenset({role}))
-        for role, actor in ROLES.items()
-    }
+    roles = {role: Principal(ORG, actor, frozenset({role})) for role, actor in ROLES.items()}
+    principals = {load_secret(f"token-{role}"): principal for role, principal in roles.items()}
     if len(principals) != len(ROLES) or any(len(token) < 40 for token in principals):
         raise RuntimeError("Credenciales independientes requeridas")
-    identity = FixtureIdentity(principals)
+    workspace = WorkspaceAccess()
+    identity = WorkspaceIdentity(workspace, roles, FixtureIdentity(principals))
     store = PrivateStore(Path(os.environ["FOJASIA_ORIGINALS"]), bytes.fromhex(load_secret("original-key")))
     service = Service(lambda: db("cn00_api"), store)
     app = create_hack_app(service, identity, connect_reader=reader, embed_question=lexical_features,
@@ -220,6 +226,7 @@ def create_demo_app():
         return live_assessment(token, parcel)
 
     run_agent = build_agent(recover, read_source, read_live_assessment)
+    public_assessment = PublicAssessmentCache(lambda parcel: run_agent("assessment", case={}, parcel=parcel))
 
     def agent_scope(case):
         return {"organizationId": str(case["organization_id"]), "id": str(case["id"]),
@@ -241,6 +248,20 @@ def create_demo_app():
         if REVISION_FILE.is_file():
             result["revision"] = REVISION_FILE.read_text().strip()
         return result
+
+    @app.post("/v1/cn-00/sesion")
+    def open_workspace(invite: WorkspaceInvite, response: Response):
+        token = workspace.redeem(invite.invite)
+        if token is None:
+            raise ApiError(401, "workspace_invite_invalid")
+        response.headers["Cache-Control"] = "no-store"
+        return {"token": token}
+
+    @app.delete("/v1/cn-00/sesion", status_code=204, response_class=Response)
+    def close_workspace(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+        if credentials:
+            workspace.revoke(credentials.credentials)
+        return Response(status_code=204)
 
     @app.get("/v1/cn-00")
     def snapshot(actor: Principal = Depends(principal)):
@@ -307,6 +328,17 @@ def create_demo_app():
             raise ApiError(403, "assessment_forbidden")
         response.headers["Cache-Control"] = "no-store"
         return run_agent("assessment", case=agent_scope(case), parcel=parcel)
+
+    @app.post("/v1/cn-00/avaluo-publico")
+    def assess_public_property(query: AssessmentQuery, response: Response):
+        try:
+            parcel = public_parcel(load_secret("sii-assessment-public.json"), query)
+        except (OSError, ValidationError):
+            raise ApiError(503, "assessment_unavailable") from None
+        if parcel is None:
+            raise ApiError(404, "assessment_not_public")
+        response.headers["Cache-Control"] = "no-store"
+        return public_assessment.lookup(parcel)
 
     @app.post("/v1/cn-00/propuesta")
     def request_approval(idempotency_key: UUID = Header(), actor: Principal = Depends(principal)):

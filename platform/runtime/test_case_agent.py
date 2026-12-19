@@ -10,7 +10,8 @@ from uuid import UUID
 import uvicorn
 
 from institutional_lookup.api import create_app
-from .browser_lookup import AssessmentQuery, authorized_parcel, fixture_lookup, live_assessment
+from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_parcel,
+                             fixture_lookup, live_assessment, public_parcel)
 from .case_agent import build_agent
 from .test_workflow_plan import CASE, DOCUMENT, HIT, NOW
 
@@ -35,6 +36,23 @@ def lookup_service():
 
 
 class CaseAgentTests(unittest.TestCase):
+    def test_public_scope_must_be_explicit_and_reuses_a_recent_live_response(self):
+        parcel = {"commune": "Comuna de prueba", "block": 123, "lot": 45}
+        role = AssessmentQuery(commune="Comuna de prueba", role="12345")
+        self.assertIsNone(public_parcel("[]", role))
+        self.assertEqual(public_parcel(json.dumps([parcel]), role), parcel)
+        other = AssessmentQuery(commune="Otra comuna", role="12345")
+        self.assertIsNone(public_parcel(json.dumps([parcel]), other))
+        reader = Mock(return_value={"status": "ok", "mode": "live", "amountClp": 12345})
+        self.now = 100
+        cache = PublicAssessmentCache(reader, clock=lambda: self.now)
+        self.assertEqual(cache.lookup(parcel)["amountClp"], 12345)
+        self.assertEqual(cache.lookup(parcel)["mode"], "live")
+        reader.assert_called_once_with(parcel)
+        self.now += 120
+        cache.lookup(parcel)
+        self.assertEqual(reader.call_count, 2)
+
     def test_role_matches_only_the_grant_for_the_specific_actor_and_commune(self):
         actor = UUID(int=1)
         grant = {"actor_id": str(actor), "commune": "Comuna de prueba", "block": 123, "lot": 45}

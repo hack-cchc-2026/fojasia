@@ -3,6 +3,8 @@
 from datetime import datetime
 from http.client import HTTPConnection, HTTPException
 import json
+from threading import Lock
+from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
@@ -20,29 +22,61 @@ class AssessmentQuery(BaseModel):
     role: str = Field(pattern=r"^(?:[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6})$")
 
 
-class AssessmentGrant(BaseModel):
+class AssessmentParcel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    actor_id: UUID
     commune: _Commune
     block: int = Field(strict=True, gt=0, le=999_999)
     lot: int = Field(strict=True, gt=0, le=999_999)
 
 
-def authorized_parcel(grants_json: str, actor_id: UUID, query: AssessmentQuery):
-    declared = TypeAdapter(list[AssessmentGrant]).validate_json(grants_json)
-    candidates = set()
-    for grant in declared:
-        if actor_id != grant.actor_id or query.commune.casefold() != grant.commune.casefold():
-            continue
-        role = query.role
-        if "-" in role:
-            role = "-".join(str(int(part)) for part in role.split("-"))
-        if role in (f"{grant.block}-{grant.lot}", f"{grant.block}{grant.lot}"):
-            candidates.add((grant.commune, grant.block, grant.lot))
+class AssessmentGrant(AssessmentParcel):
+    actor_id: UUID
+
+
+def matching_parcel(parcels, query: AssessmentQuery):
+    role = query.role
+    if "-" in role:
+        role = "-".join(str(int(part)) for part in role.split("-"))
+    candidates = {(parcel.commune, parcel.block, parcel.lot) for parcel in parcels
+                  if query.commune.casefold() == parcel.commune.casefold()
+                  and role in (f"{parcel.block}-{parcel.lot}", f"{parcel.block}{parcel.lot}")}
     if len(candidates) != 1:
         return None
     commune, block, lot = candidates.pop()
     return {"commune": commune, "block": block, "lot": lot}
+
+
+def authorized_parcel(grants_json: str, actor_id: UUID, query: AssessmentQuery):
+    grants = TypeAdapter(list[AssessmentGrant]).validate_json(grants_json)
+    return matching_parcel((grant for grant in grants if grant.actor_id == actor_id), query)
+
+
+def public_parcel(public_json: str, query: AssessmentQuery):
+    return matching_parcel(TypeAdapter(list[AssessmentParcel]).validate_json(public_json), query)
+
+
+class PublicAssessmentCache:
+    def __init__(self, read, *, clock=monotonic):
+        self.read = read
+        self.clock = clock
+        self.slot = Lock()
+        self.entries = {}
+
+    def lookup(self, parcel):
+        if not self.slot.acquire(blocking=False):
+            return {"mode": "live", "status": "busy", "sourceUrl": _SOURCE_URL}
+        try:
+            now = self.clock()
+            self.entries = {key: value for key, value in self.entries.items() if value[0] > now}
+            key = (parcel["commune"], parcel["block"], parcel["lot"])
+            if key in self.entries:
+                return self.entries[key][1]
+            result = self.read(parcel)
+            ttl = 120 if result["status"] in ("ok", "not_found") else 15
+            self.entries[key] = (self.clock() + ttl, result)
+            return result
+        finally:
+            self.slot.release()
 
 
 def _connect():

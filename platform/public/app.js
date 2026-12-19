@@ -57,12 +57,11 @@
     {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[char]
   ));
 
-  let credential = "";
+  const workspaceSessionKey = "fojasia-workspace-session";
+  let credential = sessionStorage.getItem(workspaceSessionKey) || "";
   let caseRole = "";
-  let loginOpen = false;
   let assessmentQuery = null;
   let assessment = null;
-  let assessmentPending = false;
   let serviceStatus = "Comprobando conexión…";
   let dossier = null;
   let step = 0;
@@ -83,7 +82,7 @@
 
   function selection() {
     const [path, stage] = location.hash.slice(1).split("/");
-    const publicPage = productMenu.some(([id]) => path === id) || ["inicio", "roadmap", "consulta"].includes(path);
+    const publicPage = productMenu.some(([id]) => path === id) || ["inicio", "roadmap", "consulta", "area-de-trabajo"].includes(path);
     scenario = Object.hasOwn(scenarios, path) || publicPage ? path : "inicio";
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
@@ -101,9 +100,9 @@
       <a href="#cn-00">Volver a CN-00</a></section>`;
   }
 
-  async function api(path, {method = "GET", body, key, timeout = 25000} = {}) {
+  async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true} = {}) {
     const headers = {Accept: "application/json"};
-    if (credential) headers.Authorization = "Bearer " + credential;
+    if (authenticated && credential) headers.Authorization = "Bearer " + credential;
     if (key) headers["Idempotency-Key"] = key;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await fetch(path, {
@@ -174,18 +173,11 @@
     app.querySelector("#case-role-form input, .case-result")?.focus();
   }
 
-  function renderLogin(feedback) {
-    return `<dialog class="card workspace-login" aria-labelledby="login-title">
-      <h2 id="login-title">Área de trabajo</h2>
-      ${feedback}
-      <form id="login-form">
-        <label class="field"><span>Código del piloto</span><input name="credential" type="password" autocomplete="off" required autofocus></label>
-        <div class="rowflex wrap gap">
-          <button class="btn primary" ${busy ? "disabled" : ""}>Ingresar</button>
-          <button type="button" class="btn secondary" data-action="close-login" ${busy ? "disabled" : ""}>Cancelar</button>
-        </div>
-      </form>
-    </dialog>`;
+  function renderWorkspaceEntry() {
+    return `<section class="card"><h2 id="screen-title" tabindex="-1">Área de trabajo</h2>
+      <p>Abre el enlace personal que te entrega el equipo para acceder a los expedientes y avisos de tu cuenta.</p>
+      <a class="btn secondary" href="#agente">Consultar un avalúo público</a>
+    </section>`;
   }
 
   function renderEntry(feedback) {
@@ -221,6 +213,7 @@
       manual_required: "El portal requiere una verificación en el navegador. Abre la fuente para continuar.",
       layout_changed: "El agente no pudo confirmar la respuesta del SII. Revisa la fuente oficial.",
       source_unavailable: "El SII no respondió al agente. Puedes volver a intentar o abrir el portal oficial.",
+      busy: "El agente está consultando al SII. Intenta nuevamente en unos segundos.",
     };
     return section("Consultar avalúo fiscal", `
       <form id="assessment-form">
@@ -230,7 +223,7 @@
           <label class="field"><span>Comuna</span><input name="commune" value="${escape(assessmentQuery?.commune)}"
             autocomplete="off" required minlength="3" maxlength="80"></label>
         </div>
-        <p id="case-role-help">Puedes usar el rol con o sin guion. El agente consulta los predios autorizados del piloto.</p>
+        <p id="case-role-help">Puedes usar el rol con o sin guion. El agente consulta los avalúos disponibles para el público en FojasIA.</p>
         <button class="btn primary search-action" ${busy ? "disabled" : ""}>Consultar con el agente</button>
       </form>
       ${assessment ? `<div class="assessment-result" role="status">
@@ -242,7 +235,9 @@
   }
 
   async function consultAssessment() {
-    assessment = await (await api(route + "/avaluo", {method: "POST", body: assessmentQuery, timeout: 48000})).json();
+    assessment = await (await api(route + "/avaluo-publico", {
+      method: "POST", body: assessmentQuery, timeout: 48000, authenticated: false,
+    })).json();
   }
 
   function renderLanding() {
@@ -307,8 +302,8 @@
     if (!dossier) return `<div class="product-grid">
       <section class="product-stack"><div class="product-intro">${heading}</div>
         ${section("Propiedad de ejemplo", `<a class="product-record" href="#cero-reparo"><strong>${pilotParcel.commune}</strong><span>Rol ${pilotRole} · Ejemplo de diseño</span></a>`)}</section>
-      <aside class="card product-panel"><h3>Seguimiento predial</h3><p>Consulta tus predios registrados y sus avisos en el área de trabajo.</p>
-        ${button("Ver mis propiedades", "open-login")}</aside>
+      <aside class="card product-panel"><h3>Seguimiento predial</h3><p>Consulta tus predios y avisos desde tu enlace personal.</p>
+        <a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a></aside>
     </div>`;
     if (!properties) return heading;
     if (properties.length === 0) return heading + "<p>Esta cuenta no tiene predios autorizados.</p>";
@@ -622,7 +617,6 @@
     const delivery = dossier && FojasiaDelivery.evaluate(FojasiaDelivery.fromDossier(dossier.document));
     const feedback = `${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
       ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}`;
-    const pageFeedback = loginOpen ? "" : feedback;
     app.innerHTML = `
       <header><div class="max pad app-header">
         <a class="brand-link" href="#inicio" aria-label="Inicio de FojasIA">
@@ -633,7 +627,7 @@
         <div class="rowflex wrap gap workspace-actions">
           ${scenario === "consulta" ? '<span class="badge green">Solo consulta</span>'
             : dossier ? `<span>${escape(roles[dossier.role])}</span><a class="btn secondary" href="#cn-00/expediente">Área de trabajo</a>${button("Cerrar sesión", "logout")}`
-            : '<button id="workspace-login" type="button" class="btn secondary" data-action="open-login">Área de trabajo</button>'}
+            : '<a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a>'}
         </div>
       </div>${showScenarios ? `<div class="max pad rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
@@ -644,39 +638,41 @@
         `<li><a href="#${scenario}/${id}" data-step="${i}" class="${step === i ? "active" : ""}" ${step === i ? 'aria-current="step"' : ""}>${escape(label)}</a></li>`
       ).join("")}</ol></nav>` : ""}</header>
       <main class="app-main">
-        ${scenario === "inicio" ? `${pageFeedback}${renderLanding()}` : scenario === "agente" ? renderEntry(pageFeedback) : current ? `
+        ${scenario === "inicio" ? `${feedback}${renderLanding()}` : scenario === "agente" ? renderEntry(feedback) : current ? `
         <section class="case-banner rowflex between wrap"><div><strong>${escape(dossier?.reference || "Piloto CN-00")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
         ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</section>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
-        ${pageFeedback}${dossier ? `<div class="workspace-grid">
+        ${feedback}${dossier ? `<div class="workspace-grid">
           <div class="workspace-content">${renderStage(delivery)}</div>
           <aside class="workspace-aside" aria-label="Contexto del expediente">${renderProgress()}${timeline()}</aside>
         </div>` : renderDossierEntry()}`
-          : scenario === "mis-propiedades" ? `${pageFeedback}${renderProperties()}`
+          : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}`
+          : scenario === "area-de-trabajo" ? `${feedback}${renderWorkspaceEntry()}`
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
-      </main>${loginOpen ? renderLogin(feedback) : ""}`;
-    if (loginOpen) {
-      const dialog = app.querySelector("dialog");
-      dialog.addEventListener("cancel", event => {
-        event.preventDefault();
-        if (!busy) closeLogin();
-      });
-      dialog.showModal();
-    }
+      </main>`;
   }
 
-  function closeLogin() {
-    loginOpen = false;
-    assessmentPending = false;
-    message = "";
-    render();
-    app.querySelector("#workspace-login")?.focus();
+  function resetWorkspace() {
+    credential = "";
+    sessionStorage.removeItem(workspaceSessionKey);
+    dossier = null;
+    evidence = null;
+    verification = null;
+    receiptEvidence = null;
+    draftProposal = null;
+    sourcePreview = null;
+    toolBlock = null;
+    proposalKey = null;
+    query = "";
+    properties = null;
+    propertyRole = "";
   }
 
   function explain(error) {
-    if (error.code === "assessment_forbidden") return "El rol y la comuna ingresados no están autorizados para tu cuenta del piloto.";
-    if (error.code === "assessment_unavailable") return "La consulta del SII no está habilitada para este expediente.";
-    if (error.status === 401) return "El código del piloto no es válido.";
+    if (error.code === "assessment_not_public") return "El rol y la comuna ingresados no están habilitados para consulta pública en FojasIA.";
+    if (error.code === "assessment_unavailable") return "La consulta del SII está temporalmente indisponible.";
+    if (error.code === "workspace_invite_invalid") return "El enlace de acceso venció o ya se usó. Solicita uno nuevo al equipo.";
+    if (error.status === 401) return "La sesión del área de trabajo terminó. Abre un enlace de acceso vigente.";
     if ([403, 404].includes(error.status)) return "Tu cuenta no tiene acceso a esta operación.";
     if (["insufficient_evidence", "proposal_unavailable"].includes(error.code)) return "La propuesta está en pausa. Revisa las fuentes del expediente con el profesional.";
     if (error.status === 409) return "El estado del expediente cambió o falta completar el paso anterior.";
@@ -689,7 +685,10 @@
     message = "";
     render();
     try { await operation(); }
-    catch (error) { message = explain(error); }
+    catch (error) {
+      if (error.status === 401 && error.code !== "workspace_invite_invalid") resetWorkspace();
+      message = explain(error);
+    }
     finally {
       busy = false;
       if (propertiesRequested && scenario === "mis-propiedades" && dossier) {
@@ -723,33 +722,9 @@
       selectCaseRole("");
       return;
     }
-    if (action === "open-login") {
-      loginOpen = true;
-      message = "";
-      render();
-      return;
-    }
-    if (action === "close-login") {
-      closeLogin();
-      return;
-    }
     if (action === "logout") {
-      credential = "";
-      caseRole = "";
-      assessmentQuery = null;
-      assessment = null;
-      assessmentPending = false;
-      dossier = null;
-      evidence = null;
-      verification = null;
-      receiptEvidence = null;
-      draftProposal = null;
-      sourcePreview = null;
-      toolBlock = null;
-      proposalKey = null;
-      query = "";
-      properties = null;
-      propertyRole = "";
+      void api(route + "/sesion", {method: "DELETE"}).catch(() => {});
+      resetWorkspace();
       message = "";
       render();
       return;
@@ -821,13 +796,7 @@
     if (form.id === "assessment-form") {
       assessmentQuery = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
       assessment = null;
-      if (dossier) void perform(consultAssessment);
-      else {
-        assessmentPending = true;
-        loginOpen = true;
-        message = "";
-        render();
-      }
+      void perform(consultAssessment);
       return;
     }
     if (form.id === "case-role-form") {
@@ -840,17 +809,6 @@
     }
     void perform(async () => {
       switch (form.id) {
-        case "login-form":
-          credential = String(fields.get("credential")).trim();
-          try { await refresh(); } catch (error) { credential = ""; throw error; }
-          loginOpen = false;
-          if (assessmentPending && scenario === "agente") {
-            assessmentPending = false;
-            render();
-            await consultAssessment();
-          } else if (scenario === "mis-propiedades") await loadProperties();
-          else if (!inDossier()) location.hash = "cn-00/expediente";
-          break;
         case "evidence-form":
           query = String(fields.get("question")).trim();
           evidence = await (await api(`/v1/expedientes/${dossier.id}/evidence-query`, {method: "POST", body: {question: query}})).json();
@@ -878,10 +836,35 @@
   app.addEventListener("change", event => {
     if (event.target.id === "scenario") location.hash = event.target.value;
   });
-  window.addEventListener("hashchange", () => {
+
+  async function restoreWorkspace() {
+    await refresh();
+    if (scenario === "mis-propiedades") await loadProperties();
+  }
+
+  function openWorkspaceLink() {
+    const [action, invite, destination, stage] = location.hash.slice(1).split("/");
+    if (action !== "acceso") return false;
+    const stageName = steps.some(([id]) => id === stage) ? stage : "expediente";
+    const target = destination === "mis-propiedades" ? destination : `${destination === "cn-01" ? "cn-01" : "cn-00"}/${stageName}`;
+    history.replaceState(null, "", "#" + target);
     selection();
-    loginOpen = false;
-    assessmentPending = false;
+    void perform(async () => {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(invite || "")) throw {code: "workspace_invite_invalid"};
+      const response = await api(route + "/sesion", {method: "POST", body: {invite}, authenticated: false});
+      const session = await response.json();
+      if (credential) void api(route + "/sesion", {method: "DELETE"}).catch(() => {});
+      resetWorkspace();
+      credential = session.token;
+      sessionStorage.setItem(workspaceSessionKey, credential);
+      await restoreWorkspace();
+    });
+    return true;
+  }
+
+  window.addEventListener("hashchange", () => {
+    if (openWorkspaceLink()) return;
+    selection();
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
     else render();
@@ -890,8 +873,11 @@
   window.addEventListener("pageshow", event => {
     if (event.persisted && scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
   });
-  selection();
-  render();
+  if (!openWorkspaceLink()) {
+    selection();
+    if (credential) void perform(restoreWorkspace);
+    else render();
+  }
   api(route + "/status")
     .then(() => { serviceStatus = "API y agente conectados"; })
     .catch(() => { serviceStatus = "Servicios temporalmente no disponibles"; })

@@ -82,13 +82,24 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00", dossier)
 
+        def workspace(route):
+            if route.request.method == "DELETE":
+                route.fulfill(status=204)
+            elif route.request.post_data_json == {"invite": "a" * 43}:
+                route.fulfill(json={"token": "local-browser-fixture"})
+            else:
+                route.fulfill(status=401, json={"code": "workspace_invite_invalid"})
+
+        self.page.route("**/v1/cn-00/sesion", workspace)
+
+    def follow_workspace_link(self, invite="a" * 43):
+        target = self.page.url.partition("#")[2]
+        self.page.evaluate("hash => { location.hash = hash; }", f"acceso/{invite}/{target}")
+
     def open_case(self):
-        dialog = self.page.get_by_role("dialog", name="Área de trabajo")
-        if not dialog.is_visible():
-            self.page.get_by_role("button", name="Área de trabajo").click()
-        dialog.get_by_label("Código del piloto").fill("local-browser-fixture")
-        dialog.get_by_role("button", name="Ingresar", exact=True).click()
+        self.follow_workspace_link()
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
+        self.assertNotIn("#acceso/", self.page.url)
 
     def test_institutional_trace_keeps_unregistered_stages_pending(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
@@ -198,12 +209,12 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Solo consulta", exact=True)).to_be_visible()
         self.page.get_by_text("Dominio vigente", exact=True).click()
         expect(self.page.get_by_text("Acredita quién figura", exact=False)).to_be_visible()
-        expect(self.page.get_by_role("button", name="Área de trabajo")).to_have_count(0)
+        expect(self.page.get_by_role("link", name="Área de trabajo")).to_have_count(0)
         expect(self.page.locator('input[type="password"]')).to_have_count(0)
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
         self.assertEqual(protected_requests, [])
 
-    def test_agent_assessment_requests_the_entered_parcel_after_sign_in(self):
+    def test_agent_assessment_submits_the_parcel_without_an_access_link(self):
         requests = []
 
         def assess(route):
@@ -211,17 +222,16 @@ class NavigationTest(unittest.TestCase):
             route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12000000,
                                 "observedAt": "2026-12-19T12:00:00Z"})
 
-        self.page.route("**/v1/cn-00/avaluo", assess)
+        self.page.route("**/v1/cn-00/avaluo-publico", assess)
         self.page.goto(self.base + "#agente")
         self.page.get_by_label("Rol predial").fill("12345")
         self.page.get_by_label("Comuna").fill("Comuna de prueba")
         self.page.get_by_role("button", name="Consultar con el agente").click()
-        expect(self.page.get_by_role("dialog")).to_be_visible()
-        self.assertEqual(requests, [])
-        self.open_case()
+        expect(self.page.locator('input[type="password"]')).to_have_count(0)
         expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
         expect(self.page.get_by_role("link", name="Fuente oficial · SII")).to_be_visible()
-        self.assertEqual(requests, [({"role": "12345", "commune": "Comuna de prueba"}, "Bearer local-browser-fixture")])
+        self.assertEqual(requests, [({"role": "12345", "commune": "Comuna de prueba"}, None)])
+        self.assertEqual(self.opened, [])
 
     def test_identity_keeps_dark_preferences_readable_and_keyboard_focus_visible(self):
         self.page.emulate_media(color_scheme="dark")
@@ -281,15 +291,12 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00", hold_case)
         self.page.goto(self.base + "#agente")
-        self.page.get_by_role("button", name="Área de trabajo").click()
-        self.page.get_by_label("Código del piloto").fill("local-browser-fixture")
         with self.page.expect_request("**/v1/cn-00"):
-            self.page.get_by_role("button", name="Ingresar", exact=True).click()
+            self.follow_workspace_link()
         expect(self.page.get_by_text("Esperando respuesta del servidor…")).to_be_visible()
-        expect(self.page.get_by_role("button", name="Ingresar", exact=True)).to_be_disabled()
+        expect(self.page.locator('input[type="password"]')).to_have_count(0)
         pending.pop().fulfill(status=503, json={"code": "service_unavailable"})
         expect(self.page.get_by_text("El servicio no pudo completar la operación. Vuelve a intentarlo.")).to_be_visible()
-        expect(self.page.get_by_role("button", name="Ingresar", exact=True)).to_be_enabled()
         self.page.unroute("**/v1/cn-00", hold_case)
         self.open_case()
         expect(self.page.get_by_text("Asocia el documento sintético de Buin al expediente.")).to_be_visible()
@@ -298,7 +305,7 @@ class NavigationTest(unittest.TestCase):
     def test_dossier_selects_parcel_before_requesting_access(self):
         self.page.goto(self.base + "#cn-00/checklist")
         role = self.page.get_by_label("Rol predial")
-        login = self.page.get_by_label("Código del piloto")
+        login = self.page.locator('input[type="password"]')
         expect(role).to_have_attribute("type", "text")
         expect(login).to_have_count(0)
         unregistered = environ.get("FOJASIA_E2E_PARCEL_ROLE", "223-554").replace("-", "")
@@ -319,12 +326,11 @@ class NavigationTest(unittest.TestCase):
                 self.page.get_by_role("button", name="Cambiar rol").click()
                 expect(role).to_be_focused()
 
-        trigger = self.page.get_by_role("button", name="Área de trabajo")
-        trigger.click()
-        expect(login).to_be_focused()
-        self.page.keyboard.press("Escape")
+        self.page.get_by_role("link", name="Área de trabajo").click()
+        expect(self.page.get_by_role("heading", name="Área de trabajo")).to_be_visible()
         expect(login).to_have_count(0)
-        expect(trigger).to_be_focused()
+        self.page.go_back()
+        expect(self.page.get_by_role("heading", name="Checklist", exact=True)).to_be_visible()
         self.open_case()
         expect(self.page.get_by_role("heading", name="Antecedentes del expediente")).to_be_visible()
         self.assertEqual(len(self.opened), 1)
@@ -458,15 +464,13 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00/mis-propiedades", list_properties)
         self.page.goto(self.base + "#mis-propiedades")
-        access = self.page.get_by_label("Código del piloto")
+        access = self.page.locator('input[type="password"]')
         field = self.page.get_by_label("Rol predial")
         expect(access).to_have_count(0)
         expect(field).to_have_count(0)
-        self.page.get_by_role("button", name="Ver mis propiedades").click()
-        expect(access).to_have_attribute("type", "password")
-        access.fill(compact_role)
-        self.page.get_by_role("button", name="Ingresar", exact=True).click()
-        expect(self.page.get_by_text("El código del piloto no es válido.")).to_be_visible()
+        self.follow_workspace_link("b" * 43)
+        expect(self.page.get_by_text("El enlace de acceso venció o ya se usó.", exact=False)).to_be_visible()
+        expect(access).to_have_count(0)
         self.assertEqual(requests, [])
 
         self.open_case()
