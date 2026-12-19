@@ -125,7 +125,7 @@ class NavigationTest(unittest.TestCase):
             expect(qr).to_be_visible()
             expect(header.get_by_text("Escanea para acceder a FojasIA", exact=True)).to_have_count(0)
             expect(qr).to_have_attribute("href", public_url)
-            expect(whatsapp).to_have_attribute("href", "https://wa.me/56982529159")
+            expect(whatsapp).to_have_attribute("href", "https://wa.me/56978188928")
             expect(whatsapp).to_have_attribute("target", "_blank")
             expect(whatsapp.locator("svg")).to_be_visible()
             expect(canvas).to_have_attribute("width", "111")
