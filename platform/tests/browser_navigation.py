@@ -325,6 +325,10 @@ class NavigationTest(unittest.TestCase):
         expect(commune.locator('option[value="Viña del Mar"]')).to_have_count(1)
         expect(self.page.get_by_label("Rol predial")).to_have_value("137-902")
         self.assertFalse(commune.evaluate("element => element.checkValidity()"))
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        expect(region).to_be_visible()
+        expect(commune).to_be_visible()
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 390)
 
     def test_public_assessment_explains_source_errors_and_discards_fixture_results(self):
         responses = iter((
