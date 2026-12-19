@@ -89,9 +89,13 @@ limactl shell tahoe-mac-ci -- bash -c '
         .venv/bin/python -m pip check
         export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/platform"
         if [ "$mode" = demo ]; then
-            .venv/bin/python -m property_tracking.demo --cn00-html web/cn-00.html "$@" &
+            # A local Ctrl+C closes the SSH session. Keep the demo alive until
+            # the host cleanup sends SIGINT specifically to its process.
+            setsid .venv/bin/python -m property_tracking.demo --cn00-html web/cn-00.html "$@" \
+                > demo.log 2>&1 < /dev/null &
             pid=$!
             printf "%s\n" "$pid" > demo.pid
+            tail --pid="$pid" -n +1 -f demo.log
             wait "$pid"
         else
             .venv/bin/python -m unittest property_tracking.test_tracking -v
