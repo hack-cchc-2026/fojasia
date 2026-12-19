@@ -1,5 +1,5 @@
 [Unit]
-Description=Comprobar nuevas revisiones del frontend de FojasIA
+Description=Comprobar nuevas revisiones verificadas de CN-00
 
 [Timer]
 OnActiveSec=10s

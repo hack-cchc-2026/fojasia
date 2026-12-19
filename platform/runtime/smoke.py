@@ -3,7 +3,8 @@
 import json
 from os import environ
 import sys
-from urllib.error import HTTPError
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -37,6 +38,16 @@ def main():
     manager = "gestor"
     approver = "aprobador"
     reviewer = "profesional"
+    if "--wait" in sys.argv:
+        for _ in range(30):
+            try:
+                if request(FLOW + "/status")["status"] == "ok":
+                    break
+            except (AssertionError, URLError):
+                pass
+            time.sleep(1)
+        else:
+            raise AssertionError("La API de prueba no está lista")
     assert request(FLOW + "/status")["status"] == "ok"
     request(FLOW, status=401)
     request(FLOW + "/inscripcion", reviewer, method="POST", status=403)

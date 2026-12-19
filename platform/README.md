@@ -49,13 +49,18 @@ canal privado autorizado.
 
 ## Publicar en la VM existente
 
-Cada push a `main` ejecuta [Frontend CI]. Después de pasar las pruebas, la VM
-recoge los archivos de `platform/public/` desde el commit validado. El temporizador
-consulta GitHub aproximadamente cada dos minutos. Si `main` avanzó mientras se
-validaba una revisión, espera la de la nueva punta. La VM verifica por HTTPS que
-Caddy sirva la versión candidata y vuelve a la anterior si falla la comprobación.
-El pie de la página enlaza el commit publicado y su PR de merge cuando GitHub
-lo asocia con ese commit. Un push directo se identifica por su commit.
+Cada push a `main` ejecuta [FojasIA CI]. Tras validar el commit, el temporizador
+de Hetzner recoge sus archivos. Los cambios a la API, al agente o al gateway
+reconstruyen la imagen compartida de CN-00 y ejecutan un smoke con PostgreSQL
+efímero. Los cambios exclusivos de frontend actualizan el sitio sin reiniciar
+la API. Antes de instalar se comprueba que la revisión siga en la punta de
+`main`. [FojasIA CD] espera a que HTTPS confirme la revisión del frontend y la
+de la API y el agente. El pie enlaza ambas revisiones y el PR asociado a la
+publicación del frontend.
+
+Si falla la promoción, el temporizador restaura la imagen y el frontend
+anteriores. Para volver a probar un intento fallido, relanzar el CI del commit
+en GitHub. El temporizador consulta GitHub cada dos minutos cuando está libre.
 
 Para activar o actualizar el temporizador con autorización, ejecutar en
 `fojasia-mvp-app-01`, como administrador, desde el árbol del commit integrado.
@@ -67,10 +72,13 @@ journalctl -u fojasia-frontend-deploy.service -n 30 --no-pager
 readlink /var/lib/fojasia/frontend/current
 ```
 
-El publicador descarga únicamente los cinco activos que sirve Caddy. El
-publicador, sus unidades systemd y la configuración de Caddy requieren revisión
-e instalación administrativa. La VM usa la API pública de GitHub y no necesita
-una clave de despliegue en Actions. Para pausar nuevos despliegues, usar
+El CD reutiliza las dependencias privadas fijadas que ya se encuentran en la VM.
+Los cambios a Caddy, Compose, Dockerfile, aprovisionamiento y esquema requieren
+instalación administrativa. Después de instalarlos, volver a ejecutar
+`install-auto-publish.sh` para actualizar la base privada del CD. El despliegue
+automático usa la base persistente y los anclajes existentes. El entorno de
+prueba tiene sus propias credenciales y su propio volumen, que se elimina al
+terminar. Para pausar nuevos despliegues, usar
 `systemctl disable --now fojasia-frontend-deploy.timer`. Comprobar con
 `systemctl status fojasia-frontend-deploy.service` si hay una ejecución en curso.
 
@@ -83,7 +91,7 @@ publicación validada vuelve a incluir el pie con el PR y el commit.
 
 `/` y los activos se sirven desde el release versionado. La puesta en servicio
 de la API incluye validar PostgreSQL, RAG y la configuración de Caddy antes de
-activar la publicación automática del frontend integrado.
+activar la publicación automática de CN-00.
 
 En Hetzner, extraer el paquete privado en
 `/opt/fojasia/cn00/releases/<commit>` como administrador. Ejecutar
@@ -91,7 +99,8 @@ En Hetzner, extraer el paquete privado en
 ejecutar `bash platform/deploy/activate-cn00-edge.sh`. Tras verificar la API por
 HTTPS, instalar el publicador automático con `install-auto-publish.sh`. La base
 se conserva en el volumen de Compose y los originales en el estado privado de
-la VM. El publicador automático solo modifica los archivos de la interfaz.
+la VM. El publicador actualiza la interfaz y la imagen de aplicación usando
+el mismo volumen persistente.
 
 Para un anclaje autorizado, `python -m runtime.anchors` dentro del contenedor
 API exporta las dos solicitudes sintéticas asociadas al expediente revisado.
@@ -108,5 +117,6 @@ Mis propiedades con el seguimiento programado de FIA-052.
 [HTML de origen]: https://drive.google.com/file/d/1jgOqeUHaYyV6RA9blrXtcFxqViJTFOBc/view
 [Issue FIA-039]: https://github.com/hack-cchc-2026/fojasia/issues/13
 [Integración FIA-040]: https://github.com/hack-cchc-2026/fojasia/issues/18
-[Frontend CI]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/frontend-ci.yml
+[FojasIA CI]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/frontend-ci.yml
+[FojasIA CD]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/deploy-hetzner.yml
 [launcher de la demo]: ../web/property-demo/README.md

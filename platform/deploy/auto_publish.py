@@ -1,6 +1,7 @@
 """Publish the latest CI-verified static frontend from the public GitHub repo."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -22,6 +23,7 @@ ASSETS = ("index.html", "app.js", "delivery.js", "styles.css", "copia-sintetica.
 LIMIT = 2 * 1024 * 1024
 MARKER = b"<!-- FOJASIA_RELEASE -->Vista local<!-- /FOJASIA_RELEASE -->"
 SHA = re.compile(r"[0-9a-f]{40}")
+RELEASE_LINK = re.compile(r"releases/[0-9a-f]{40}(?:-ci|-stack)?")
 
 
 def download(url, headers=None):
@@ -94,18 +96,23 @@ def check_sources(directory):
 def release_assets(revision, pr):
     base_url = f"https://raw.githubusercontent.com/{REPOSITORY}/{revision}/platform/public"
     assets = {name: download(f"{base_url}/{name}") for name in ASSETS}
+    return render_assets(assets, revision, pr)
+
+
+def render_assets(assets, revision, pr, runtime=None):
     validate_assets(assets)
     source = f'<a href="{PROJECT}/pull/{pr}">PR #{pr}</a>' if pr else "Sin PR asociado"
     commit = f'<a href="{PROJECT}/commit/{revision}"><code>{revision[:8]}</code></a>'
-    assets["index.html"] = assets["index.html"].replace(
-        MARKER, f"Versión publicada · {source} · {commit}".encode("utf-8"),
-    )
+    label = f"Versión publicada · {source} · {commit}"
+    if runtime:
+        label += f' · API y agente <a href="{PROJECT}/commit/{runtime}"><code>{runtime[:8]}</code></a>'
+    assets["index.html"] = assets["index.html"].replace(MARKER, label.encode("utf-8"))
     return assets
 
 
 def read_current(frontend):
     target = (frontend / "current").readlink()
-    if not re.fullmatch(r"releases/[0-9a-f]{40}(?:-ci)?", str(target)):
+    if not RELEASE_LINK.fullmatch(str(target)):
         raise ValueError("La publicación anterior no está en releases/")
     if (frontend / target).is_symlink() or not (frontend / target).is_dir():
         raise ValueError("La publicación anterior no es un directorio de release válido")
@@ -136,20 +143,22 @@ def stage_release(release, assets):
         candidate.rename(release)
 
 
-def verify_https(assets):
+def https_get(path):
+    return subprocess.run([
+        "/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "8",
+        "--noproxy", "*", "--resolve", f"{SITE}:443:127.0.0.1", f"https://{SITE}{path}",
+    ], capture_output=True, check=True).stdout
+
+
+def verify_https(assets, runtime=None):
     paths = {"/" if name == "index.html" else f"/{name}": value for name, value in assets.items()}
     paths["/infra-healthz"] = b"FojasIA PRE infrastructure only"
 
-    def get(path):
-        return subprocess.run([
-            "/usr/bin/curl", "--fail", "--silent", "--show-error", "--max-time", "8",
-            "--noproxy", "*", "--resolve", f"{SITE}:443:127.0.0.1", f"https://{SITE}{path}",
-        ], capture_output=True, check=True).stdout
-
     for path, expected in paths.items():
-        if get(path) != expected:
+        if https_get(path) != expected:
             raise ValueError(f"Caddy sirve contenido inesperado en {path}")
-    if json.loads(get("/v1/cn-00/status")).get("status") != "ok":
+    status = json.loads(https_get("/v1/cn-00/status"))
+    if status.get("status") != "ok" or (runtime and status.get("revision") != runtime):
         raise ValueError("La API integrada de CN-00 no está lista")
 
 
@@ -180,6 +189,21 @@ def publish_latest(frontend):
     print(f"Publicado {revision}, PR={pr}, GitHub Actions={run['id']}, HTTPS=https://{SITE}/")
 
 
+@contextmanager
+def lockfile(path):
+    descriptor = os.open(path, os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(descriptor, "r+") as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1:
+            raise ValueError("El archivo de bloqueo debe ser un archivo local de root")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", type=Path, help="validar el directorio público sin publicar")
@@ -188,16 +212,9 @@ def main():
         check_sources(args.check)
         return
 
-    descriptor = os.open(LOCK, os.O_NOFOLLOW | os.O_CREAT | os.O_RDWR, 0o600)
-    with os.fdopen(descriptor, "r+") as lock:
-        info = os.fstat(lock.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1:
-            raise ValueError("El archivo de bloqueo debe ser un archivo local de root")
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return
-        publish_latest(FRONTEND)
+    with lockfile(LOCK) as acquired:
+        if acquired:
+            publish_latest(FRONTEND)
 
 
 if __name__ == "__main__":
