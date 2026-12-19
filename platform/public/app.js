@@ -30,11 +30,11 @@
   const outcomes = {match: "Coincide", mismatch: "No coincide", not_verifiable: "No verificable"};
   const verificationNotes = {
     REGISTRATION_PENDING: "Pendiente de confirmación.",
-    RECEIPT_UNAVAILABLE: "Evidencia no registrada.",
+    RECEIPT_UNAVAILABLE: "Recibo no disponible.",
     EVIDENCE_UNREGISTERED: "Evidencia no registrada.",
     ORIGIN_UNKNOWN: "Origen inválido o desconocido.",
     ORIGIN_INCOMPLETE: "Origen inválido o desconocido.",
-    EVIDENCE_MISMATCH: "Origen inválido o desconocido.",
+    EVIDENCE_MISMATCH: "La evidencia persistida no corresponde a este documento.",
     RPC_TIMEOUT: "No verificable por un error de infraestructura.",
     RPC_UNAVAILABLE: "No verificable por un error de infraestructura.",
     RPC_HTTP_ERROR: "No verificable por un error de infraestructura.",
@@ -239,8 +239,12 @@
       return `<p>Sin confirmación verificable del anclaje.${note ? " " + escape(note) : ""}</p>`;
     }
     const registered = result.registeredAt || result.receipt?.registeredAt;
+    const deploymentLabel = result.deploymentKind === "institutional" ? "Despliegue institucional"
+      : result.deploymentKind === "historical" ? "Despliegue histórico" : "Origen informado por el servidor";
     return `<dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${result.chainId})</dd>
       <dt>Entorno</dt><dd>Pruebas · ${escape(result.environment || "fuji-c-chain")}</dd>
+      <dt>Despliegue</dt><dd>${escape(deploymentLabel)}</dd>
+      ${result.rpcProfileId ? `<dt>Perfil de lectura</dt><dd><code>${escape(result.rpcProfileId)}</code></dd>` : ""}
       <dt>DocumentRegistry</dt><dd><code>${escape(result.contractAddress)}</code></dd>
       <dt>Transacción</dt><dd><code>${escape(result.txHash)}</code></dd>
       <dt>Bloque</dt><dd>${escape(result.receipt?.blockNumber)}</dd>

@@ -230,7 +230,8 @@ class NavigationTest(unittest.TestCase):
         result = {"status": "received", "document": {"version": 2, "sha256": "a" * 64},
                   "verification": {"status": "match", "chainId": 43113, "contractAddress": "0x" + "c" * 40,
                                    "txHash": tx_hash, "receipt": {"blockNumber": 123},
-                                   "environment": "fuji-c-chain", "documentVersion": 2}}
+                                   "environment": "fuji-c-chain", "documentVersion": 2,
+                                   "deploymentKind": "historical", "rpcProfileId": "fuji-c-chain"}}
         self.page.route("**/v1/cn-00/recepcion/evidencia", lambda route: route.fulfill(json=result))
         self.page.goto(self.base + "#cn-00/recepcion")
         self.open_case()
@@ -238,6 +239,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Documento versión 2", exact=False)).to_be_visible()
         expect(self.page.get_by_text("Pruebas · fuji-c-chain", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Despliegue histórico", exact=True)).to_be_visible()
         transaction = self.page.get_by_role("link", name="Abrir transacción en Fuji")
         expect(transaction).to_have_attribute("href", f"https://testnet.snowtrace.io/tx/{tx_hash}")
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
@@ -336,7 +338,8 @@ class NavigationTest(unittest.TestCase):
             route.fulfill(json={"status": "match" if candidate == digest else "mismatch",
                                 "chainId": 43113, "contractAddress": "0x" + "c" * 40,
                                 "txHash": transaction, "receipt": {"blockNumber": 123},
-                                "environment": "fuji-c-chain", "documentVersion": 1})
+                                "environment": "fuji-c-chain", "documentVersion": 1,
+                                "deploymentKind": "institutional", "rpcProfileId": "fuji-fojasia-institutional"})
 
         self.page.route("**/v1/cn-00/verify", verify)
         self.page.goto(self.base + "#cn-00/aprobacion")
@@ -347,6 +350,7 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("link", name="Verificar en Fuji").click()
         self.page.get_by_role("button", name="Verificar original").click()
         expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
         expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
             "href", f"https://testnet.snowtrace.io/tx/{transaction}")
         self.page.get_by_label("Copia del manifiesto").set_input_files(
@@ -359,6 +363,7 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("button", name="Verificar original").click()
         expect(self.page.get_by_text("No verificable", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Pendiente de confirmación.", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Evidencia no registrada.", exact=True)).to_have_count(0)
         expect(self.page.get_by_text("No coincide", exact=True)).to_have_count(0)
         expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_count(0)
         self.assertEqual(list(verification_requests), [])

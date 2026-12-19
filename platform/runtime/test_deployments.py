@@ -143,6 +143,32 @@ class DeploymentCatalogTests(unittest.TestCase):
         self.assertIn('def verify_manifest(body: Candidate, actor: Principal = Depends(principal)):', source)
         self.assertIn("identity.authenticate", source)
 
+    def test_f01_receipt_unavailable_is_not_unregistered_or_mismatch(self):
+        self.write_proof(historical_proof())
+        runner = FakeRunner({"status": "not_verifiable", "reason": "RECEIPT_UNAVAILABLE"}, code=2)
+        result = verify_proof(HISTORICAL_EVIDENCE, HISTORICAL_EVIDENCE["sha256"],
+                              proofs_dir=self.proofs, runner=runner, catalog=self.catalog)
+        self.assertEqual(result["status"], "not_verifiable")
+        self.assertEqual(result["reason"], "RECEIPT_UNAVAILABLE")
+        public = (PUBLIC / "app.js").read_text()
+        self.assertIn('RECEIPT_UNAVAILABLE: "Recibo no disponible."', public)
+        self.assertNotIn('RECEIPT_UNAVAILABLE: "Evidencia no registrada."', public)
+        self.assertIn('REGISTRATION_PENDING: "Pendiente de confirmación."', public)
+        self.assertIn('ORIGIN_UNKNOWN: "Origen inválido o desconocido."', public)
+
+    def test_f01_pending_unregistered_and_mismatch_remain_distinct(self):
+        self.write_proof(historical_proof())
+        pending = verify_proof(HISTORICAL_EVIDENCE, HISTORICAL_EVIDENCE["sha256"], proofs_dir=self.proofs,
+                               runner=FakeRunner({"status": "not_verifiable", "reason": "REGISTRATION_PENDING"}, code=2),
+                               catalog=self.catalog)
+        missing = verify_proof(HISTORICAL_EVIDENCE | {"reference": "ev-" + "c" * 32}, "d" * 64,
+                               proofs_dir=self.proofs, runner=FakeRunner({"status": "match"}), catalog=self.catalog)
+        mismatch = verify_proof(HISTORICAL_EVIDENCE, "b" * 64, proofs_dir=self.proofs,
+                                runner=FakeRunner({"status": "mismatch"}, code=3), catalog=self.catalog)
+        self.assertEqual(pending["reason"], "REGISTRATION_PENDING")
+        self.assertEqual(missing, {"status": "not_verifiable", "reason": "EVIDENCE_UNREGISTERED"})
+        self.assertEqual(mismatch["status"], "mismatch")
+
     def test_t07_rpc_failure_is_not_presented_as_mismatch(self):
         self.write_proof(historical_proof())
         runner = FakeRunner({"status": "not_verifiable", "reason": "RPC_UNAVAILABLE"}, code=2)
@@ -172,6 +198,10 @@ class DeploymentCatalogTests(unittest.TestCase):
         self.assertIn('POST", body: {sha256}', public)
         self.assertIn("/recepcion/evidencia", public)
         self.assertIn("result.contractAddress", public)
+        self.assertIn("result.deploymentKind", public)
+        self.assertIn("result.rpcProfileId", public)
+        self.assertIn("Despliegue institucional", public)
+        self.assertIn("Despliegue histórico", public)
 
     def test_t10_active_profile_remains_fuji_c_chain(self):
         profiles = json.loads((GATEWAY / "config/profiles.json").read_text())
