@@ -198,6 +198,13 @@ El lector rotula los portales ficticios como simulación. La validación de la
 secuencia oficial en TGR se registra en [#157](https://github.com/hack-cchc-2026/fojasia/issues/157)
 y requiere los permisos de [FIA-054 #93](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
+El 19/12/2026 se instaló la revisión `1e78cf18282111aaf89410cf257fd8ff57962e19`
+en la API, el frontend y el lector privado de Hetzner. Chromium verificó en
+HTTPS las tres columnas de una sesión autorizada. El lector emitió los pasos
+del portal ficticio de TGR con dos vistas sanitizadas y el resultado simulado.
+La prueba de un recorrido oficial requiere el vínculo pendiente de #178.
+[Evidencia de la instalación](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7872028798).
+
 ### Avalúo del SII y comprobación asistida de CBR de Buin
 
 La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
