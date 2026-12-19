@@ -44,7 +44,7 @@ jobs:
                       and f'href="{commit}{expected}"' in html
                       and f'API y agente <a href="{commit}{runtime}"' in html):
                       with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
-                          summary.write(f'Frontend \`{expected}\` · API y agente \`{runtime}\`\n')
+                          summary.write(f'Frontend `{expected}` · API y agente `{runtime}`\n')
                       break
               except (OSError, ValueError):
                   pass
