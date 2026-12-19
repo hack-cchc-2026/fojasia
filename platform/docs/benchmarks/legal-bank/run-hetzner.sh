@@ -6,7 +6,7 @@ repo=$(cd -- "$here/../../../.." && pwd)
 sources=$(cd -- "${1:?Indica el directorio con las ocho copias verificadas}" && pwd)
 socket=${FOJASIA_SSH_CONTROL_SOCKET:?Indica la sesión SSH autorizada de Hetzner}
 profile=${2:-approved}
-case "$profile" in approved|candidate) ;; *) exit 2 ;; esac
+case "$profile" in approved|candidate|candidate-review) ;; *) exit 2 ;; esac
 rag_repo=${RAG_CHECKOUT:-"$repo/../cchdc-agent"}
 review_revision=c3a1193d8c93a9a08edc8130d72ba3703fcb17fa
 runtime_revision=6403e009791e3f6271efe83e58f71a3630d8c75b
@@ -32,7 +32,7 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$bundle" -cf - . |
     set -eu
     umask 077
     stage=$(mktemp -d /tmp/fojasia-legal-hetzner.XXXXXX)
-    tar -xf - -C "$stage"
+    tar --no-overwrite-dir -xf - -C "$stage"
     nohup bash -c '\''bash "$1/run.sh" "$1" "$2"; status=$?; printf "%s
 " "$status" > "$1/exit"; exit "$status"'\'' \
       -- "$stage" "$profile" </dev/null >"$stage/run.log" 2>&1 &

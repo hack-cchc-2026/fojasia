@@ -18,7 +18,7 @@ from fojasia_rag.assets import MODEL, checked
 from fojasia_rag.core import Query, RetrievalError
 from fojasia_rag.embedding import E5Onnx
 from fojasia_rag.langchain_adapter import run_chain
-from legal_candidate import PASSAGES, fragment, plan
+from legal_candidate import PASSAGES, fragment, plan, review_context
 from legal_profile import citation, retrieve_approved
 from runtime.rag_retrieval import retrieve_document
 
@@ -173,6 +173,11 @@ def evaluate(reader, bank, provider, fetch, *, include_evidence=False):
                     record["decisionReason"] = retrieval["grounded"]
                     if retrieval["grounded"]:
                         record["inferenceInput"]["abstentionReason"] = retrieval["grounded"]
+                        record["reviewInstruction"] = retrieval.get("reviewInstruction")
+                        record["reviewReferences"] = [
+                            {key: cite[key] for key in ("source", "version", "page", "chunkSha256")}
+                            for cite in retrieval.get("reviewReferences", [])
+                        ]
         record["latencyMs"] = round((perf_counter() - started) * 1000, 3)
         reports.append(record)
     try:
@@ -222,18 +227,28 @@ def main():
         def fetch(connection, query, embedding):
             if curated is None:
                 return retrieve_approved(connection, query, embedding, model=REVISION, sources=sources, fragments=fragments)
+
+            def passages_for(topics):
+                found = []
+                for topic in topics:
+                    passage = PASSAGES[topic]
+                    result = retrieve_approved(
+                        connection, replace(query, source=passage.source, top_k=1), embedding,
+                        model=REVISION, sources=sources, fragments=fragments, passage=curated[topic],
+                    )
+                    if result["citations"]:
+                        found.append(result["citations"][0] | {"label": passage.label})
+                return found
+
             passages, reason = plan(query.text)
-            candidates = []
-            for topic in passages:
-                passage = PASSAGES[topic]
-                result = retrieve_approved(
-                    connection, replace(query, source=passage.source, top_k=1), embedding,
-                    model=REVISION, sources=sources, fragments=fragments, passage=curated[topic],
-                )
-                if not result["citations"]:
-                    return {"citations": [], "externalExecutionAllowed": False, "grounded": "missing_approved_passage"}
-                candidates.append(result["citations"][0] | {"label": passage.label})
-            return {"citations": candidates, "externalExecutionAllowed": False, "grounded": reason}
+            if reason:
+                context_topics, instruction = review_context(query.text, reason)
+                return {"citations": [], "externalExecutionAllowed": False, "grounded": reason,
+                        "reviewInstruction": instruction, "reviewReferences": passages_for(context_topics)}
+            candidates = passages_for(passages)
+            if len(candidates) != len(passages):
+                return {"citations": [], "externalExecutionAllowed": False, "grounded": "missing_approved_passage"}
+            return {"citations": candidates, "externalExecutionAllowed": False, "grounded": None}
     else:
         def fetch(connection, query, embedding):
             return retrieve_document(connection, query, embedding, model_revision=REVISION)

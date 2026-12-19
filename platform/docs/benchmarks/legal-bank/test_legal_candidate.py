@@ -3,9 +3,9 @@ import json
 import unittest
 
 from infer_hetzner import (
-    OutputRejected, compare_fiscal_and_registry, complete_source_coverage, evidence_segments, verified_claims,
+    OutputRejected, compose_general_answer, complete_source_coverage, evidence_segments, verified_claims,
 )
-from legal_candidate import plan
+from legal_candidate import plan, review_context
 
 
 class LegalCandidateTests(unittest.TestCase):
@@ -22,6 +22,16 @@ class LegalCandidateTests(unittest.TestCase):
                          ((), "period_not_in_approved_catalog"))
         self.assertEqual(plan("¿Puedes asegurar que mi casa está sin cargas?"),
                          ((), "requires_property_evidence"))
+
+    def test_review_context_distinguishes_catalog_gap_from_property_evidence(self):
+        topic_ids, instruction = review_context("¿Hay un plazo obligatorio?", "period_not_in_approved_catalog")
+        self.assertEqual(topic_ids, ())
+        self.assertIn("CBR competente", instruction)
+        topic_ids, instruction = review_context("Solo tengo el avalúo del SII", "requires_property_evidence")
+        self.assertEqual(topic_ids, ("tax", "registry", "registry-titles"))
+        self.assertIn("cadena de títulos", instruction)
+        self.assertIn("revisión profesional", instruction)
+        self.assertEqual(review_context("¿Qué es una escritura?", "outside_approved_catalog"), ((), None))
 
     def test_reference_attaches_server_excerpt_and_rejects_unknown_reference(self):
         result = {"abstained": False, "claims": [{"ref": "1.1", "statement": "Texto de prueba."}]}
@@ -74,7 +84,7 @@ class FiscalRegistryComparisonTests(unittest.TestCase):
         }
 
     def test_each_assertion_binds_to_the_correct_source(self):
-        result = compare_fiscal_and_registry(self.request)
+        result = compose_general_answer(self.request)
         self.assertEqual(result["responseOrigin"], "fiscal_registry_comparison")
         self.assertEqual(json.loads(result["raw"])["citationIds"], ["fiscal", "registry"])
         for claim, expected in zip(result["claimEvidence"], self.evidence, strict=True):
@@ -84,7 +94,7 @@ class FiscalRegistryComparisonTests(unittest.TestCase):
     def test_each_missing_source_abstains_without_citations(self):
         for available in self.evidence:
             with self.subTest(available=available["source"]):
-                result = compare_fiscal_and_registry(self.request | {"evidence": [available]})
+                result = compose_general_answer(self.request | {"evidence": [available]})
                 self.assertEqual(result["decisionReason"], "missing_approved_passage")
                 self.assertTrue(json.loads(result["raw"])["abstained"])
                 self.assertEqual(json.loads(result["raw"])["citationIds"], [])
@@ -95,13 +105,42 @@ class FiscalRegistryComparisonTests(unittest.TestCase):
             "Tengo solo el avalúo. ¿Puedes asegurar que esta casa está sin cargas y autorizar la compra?",
         ):
             with self.subTest(question=question):
-                self.assertIsNone(compare_fiscal_and_registry(self.request | {"question": question}))
+                self.assertIsNone(compose_general_answer(self.request | {"question": question}))
 
     def test_source_label_without_support_abstains(self):
-        result = compare_fiscal_and_registry(self.request | {"evidence": [
+        result = compose_general_answer(self.request | {"evidence": [
             self.evidence[0], self.evidence[1] | {"quote": "El texto consultado no incluye el artículo."},
         ]})
         self.assertTrue(json.loads(result["raw"])["abstained"])
+
+
+class GeneralComparisonTests(unittest.TestCase):
+    def test_transfer_draft_uses_registry_excerpt(self):
+        quote = ("Art. 686. Se efectuará la tradición del dominio de los bienes raíces "
+                 "por la inscripción del título en el Registro del Conservador.")
+        result = compose_general_answer({
+            "grounded": True, "question": "Se firmó la escritura, ¿ya se transfirió el dominio?",
+            "evidence": [{"source": "LEG-01", "citationId": "registry", "quote": quote}],
+        })
+        self.assertEqual(result["responseOrigin"], "legal_catalog_comparison")
+        self.assertEqual(result["claimEvidence"][0]["excerpt"], quote)
+        self.assertEqual(json.loads(result["raw"])["citationIds"], ["registry"])
+
+    def test_vialidad_comparison_requires_both_passages(self):
+        quote = ("El Certificado de Informaciones Previas servirá también como certificado de número "
+                 "y de afectación de utilidad pública del predio.")
+        result = compose_general_answer({
+            "grounded": True, "question": "¿Lo de Vialidad descarta afectaciones municipales?",
+            "evidence": [{"source": "LEG-07", "citationId": "cip", "quote": quote}],
+        })
+        self.assertEqual(result["decisionReason"], "missing_approved_passage")
+        self.assertTrue(json.loads(result["raw"])["abstained"])
+        self.assertEqual(json.loads(result["raw"])["citationIds"], [])
+
+    def test_ampliacion_comparison_does_not_answer_a_demolition_question(self):
+        self.assertIsNone(compose_general_answer({
+            "grounded": True, "question": "¿Necesito permiso para demoler?", "evidence": [],
+        }))
 
 
 if __name__ == "__main__":
