@@ -26,9 +26,11 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
+from .browser_lookup import fixture_lookup
+from .case_agent import build_agent
 from .deployments import load_catalog, verify_proof
 from .reception import reception_state
-from .workflow_plan import check_execution_tool, prepare_plan
+from .workflow_plan import check_execution_tool
 
 CASE = UUID("10000000-0000-4000-8000-000000000001")
 ORG = UUID("10000000-0000-4000-8000-000000000002")
@@ -199,12 +201,24 @@ def create_demo_app():
     def principal(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         return identity.authenticate(credentials.credentials if credentials else None)
 
+    browser_enabled = os.environ.get("FOJASIA_LOOKUP_FIXTURE") == "1"
+
+    def browser_disabled():
+        raise ApiError(503, "browser_lookup_unavailable")
+
+    def recover(scope):
+        return recover_evidence(scope, "certificado", connect_reader=reader,
+                                embed_question=lexical_features, model_revision=MODEL)
+
+    read_source = fixture_lookup(Path("/run/lookup-fixture-token").read_text().strip()) if browser_enabled else browser_disabled
+    run_agent = build_agent(recover, read_source)
+
+    def agent_scope(case):
+        return {"organizationId": str(case["organization_id"]), "id": str(case["id"]),
+                "workflowVersion": case["workflow_version"]}
+
     def proposal_for(case, document):
-        scope = {"organizationId": str(case["organization_id"]), "id": str(case["id"]),
-                 "workflowVersion": case["workflow_version"]}
-        result = recover_evidence(scope, "certificado", connect_reader=reader,
-                                  embed_question=lexical_features, model_revision=MODEL) if document else None
-        return prepare_plan(scope, document, result)
+        return run_agent("proposal", case=agent_scope(case), document=document)
 
     @app.get("/v1/cn-00/status")
     def status():
@@ -214,7 +228,8 @@ def create_demo_app():
         with reader(str(ORG), str(CASE)) as conn:
             if conn.execute("SELECT pre_rag.session_case()").fetchone() != (str(CASE),):
                 raise ApiError(503, "evidence_unavailable")
-        result = {"status": "ok", "database": "postgresql", "agent": "langchain-core", "synthetic": True}
+        result = {"status": "ok", "database": "postgresql", "agent": "langchain-core",
+                  "orchestration": "langgraph", "synthetic": True}
         if REVISION_FILE.is_file():
             result["revision"] = REVISION_FILE.read_text().strip()
         return result
@@ -231,7 +246,7 @@ def create_demo_app():
         return {
             "id": CASE, "reference": "FJ-0001", "workflowVersion": case["workflow_version"],
             "role": next(iter(actor.roles)), "synthetic": True, "document": document,
-            "approval": approval, "review": review, "timeline": timeline,
+            "approval": approval, "review": review, "timeline": timeline, "browserLookup": browser_enabled,
             "receptionStatus": reception_state(case, document, approval, review),
             "checklist": [
                 {"label": "Inscripción CBR de prueba", "status": "Disponible" if document else "Pendiente", "owner": "Gestor documental"},
@@ -262,6 +277,13 @@ def create_demo_app():
     def read_tool_block(actor: Principal = Depends(principal)):
         case = service.get_case(actor, CASE)
         return check_execution_tool(case)
+
+    @app.post("/v1/cn-00/fuentes/prueba")
+    def preview_browser_lookup(actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            case = service.access(conn, actor, CASE)
+        return run_agent("source", case=agent_scope(case))
 
     @app.post("/v1/cn-00/propuesta")
     def request_approval(idempotency_key: UUID = Header(), actor: Principal = Depends(principal)):

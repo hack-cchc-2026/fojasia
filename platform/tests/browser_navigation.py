@@ -298,6 +298,29 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("link", name="SII", exact=True)).to_be_visible()
         expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
 
+    def test_agent_browser_action_labels_simulation_and_clears_previous_result_on_failure(self):
+        self.case["browserLookup"] = True
+        responses = iter((
+            {"status": "ok", "amountClp": 12_345_678, "observedAt": "2026-12-19T09:00:00Z"},
+            {"status": "source_unavailable"},
+        ))
+
+        def preview(route):
+            self.assertEqual(route.request.method, "POST")
+            self.assertIsNone(route.request.post_data)
+            route.fulfill(json=next(responses))
+
+        self.page.route("**/v1/cn-00/fuentes/prueba", preview)
+        self.page.goto(self.base + "#cn-00/solicitud")
+        self.open_case()
+        action = self.page.get_by_role("button", name="Consultar fuente de prueba con el agente")
+        action.click()
+        expect(self.page.get_by_text("Simulación · Portal ficticio SII")).to_be_visible()
+        expect(self.page.get_by_text("12.345.678", exact=False)).to_be_visible()
+        action.click()
+        expect(self.page.get_by_text("La fuente de prueba no está disponible", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("12.345.678", exact=False)).to_have_count(0)
+
     def test_approval_history_names_rejection_and_keeps_its_document_version(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.case["timeline"] = [

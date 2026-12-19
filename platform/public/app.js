@@ -59,6 +59,7 @@
   let verification = null;
   let receiptEvidence = null;
   let draftProposal = null;
+  let sourcePreview = null;
   let toolBlock = null;
   let proposalKey = null;
   let query = "";
@@ -105,6 +106,7 @@
   async function refresh() {
     dossier = await (await api(route)).json();
     draftProposal = null;
+    sourcePreview = null;
     receiptEvidence = null;
   }
 
@@ -176,7 +178,23 @@
           <span class="badge orange">Intervención humana</span><p>El índice requiere un control interactivo. La coincidencia registral sigue pendiente.</p></li>
         <li class="delivery-item"><strong><a href="https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/" rel="noreferrer">TGR</a></strong>
           <span class="badge neutral">Lectura asistida</span><p>Se comprobó la disponibilidad del certificado. La revisión de deuda sigue pendiente.</p></li>
-      </ul>`);
+      </ul>${dossier.browserLookup ? button("Consultar fuente de prueba con el agente", "preview-source") : ""}
+      ${renderSourcePreview()}`);
+  }
+
+  function renderSourcePreview() {
+    if (!sourcePreview) return "";
+    const summary = {
+      not_found: "El portal de prueba indicó que no encontró el predio.",
+      manual_required: "La consulta requiere intervención de un operador.",
+      layout_changed: "El flujo no pudo confirmar el resultado. Revisa el portal con un operador.",
+      source_unavailable: "La fuente de prueba no está disponible. Vuelve a intentar más tarde.",
+    };
+    const result = sourcePreview.status === "ok"
+      ? `Avalúo de prueba · ${currency.format(sourcePreview.amountClp)} CLP. ${eventDate.format(new Date(sourcePreview.observedAt))}`
+      : summary[sourcePreview.status] ?? summary.source_unavailable;
+    return `<div class="callout info" role="status"><div>
+      <p><strong>Simulación · Portal ficticio SII</strong></p><p>${escape(result)}</p></div></div>`;
   }
 
   function timeline() {
@@ -412,6 +430,7 @@
       verification = null;
       receiptEvidence = null;
       draftProposal = null;
+      sourcePreview = null;
       toolBlock = null;
       proposalKey = null;
       query = "";
@@ -442,6 +461,11 @@
       }
       if (action === "preview-proposal") {
         draftProposal = await (await api(route + "/propuesta")).json();
+        return;
+      }
+      if (action === "preview-source") {
+        sourcePreview = null;
+        sourcePreview = await (await api(route + "/fuentes/prueba", {method: "POST"})).json();
         return;
       }
       if (action === "check-agent-block") {
