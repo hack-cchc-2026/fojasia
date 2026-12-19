@@ -267,3 +267,17 @@ En PostgreSQL temporal se revoca primero la guía del SII y después el
 artículo registral, restaurando cada fuente al terminar su control. Las
 dos consultas deben abstenerse sin citas. RAG-10 conserva el control
 que impide afirmar el estado de un inmueble sin su evidencia registral.
+
+El [informe sanitizado de Hetzner](results-rag04-hetzner-2026-12-19.json)
+registra RAG-04 y sus dos variantes con dos afirmaciones y dos fuentes
+completas. En los dos ensayos con una fuente revocada hubo abstención
+sin citas. RAG-10 conservó su abstención y las ocho reformulaciones
+cumplieron el estado y cobertura esperados. El banco original recuperó
+y citó todas las fuentes esperadas en 8/8 casos positivos, y aprobó 2/2
+casos de abstención. Se mantuvieron los 26 rechazos de citas alteradas,
+el aislamiento por expediente y la salud de CN-00 en la misma revisión.
+
+La prueba confirma la comparación fiscal y registral con sus pasajes
+aprobados. En el banco completo, 4/8 positivos reunieron todas las señales
+automáticas de contenido. Los demás casos todavía requieren revisión
+de sus afirmaciones. El perfil jurídico continúa en el entorno de ensayo.

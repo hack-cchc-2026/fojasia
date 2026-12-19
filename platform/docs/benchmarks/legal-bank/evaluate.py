@@ -247,12 +247,14 @@ def main():
             with psycopg.connect(**dsn, user="postgres", password=admin_password, autocommit=True) as admin:
                 for case_id, source in (("MISSING-SII", "INST-04"), ("MISSING-REGISTRY", "LEG-01")):
                     update = "UPDATE pre_rag.sources SET revoked=%s WHERE tenant=%s AND case_id=%s AND source=%s"
-                    assert admin.execute(update, (True, *SCOPE, source)).rowcount == 1
+                    revoked = admin.execute(update, (True, *SCOPE, source))
+                    assert revoked.rowcount == 1
                     try:
                         withheld = [{"id": case_id, "query": fiscal, "sourceIds": [], "expectedOutcome": "abstained"}]
                         reports.extend(evaluate(reader, withheld, provider, fetch, include_evidence=options.include_evidence))
                     finally:
-                        assert admin.execute(update, (False, *SCOPE, source)).rowcount == 1
+                        restored = admin.execute(update, (False, *SCOPE, source))
+                        assert restored.rowcount == 1
     print(json.dumps({"environment": f"disposable {options.environment}", "profile": options.profile, "modelRevision": REVISION,
                       "lockSha256": hashlib.sha256(manifest).hexdigest(), **metrics,
                       "distinctScopeDenied": True, "tamperedCitationsDenied": controls, "attempted": len(reports),
