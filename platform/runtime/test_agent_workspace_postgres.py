@@ -171,7 +171,12 @@ class WorkspacePostgresTest(TestCase):
 
         with TestClient(server.create_demo_app()) as client:
             response = client.get(route, headers=gestor).json()
-            self.assertEqual(response["steps"], changed["steps"])
+            self.assertTrue(changed["steps"][0]["certificateReady"])
+            self.assertEqual(response["steps"], [
+                {key: value for key, value in item.items() if key != "certificateReady"}
+                for item in changed["steps"]
+            ])
+            self.assertEqual(client.get(f"{route}/pasos/{step['id']}/certificado", headers=gestor).status_code, 404)
             self.assertIsNone(response["preview"])
             self.assertEqual(response["browserFrames"], {})
         with server.db("cn00_api") as connection:
