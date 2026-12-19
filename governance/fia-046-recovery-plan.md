@@ -31,3 +31,5 @@
 - No ejecutar escrituras Fuji.
 - No activar `FOJASIA_PARTICIPANT_OPS` en producción.
 - No presentar Anvil o simulación como transacciones Fuji reales.
+- No afirmar validación completa de `chainId` por transacción hasta cerrar la
+  limitación del adaptador `tx` documentada en la matriz de freeze.

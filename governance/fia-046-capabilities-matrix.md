@@ -19,3 +19,5 @@
 | Participant ops / firma R4 | **Desactivado** prod | `participantOps=false` | Habilitar solo en ensayo |
 | E2E Anvil R4.3.1 | **Simulado** local | test_participant_ops_anvil | No Fuji |
 | E2E Fuji escrituras | **Pendiente** | planHash fijado | CTO + firmante |
+| Validación `tx` / `chainId` en adaptador | **Parcial** | `checkChain(43113)` + tests R4.3.1 | `chainId` en respuesta `tx` aún constante; pendiente antes de Fuji |
+| Aislamiento conciliaciones tardías (intentos distintos) | **Parcial** | H01 tests | Endurecimiento pendiente con firmante Fuji real |

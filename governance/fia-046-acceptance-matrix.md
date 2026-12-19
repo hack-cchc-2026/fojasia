@@ -18,7 +18,7 @@ No cierra issues. Asigna responsables según criterio publicado en GitHub.
 | R4.3.1 H01–H03 en código | **Integrado** | PR #159, docs R4.3.1 | — |
 | Escrituras Fuji en producción | **Bloqueado** (esperado) | `participantOps=false` | CTO para autorización |
 | Front/back sin perder histórico | **Cumplido** | lecturas + UI | — |
-| Cierre #80 | **Pendiente** | Falta E2E Fuji real y firma | Equipo + CTO |
+| Cierre #80 | **Pendiente** | Falta E2E Fuji real, firma y cierre de limitaciones `tx`/conciliación | Equipo + CTO |
 
 ## [#31 — FIA-045 Dos ensayos E2E Core Wallet](https://github.com/hack-cchc-2026/fojasia/issues/31)
 

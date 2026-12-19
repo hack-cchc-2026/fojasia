@@ -17,7 +17,7 @@ escrituras Fuji deshabilitadas y `participantOps=false` en producción.
 | CI post-merge | SUCCESS | [run 50502254615](https://github.com/hack-cchc-2026/fojasia/actions/runs/50502254615) |
 | CD Hetzner post-merge | SUCCESS | [run 50502357337](https://github.com/hack-cchc-2026/fojasia/actions/runs/50502357337) |
 | Contrato administrativo CD | Sin cambios en R4.3.1 | `.github/workflows/deploy-hetzner.yml` intacto |
-| Rollback operativo | `platform/deploy/release_stack.py` (`recover` / `promotion.json`) | [procedimiento Hetzner](../platform/docs/fia-080-r4-2-hetzner.md) |
+| Rollback operativo | `platform/deploy/release_stack.py` (`recover` / `promotion.json`) | [procedimiento Hetzner](../../platform/docs/fia-080-r4-2-hetzner.md) |
 
 ## Perfil, plan y puertas de escritura
 
@@ -95,8 +95,8 @@ Pruebas: `runtime.test_participant_ops_anvil.py`,
 | Firmante institucional Fuji | **No habilitado** |
 | Escrituras Fuji en producción | **Bloqueadas** |
 | Vinculación estricta reserva ↔ parámetros efectivos del firmante Fuji | Limitación conocida hasta habilitar firmante y recorrido Fuji |
-| `chainId` efectivo en ejecución Fuji | Validado en código (43113); falta evidencia de tx Fuji reales |
-| Conciliaciones tardías entre intentos distintos | Aislamiento cubierto en tests; falta estrés Fuji real |
+| `chainId` efectivo y comando `tx` del adaptador | El RPC se contrasta con **43113** (`checkChain`); la respuesta `tx` devuelve hoy `chainId: 43113` como **constante** en `participant-ops.mjs`, no el valor observado de la transacción. La validación efectiva de identidad de tx contra Fuji queda **pendiente** antes de habilitar escrituras. |
+| Conciliaciones tardías entre intentos distintos | R4.3.1 reduce el riesgo en tests unitarios/Anvil; el **aislamiento completo** ante RPC tardío entre intentos **diferentes** permanece **pendiente de endurecimiento** antes de habilitar el firmante real. |
 
 ## Demo P0 (CN-00 / FJ-0001)
 
