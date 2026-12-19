@@ -44,7 +44,7 @@
   const officialPortals = {
     sii: {label: "SII · Avalúo fiscal", url: "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"},
     tgr: {label: "TGR · Certificado de contribuciones", url: "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"},
-    cbr: {label: "CBR de Buin · Índice de propiedad", url: "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"},
+    cbr: {label: "CBR Buin–Paine · Índice de propiedad", url: "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"},
   };
   const productMenu = [["agente", "Agente"], ["mis-propiedades", "Propiedades"], ["cero-reparo", "Cero Reparo"], ["llaves", "Llaves"]];
   const sampleDocuments = [
@@ -102,15 +102,10 @@
   let assessmentQuery = null;
   let assessment = null;
   let assessmentNavigation = null;
-  let pendingPublicTools = [];
-  let publicRequestedTool = null;
   let browserSelection = null;
   let liveBrowser = null;
   let showPublicBrowser = false;
-  let publicDraft = "";
   let publicParcel = {};
-  let publicMessages = [];
-  let awaitingParcel = false;
   let publicFuji = null;
   let fujiLoading = false;
   let serviceStatus = "Comprobando conexión…";
@@ -128,8 +123,7 @@
   let siiEvidence = null;
   let conversationState = null;
   let conversationPoll = null;
-  let conversationDraft = "";
-  let conversationRequest = null;
+  let diagnosisRequest = null;
   let toolBlock = null;
   let proposalKey = null;
   let query = "";
@@ -259,8 +253,6 @@
     ${feedback}${renderConversationPanels()}
     <div class="product-grid">
       <section class="product-stack" aria-label="Antecedentes y evidencia">
-        ${showingCaseConversation() ? section("Consultar avalúo fiscal", renderAssessmentForm() + renderAssessmentResult()) : ""}
-        ${dossier ? renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup() : ""}
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
@@ -299,7 +291,7 @@
     return `<div class="assessment-result" role="status">
         ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
           : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
-        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
+        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">${assessment.status === "ok" ? "Obtener el PDF en el SII" : "Fuente oficial · SII"}</a>
           ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
         ${assessment.status === "ok" ? '<a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>' : ""}
       </div>`;
@@ -347,113 +339,41 @@
     }
   }
 
-  function addPublicMessage(kind, text, link = false, steps = [], workspaceLink = false) {
-    publicMessages = [...publicMessages, {kind, text, citations: [], link, steps, workspaceLink}].slice(-24);
-  }
-
-  function startPublicAssessment(parcel) {
+  function consultPropertyStatus(parcel) {
     publicParcel = {...parcel};
     assessmentQuery = parcel;
     assessment = null;
-    publicRequestedTool = null;
-    awaitingParcel = false;
-    showPublicBrowser = true;
-    assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+    assessmentNavigation = null;
     browserSelection = null;
     void perform(async () => {
+      if (showingCaseConversation()) {
+        if (diagnosisRequest?.role !== parcel.role || diagnosisRequest?.commune !== parcel.commune) {
+          diagnosisRequest = {...parcel, requestId: crypto.randomUUID()};
+        }
+        try {
+          conversationState = await (await api(route + "/conversacion/diagnostico", {
+            method: "POST", body: diagnosisRequest,
+          })).json();
+          showPublicBrowser = false;
+          diagnosisRequest = null;
+          return;
+        } catch (error) {
+          if (error.code !== "workspace_diagnosis_forbidden") throw error;
+          diagnosisRequest = null;
+        }
+      }
+      showPublicBrowser = true;
+      assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+      render();
       try {
         await consultAssessment();
       } catch (error) {
-        addPublicMessage("agent", explain(error));
+        assessment = {status: "source_unavailable"};
         throw error;
       } finally {
         assessmentNavigation.running = false;
       }
-      if (assessment.status === "ok") {
-        addPublicMessage("agent", `El SII informó ${currency.format(assessment.amountClp)} CLP para el rol ${parcel.role} de ${parcel.commune}.`, true);
-      } else {
-        addPublicMessage("agent", "La consulta terminó. Revisa el estado y el próximo paso en el panel central.", true);
-      }
     });
-  }
-
-  function askPublicGuidance(text, role, commune) {
-    const sameCommune = !commune || commune.toLocaleLowerCase("es-CL") === assessmentQuery?.commune.toLocaleLowerCase("es-CL");
-    const parcel = assessmentQuery && (!role || role === assessmentQuery.role) && sameCommune ? assessmentQuery : undefined;
-    void perform(async () => {
-      try {
-        const response = await api(route + "/orientacion-publica", {
-          method: "POST", body: {question: text, parcel}, authenticated: false,
-        });
-        const result = await response.json();
-        addPublicMessage("agent", result.answer, false, result.citations);
-      } catch (error) {
-        addPublicMessage("agent", explain(error));
-      }
-    });
-  }
-
-  function answerPublicMessage(text) {
-    publicDraft = "";
-    addPublicMessage("user", text);
-    const phrase = text.replace(/[¿?!.]+$/u, "").trim();
-    const role = phrase.match(/\b[0-9]{1,6}\s*-\s*[0-9]{1,6}\b/u)?.[0].replace(/\s+/g, "");
-    const communePattern = /^[\p{L} .'-]{3,80}$/u;
-    const commune = phrase.match(/\b(?:comuna\s+(?:de\s+)?|en\s+)([\p{L} .'-]{3,80})$/iu)?.[1].trim();
-    const asksLookup = role || /\b(?:aval[uú]o|cons[uú]lta[\p{L}]*|busc[\p{L}]*)\b/iu.test(phrase);
-    const asksSource = /\b(?:fuente|enlace|portal|de d[oó]nde)\b/iu.test(phrase);
-    const asksStrategy = /\b(?:compr(?:ar|a|aventa)|vender|reserv(?:ar|a)|ofert(?:ar|a)|dominio|(?:t[ií]tulos?|hipotecas?|grav[aá]menes|prohibiciones|contribuciones|deuda)|valor comercial|tasaci[oó]n)\b/iu.test(phrase);
-    const explanatory = /^\W*(?:c[oó]mo|qu[eé] (?:es|acredita|significa|documentos)|est[aá] disponible|d[oó]nde)\b/iu.test(phrase);
-    const request = /^\W*(?:y\s+(?:el|la)\s+|(?:el\s+)?certificado de contribuciones\b)/iu.test(phrase)
-      || /\b(?:consult\p{L}*|verific\p{L}*|revis\p{L}*|obt[eé]n\p{L}*|busc\p{L}*|solicit\p{L}*|descarg\p{L}*|saca\p{L}*)\b/iu.test(phrase);
-    const all = /\b(?:los tres tr[aá]mites|las tres consultas)\b/iu.test(phrase);
-    const privateTools = [
-      ["tgr", /\b(?:tgr|tesorer[ií]a|contribuciones)\b/iu],
-      ["cbr", /\b(?:cbr(?: de buin)?|conservador de buin|[íi]ndice de propiedad)\b/iu],
-    ].filter(([, pattern]) => all || pattern.test(phrase)).map(([tool]) => tool);
-    if (request && !explanatory && privateTools.length) {
-      pendingPublicTools = privateTools;
-      publicRequestedTool = privateTools[0];
-      const needed = privateTools.includes("cbr")
-        ? "Para el índice de Buin se requiere la foja, el número y el año de la inscripción vinculada al expediente."
-        : "Para el certificado de contribuciones necesito usar el predio autorizado del expediente.";
-      addPublicMessage("agent", `${needed} Abre tu enlace personal del área de trabajo para continuar la lectura.`, false, [], true);
-      if (all && publicParcel.role && publicParcel.commune) {
-        startPublicAssessment({role: publicParcel.role.trim(), commune: publicParcel.commune.trim()});
-      } else {
-        render();
-      }
-      return;
-    }
-    if (asksStrategy) {
-      askPublicGuidance(text, role, commune);
-      return;
-    }
-    if (asksSource && !role && !commune) {
-      addPublicMessage("agent", "La fuente de la consulta pública es el Servicio de Impuestos Internos.", true);
-    } else if (assessment?.status === "ok" && !role && !commune &&
-        /\b(?:cu[aá]nto|monto|valor|resultado)\b/iu.test(phrase)) {
-      addPublicMessage("agent", `La última lectura confirmada informó ${currency.format(assessment.amountClp)} CLP.`, true);
-    } else if (asksLookup || awaitingParcel) {
-      const communeReply = awaitingParcel && !role && !asksLookup && communePattern.test(phrase);
-      const sameRole = !role || role === publicParcel.role;
-      const parcel = {
-        role: role || (awaitingParcel || !commune ? publicParcel.role : undefined),
-        commune: commune || (communeReply ? phrase : (sameRole || awaitingParcel ? publicParcel.commune : undefined)),
-      };
-      const validRole = /^[0-9]{1,6}-[0-9]{1,6}$/.test(parcel.role ?? "") && parcel.role.split("-").every(part => Number(part) > 0);
-      if (validRole && communePattern.test(parcel.commune ?? "")) {
-        startPublicAssessment(parcel);
-        return;
-      }
-      publicParcel = parcel;
-      awaitingParcel = true;
-      addPublicMessage("agent", validRole ? "¿En qué comuna está el predio?" : "Indica el rol predial con guion y la comuna.");
-    } else {
-      askPublicGuidance(text, role, commune);
-      return;
-    }
-    render();
   }
 
   async function loadPublicFuji() {
@@ -900,7 +820,7 @@
   };
   const institutionalTitles = {
     tgr: "TGR · Consultar certificado de contribuciones",
-    cbr: "CBR de Buin · Consultar índice de propiedad",
+    cbr: "CBR Buin–Paine · Consultar índice de propiedad",
   };
   const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
   const canRecordBrowser = typeof MediaRecorder === "function" && typeof HTMLCanvasElement.prototype.captureStream === "function";
@@ -916,17 +836,13 @@
   }
 
   function renderConversationPanels() {
-    const hasCase = showingCaseConversation();
     return `<div class="conversation-grid">
-        <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Conversación</h3>
-          <div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite">${hasCase ? "" :
-            renderConversationMessages(publicMessages, "Pide un avalúo por rol y comuna o pregunta qué revisar antes de comprar.")}</div>
-          <form id="conversation-form" data-workspace="${hasCase}"><label class="field"><span>Mensaje al agente</span>
-            <textarea name="text" maxlength="256" required${hasCase ? "" : ' placeholder="Consulta el avalúo del rol 123-45 en Buin"'}>${escape(hasCase ? conversationDraft : publicDraft)}</textarea></label>
-            <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form>
-          ${hasCase ? "" : `<div class="conversation-assessment"><h4>Consultar avalúo fiscal</h4>${renderAssessmentForm()}</div>`}</section>
+        <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Consultar status</h3>
+          ${renderAssessmentForm()}</section>
         <section class="card agent-browser-panel" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
           <div id="conversation-interaction"></div>
+          <div id="sii-certificate"></div>
+          <div id="property-status" aria-live="polite"></div>
           <nav class="conversation-portals" aria-labelledby="conversation-portals-title">
             <h4 id="conversation-portals-title">Portales oficiales</h4>
             <ul>${Object.values(officialPortals).map(({label, url}) =>
@@ -937,39 +853,33 @@
       </div>`;
   }
 
-  function renderSiiCertificate(step) {
-    if (step.certificateReady) {
-      return button("Descargar certificado de avalúo SII", "conversation-certificate", false, step.id);
-    }
-    return `<p>PDF del certificado pendiente.</p>
-      ${button("Volver a buscar certificado SII", "conversation-execute", false, step.id)}`;
+  function renderSiiCertificate() {
+    if (!showingCaseConversation() || showPublicBrowser) return "";
+    const tasks = conversationState?.steps ?? [];
+    const step = tasks.find(item => item.tool === "sii" && item.status === "ok");
+    if (!step) return "";
+    return `<div class="assessment-result">${step.certificateReady
+      ? button("Descargar certificado de avalúo SII", "conversation-certificate", busy, step.id)
+      : `<p>PDF del certificado pendiente.</p><div class="rowflex wrap gap">
+        ${button("Volver a buscar certificado SII", "conversation-execute", busy || tasks.some(item => item.status === "running"), step.id)}
+        <a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Obtener el PDF en el SII</a></div>`}</div>`;
   }
 
   function agentResult(step) {
     if (!step) return "";
-    if (step.tool === "sii") {
-      const result = step.result;
-      return `${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
-        ${step.status === "ok" ? renderSiiCertificate(step) : ""}${renderSourceDetails(step)}`;
-    }
     const result = step.result;
     return `${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
       ${step.certificateReady ? button("Descargar certificado TGR", "conversation-certificate", false, step.id) : ""}
       ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady
         ? button("Obtener nueva copia TGR", "conversation-execute", false, step.id) : ""}
       ${step.tool === "cbr" && step.status === "ok" ? "<p>El índice confirmó una coincidencia para la inscripción autorizada.</p>" : ""}
-      ${renderSourceDetails(step)}`;
+      ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
+      ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
+      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
   }
 
   function currentBrowser() {
     if (!showingCaseConversation() || showPublicBrowser) {
-      if (publicRequestedTool) {
-        return {
-          portal: officialPortals[publicRequestedTool], title: institutionalTitles[publicRequestedTool], frames: {}, stages: [],
-          phase: "permission_required",
-          result: '<p>Continúa con el expediente autorizado. <a href="#area-de-trabajo">Área de trabajo</a></p>',
-        };
-      }
       return {
         run: assessmentQuery, frames: assessmentNavigation?.frames ?? {},
         portal: assessmentNavigation ? officialPortals.sii : null,
@@ -998,12 +908,6 @@
     };
   }
 
-  function renderSourceDetails(step) {
-    const result = step.result;
-    return `${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
-      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
-  }
-
   function updateBrowserPane() {
     const pane = app.querySelector("#conversation-interaction");
     if (!pane) {
@@ -1011,6 +915,13 @@
       return;
     }
     const view = currentBrowser();
+    const certificate = app.querySelector("#sii-certificate");
+    const nextCertificate = renderSiiCertificate();
+    if (certificate.innerHTML !== nextCertificate) certificate.innerHTML = nextCertificate;
+    const report = app.querySelector("#property-status");
+    const nextReport = renderPropertyStatus();
+    if (report.innerHTML !== nextReport) report.innerHTML = nextReport;
+    app.querySelector("#assessment-form button").disabled = busy || view.running;
     const stages = Object.keys(browserStages).filter(stage => view.frames[stage]);
     const selected = browserSelection && browserSelection.run === view.run && stages.includes(browserSelection.stage)
       ? browserSelection.stage : stages.at(-1);
@@ -1019,7 +930,7 @@
       : "Esta consulta no entregó una vista del portal.";
     if (view.running && pane.querySelector(".agent-live-screen") && liveBrowser?.run === view.run) {
       updateLiveBrowser(pane, view, state, selected);
-      updatePublicPlan(view, state);
+      updatePublicPlan(state);
       return;
     }
     if (!view.running) stopLiveBrowser();
@@ -1044,7 +955,7 @@
           ${canRecordBrowser ? '<button type="button" data-action="browser-record">Guardar video</button>' : ""}
         </div>` : ""}
       </div>${view.result}`;
-    updatePublicPlan(view, state);
+    updatePublicPlan(state);
     if (view.running) {
       updateLiveBrowser(pane, view, state, selected);
       return;
@@ -1064,14 +975,15 @@
     return createImageBitmap(new Blob([bytes], {type: "image/png"}));
   }
 
-  function updatePublicPlan(view, state) {
-    if (showingCaseConversation()) return;
+  function updatePublicPlan(state) {
+    if (showingCaseConversation() && !showPublicBrowser) return;
     const sii = assessmentNavigation ? `<li><strong>Avalúo fiscal · SII</strong>
-      <p>${escape(publicRequestedTool ? workspaceLabels[assessment?.status ?? assessmentNavigation.phase] : state)}</p>
+      <p>${escape(state)}</p>
       ${assessmentNavigation.stages.length ? `<ul>${assessmentNavigation.stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}</li>` : "";
-    const pending = pendingPublicTools.map(tool => `<li><strong>${institutionalTitles[tool]}</strong><p>Pendiente de expediente autorizado</p></li>`).join("");
-    app.querySelector("#conversation-plan").innerHTML = sii || pending ? `<ol class="timeline-list">${sii}${pending}</ol>`
-      : "<p>Aquí verás el avance de la consulta. Usa tu enlace personal del equipo para continuar un expediente.</p>";
+    const pending = ["tgr", "cbr"].map(tool => `<li><strong>${institutionalTitles[tool]}</strong>
+      <p>Requiere un predio vinculado al expediente.</p></li>`).join("");
+    app.querySelector("#conversation-plan").innerHTML = sii ? `<ol class="timeline-list">${sii}${pending}</ol>`
+      : "<p>Aquí verás el avance de SII, TGR y CBR.</p>";
   }
 
   function stopLiveBrowser() {
@@ -1194,17 +1106,40 @@
     }
   }
 
-  function renderConversationMessages(messages, guidance) {
-    return messages.length ? `<ol class="conversation-messages">${messages.map(item =>
-      `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
-       ${item.link ? `<a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Abrir portal del SII</a>` : ""}
-       ${item.workspaceLink ? '<a href="#area-de-trabajo">Abrir área de trabajo</a>' : ""}
-       ${item.steps?.length ? `<ol class="conversation-strategy">${item.steps.map(step => {
-         const official = /^https:\/\/www\.(?:sii\.cl|chileatiende\.gob\.cl)\//.test(step.officialUrl);
-         return `<li><p>${escape(step.action)}</p>${official ? `<a href="${escape(step.officialUrl)}" target="_blank" rel="noopener noreferrer">${escape(step.source)}</a>` : ""}</li>`;
-       }).join("")}</ol>` : ""}
-       ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
-      : `<p>${escape(guidance)}</p>`;
+  function renderInitialAssessment(checks) {
+    return `<ul aria-label="Antecedentes iniciales">${checks.map(check => {
+      const portal = officialPortals[check.tool];
+      return `<li><p><a href="${portal.url}" target="_blank" rel="noopener noreferrer">${portal.label}</a>
+        ${check.mode === "fixture" ? " · Simulación" : ""}
+        ${check.observedAt ? ` · ${escape(eventDate.format(new Date(check.observedAt)))}` : ""}</p>
+        <p>${escape(check.detail)}</p></li>`;
+    }).join("")}</ul>`;
+  }
+
+  function renderPropertyStatus() {
+    const diagnosis = showingCaseConversation() && !showPublicBrowser ? conversationState?.diagnosis : null;
+    if (!diagnosis && !assessment) return "";
+    if (diagnosis?.checks.some(check => check.status === "running")) return "";
+    const checks = diagnosis?.checks ?? [
+      {tool: "tgr", detail: "Certificado de contribuciones pendiente. Requiere un expediente autorizado."},
+      {tool: "cbr", detail: "Índice registral pendiente. Requiere foja, número y año vinculados al expediente."},
+    ];
+    const sii = diagnosis ? checks.find(check => check.tool === "sii") : assessment;
+    const tgr = checks.find(check => check.tool === "tgr");
+    const taxation = sii?.status === "not_found"
+      ? "Alerta predial. El SII no encontró el rol ingresado. Revisa el rol y la comuna."
+      : tgr?.status === "ok" ? "Deuda de contribuciones por verificar en el certificado de TGR."
+      : "Situación tributaria por confirmar con el certificado de TGR.";
+    const property = diagnosis ? `${diagnosis.parcel.commune} · Rol ${diagnosis.parcel.block}-${diagnosis.parcel.lot}`
+      : `${assessmentQuery.commune} · Rol ${assessmentQuery.role}`;
+    return `<section class="assessment-result" aria-label="Estado de la propiedad">
+      <h4>Estado de la propiedad</h4>
+      <p>${escape(property)}</p>
+      <dl class="property-status-details"><dt>Compra</dt><dd>Estudio de títulos pendiente.</dd>
+        <dt>Venta</dt><dd>Vigencia de dominio y gravámenes por verificar.</dd>
+        <dt>Situación tributaria</dt><dd>${taxation}</dd></dl>
+      ${renderInitialAssessment(checks)}
+    </section>`;
   }
 
   function conversationStepControls(item, active) {
@@ -1229,25 +1164,24 @@
   }
 
   function updateConversationPanels() {
-    const left = app.querySelector("#conversation-messages");
-    if (!left) return;
+    const plan = app.querySelector("#conversation-plan");
+    if (!plan || showPublicBrowser) return;
     if (!conversationState) {
-      left.textContent = "Cargando conversación…";
+      plan.textContent = "Aquí verás el avance de SII, TGR y CBR.";
       return;
     }
-    const {messages, steps: tasks, planVersion} = conversationState;
-    left.innerHTML = renderConversationMessages(messages, "Pregunta sobre el expediente o pide una consulta de TGR o SII.");
+    const {steps: tasks, planVersion} = conversationState;
     const active = tasks.find(item => item.status === "running");
     const applicable = tasks.filter(item => item.status !== "not_applicable");
     const completed = applicable.filter(item => item.status === "ok").length;
-    app.querySelector("#conversation-plan").innerHTML = tasks.length ? `
+    plan.innerHTML = tasks.length ? `
       <p>Plan ${escape(planVersion)} · ${completed} de ${applicable.length} completados</p>
       ${applicable.length ? `<progress class="agent-plan-progress" value="${completed}" max="${applicable.length}" aria-label="Lecturas completadas"></progress>` : ""}
       <ol class="timeline-list">${tasks.map(item => `<li><strong>${escape(item.title)}</strong>
          <p>${escape(workspaceLabels[item.status])}</p>
          ${item.events.length ? `<ul>${item.events.map(event => `<li>${escape(workspaceLabels[event.stage])}</li>`).join("")}</ul>` : ""}
          ${conversationStepControls(item, Boolean(active))}</li>`).join("")}</ol>`
-      : "<p>Las preguntas informativas aparecen en la conversación.</p>";
+      : "<p>Aquí verás el avance de SII, TGR y CBR.</p>";
   }
 
   async function loadConversation() {
@@ -1489,9 +1423,6 @@
   }
 
   function render() {
-    const previousComposer = document.activeElement?.matches("#conversation-form textarea") ? document.activeElement : null;
-    const previousMode = previousComposer?.form.dataset.workspace;
-    const selectionRange = previousComposer ? [previousComposer.selectionStart, previousComposer.selectionEnd] : null;
     const current = inDossier();
     const activeMenu = scenario === "consulta" ? "llaves" : productMenu.some(([id]) => id === scenario) ? scenario : "agente";
     const showScenarios = Object.hasOwn(scenarios, scenario) || scenario === "roadmap";
@@ -1535,22 +1466,9 @@
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
     app.querySelector(".demo-qr").prepend(publicDemoCanvas);
-    if (showingCaseConversation()) {
-      updateConversationPanels();
-    } else {
-      const log = app.querySelector("#conversation-messages .conversation-messages");
-      const latest = log?.lastElementChild;
-      if (latest && log.scrollHeight > log.clientHeight) {
-        log.scrollTop = latest.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
-      }
-    }
+    if (showingCaseConversation()) updateConversationPanels();
     updateBrowserPane();
     scheduleConversationPoll();
-    const composer = app.querySelector("#conversation-form textarea");
-    if (composer && selectionRange && composer.form.dataset.workspace === previousMode) {
-      composer.focus({preventScroll: true});
-      composer.setSelectionRange(...selectionRange);
-    }
   }
 
   function resetWorkspace() {
@@ -1564,8 +1482,7 @@
     sourcePreview = null;
     tgrPreview = null;
     siiEvidence = null;
-    conversationDraft = "";
-    conversationRequest = null;
+    diagnosisRequest = null;
     conversationState = null;
     showPublicBrowser = false;
     browserSelection = null;
@@ -1842,34 +1759,9 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
-    if (form.id === "conversation-form") {
-      const text = String(fields.get("text")).trim();
-      if (!text) return;
-      if (!showingCaseConversation()) {
-        answerPublicMessage(text);
-        return;
-      }
-      if (conversationRequest?.text !== text) conversationRequest = {text, id: crypto.randomUUID()};
-      const request = conversationRequest;
-      conversationDraft = "";
-      showPublicBrowser = false;
-      void perform(async () => {
-        try {
-          conversationState = await (await api(route + "/conversacion", {
-            method: "POST", body: {requestId: request.id, text: request.text, execute: true},
-          })).json();
-          conversationRequest = null;
-        } catch (error) {
-          conversationDraft ||= request.text;
-          throw error;
-        }
-      });
-      return;
-    }
     if (form.id === "assessment-form") {
       const parcel = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
-      addPublicMessage("user", `Consulta el avalúo del rol ${parcel.role} en ${parcel.commune}.`);
-      startPublicAssessment(parcel);
+      consultPropertyStatus(parcel);
       return;
     }
     if (form.id === "case-role-form") {
@@ -1911,10 +1803,6 @@
   });
 
   app.addEventListener("input", event => {
-    if (event.target.matches("#conversation-form textarea")) {
-      if (showingCaseConversation()) conversationDraft = event.target.value;
-      else publicDraft = event.target.value;
-    }
     if (event.target.matches("#assessment-form input")) publicParcel[event.target.name] = event.target.value;
   });
 

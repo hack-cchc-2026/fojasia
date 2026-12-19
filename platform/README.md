@@ -439,6 +439,33 @@ continúa en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178), junto
 con la evolución del asesor de CN-01. Las comprobaciones por portal quedan en
 [#93](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
+### Antecedentes iniciales del predio
+
+En **Agente → Consultar status**, ingresa rol y comuna y selecciona
+**Consultar con el agente**. Un expediente vinculado inicia las lecturas de
+SII, TGR y del índice de propiedad del CBR Buin–Paine. El panel central
+muestra el avance y el resumen. La consulta pública muestra el avalúo del
+SII y mantiene las otras fuentes pendientes del vínculo autorizado.
+
+El resultado indica qué revisar para compra, venta y contribuciones. Cuando
+el SII informa que el rol no coincide, el panel señala una alerta de
+identificación predial. La deuda se verifica en el certificado de TGR. El
+índice registral usa foja, número y año. El estudio de títulos requiere
+comprobar dominio vigente y gravámenes con los documentos correspondientes.
+[Índice de Propiedad](https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php).
+
+El [PR #225](https://github.com/hack-cchc-2026/fojasia/pull/225) integró el
+resumen institucional en `e170244149da92c2dd291420cd466f93edac5194`.
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50547029218).
+El [PR #226](https://github.com/hack-cchc-2026/fojasia/pull/226) incorporó el
+formulario guiado en `d20dc569d132a4738075b4abce581ed0d6e0580f`. El
+[PR #228](https://github.com/hack-cchc-2026/fojasia/pull/228) sincronizó el
+ensayo de Chromium con la carga del área de trabajo. La revisión de publicación
+del formulario y la API es `ab00583dae7d28f60e8525a327340ef0b2c42692`.
+Pasaron 33 pruebas de Chromium y seis integraciones con PostgreSQL y Playwright
+en Lima. La evidencia de publicación y del ensayo por HTTPS se registra en
+[#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
+
 ### Revisión asistida de portales · #201
 
 Cuando una lectura del expediente devuelve **Revisión asistida**, el plan
@@ -487,8 +514,9 @@ el panel central ofrece **Descargar certificado de avalúo SII**.
 La copia queda cinco minutos en memoria. La API vuelve a comprobar el
 vínculo entre la cuenta, el expediente y el predio antes de servirla. Si
 la descarga sigue pendiente, el panel conserva el monto confirmado y
-ofrece **Volver a buscar certificado SII**. La consulta pública sirve el
-avalúo del listado. [Guía del SII](https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf#page=3).
+ofrece **Volver a buscar certificado SII** y **Obtener el PDF en el SII**.
+La consulta pública muestra el avalúo del listado y abre el portal oficial
+para obtener el PDF. [Guía del SII](https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf#page=3).
 
 ### Evidencia oficial de TGR para el RAG
 

@@ -222,10 +222,10 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None,
                         observation = {"amount_clp": int(re.sub(r"[^0-9]", "", amount))}
                         if receive_certificate is None:
                             return observation
-                        matches.append((row, observation))
+                        matches.append((current, row, observation))
         if matches:
-            row, observation = matches[0]
-            if len(matches) == 1 and (document := await download_sii_certificate(page, table, row)):
+            result_table, row, observation = matches[0]
+            if len(matches) == 1 and (document := await download_sii_certificate(page, result_table, row)):
                 receive_certificate(document)
             return observation
         return None

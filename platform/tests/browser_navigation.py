@@ -315,93 +315,56 @@ class NavigationTest(unittest.TestCase):
             expect(self.page.get_by_text(expected, exact=False)).to_be_visible()
             expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
 
-    def test_public_conversation_collects_the_commune_for_a_new_role(self):
+    def test_public_guided_status_uses_only_sii_and_explains_pending_sources(self):
         requests = []
 
-        def assess(route):
+        def assessment(route):
+            self.assertIsNone(route.request.headers.get("authorization"))
             requests.append(route.request.post_data_json)
-            self.assertIsNone(route.request.headers.get("authorization"))
             route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12345678})
 
-        self.page.route("**/v1/cn-00/avaluo-publico", assess)
+        self.page.route("**/v1/cn-00/avaluo-publico", assessment)
         self.page.goto(self.base + "#agente")
-        self.page.get_by_label("Rol predial").fill("123-45")
-        self.page.get_by_label("Comuna").fill("Buin")
-        composer = self.page.get_by_label("Mensaje al agente")
-        send = self.page.get_by_role("button", name="Enviar mensaje")
-        composer.fill("Consulta el avalúo del rol 456-78")
-        send.click()
-        log = self.page.get_by_role("log", name="Historial de conversación")
-        expect(log.get_by_text("¿En qué comuna está el predio?")).to_be_visible()
+        expect(self.page.get_by_role("region", name="Consultar status")).to_be_visible()
+        expect(self.page.locator("textarea")).to_have_count(0)
+        run = self.page.get_by_role("button", name="Consultar con el agente")
+        run.click()
         self.assertEqual(requests, [])
-        composer.fill("Las Cabras")
-        send.click()
-        expect(log.get_by_text("El SII informó", exact=False)).to_be_visible()
-        self.assertEqual(requests, [{"role": "456-78", "commune": "Las Cabras"}])
-        expect(composer).to_be_editable()
-        self.assertEqual(self.opened, [])
-
-    def test_public_certificate_followup_identifies_the_tramite_and_its_prerequisite(self):
-        self.page.route("**/v1/cn-00/orientacion-publica", lambda route: route.abort())
-        self.page.goto(self.base + "#agente")
-        center = self.page.get_by_role("region", name="Interacción del agente")
-        right = self.page.get_by_role("complementary", name="Plan y actividad")
-        for text, title in (
-            ("¿Y el certificado de contribuciones?", "TGR · Consultar certificado de contribuciones"),
-            ("Busca el índice de propiedad en CBR de Buin", "CBR de Buin · Consultar índice de propiedad"),
-        ):
-            self.page.get_by_label("Mensaje al agente").fill(text)
-            self.page.get_by_role("button", name="Enviar mensaje").click()
-            expect(center.get_by_text(title, exact=True)).to_be_visible()
-            expect(right.get_by_text("Pendiente de expediente autorizado")).to_be_visible()
-        expect(self.page.get_by_role("log").get_by_text("foja, el número y el año", exact=False)).to_be_visible()
-        self.assertEqual(self.opened, [])
-
-    def test_public_conversation_uses_rag_for_purchase_guidance(self):
-        assessments = []
-        questions = []
-
-        def assess(route):
-            assessments.append(route.request.post_data_json)
-            route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12345678})
-
-        def guidance(route):
-            self.assertIsNone(route.request.headers.get("authorization"))
-            questions.append(route.request.post_data_json)
-            route.fulfill(json={
-                "status": "review_required",
-                "answer": "La compra queda por evaluar con un estudio de títulos.",
-                "citations": [
-                    {"source": "ChileAtiende · Dominio vigente", "action": "Pide al vendedor la foja, el número y el año.",
-                     "officialUrl": "https://www.chileatiende.gob.cl/fichas/436/1/pdf"},
-                    {"source": "ChileAtiende · Hipotecas y gravámenes", "action": "Solicita el certificado de gravámenes.",
-                     "officialUrl": "https://www.chileatiende.gob.cl/fichas/457/1/pdf"},
-                ],
-            })
-
-        self.page.route("**/v1/cn-00/avaluo-publico", assess)
-        self.page.route("**/v1/cn-00/orientacion-publica", guidance)
-        self.page.goto(self.base + "#agente")
-        self.page.get_by_label("Rol predial").fill("123-45")
-        self.page.get_by_label("Comuna").fill("Buin")
-        self.page.get_by_role("button", name="Consultar con el agente").click()
+        self.page.get_by_label("Rol predial").fill("456-78")
+        self.page.get_by_label("Comuna").fill("Paine")
+        run.click()
         center = self.page.get_by_role("region", name="Interacción del agente")
         expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
-        composer = self.page.get_by_label("Mensaje al agente")
-        composer.fill("¿Puedo comprar esta propiedad?")
-        self.page.get_by_role("button", name="Enviar mensaje").click()
-        log = self.page.get_by_role("log", name="Historial de conversación")
-        expect(log.get_by_text("La compra queda por evaluar con un estudio de títulos.")).to_be_visible()
-        expect(log.get_by_text("Pide al vendedor la foja, el número y el año.")).to_be_visible()
-        expect(log.get_by_role("link", name="ChileAtiende · Dominio vigente")).to_have_attribute(
-            "href", "https://www.chileatiende.gob.cl/fichas/436/1/pdf"
+        report = center.get_by_role("region", name="Estado de la propiedad")
+        expect(center.get_by_role("link", name="Obtener el PDF en el SII")).to_have_attribute(
+            "href", "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"
         )
-        expect(composer).to_be_editable()
-        expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
-        parcel = {"role": "123-45", "commune": "Buin"}
-        self.assertEqual(assessments, [parcel])
-        self.assertEqual(questions, [{"question": "¿Puedo comprar esta propiedad?", "parcel": parcel}])
+        expect(report.get_by_text("Estudio de títulos pendiente.")).to_be_visible()
+        expect(report.get_by_text("Vigencia de dominio y gravámenes por verificar.")).to_be_visible()
+        expect(report.get_by_text("Situación tributaria por confirmar con el certificado de TGR.")).to_be_visible()
+        plan = self.page.get_by_role("complementary", name="Plan y actividad")
+        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(2)
+        self.assertEqual(requests, [{"role": "456-78", "commune": "Paine"}])
         self.assertEqual(self.opened, [])
+
+        def unlinked(route):
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            route.fulfill(status=403, json={"code": "workspace_diagnosis_forbidden"})
+
+        self.case["conversationalWorkspace"] = True
+        self.page.route("**/v1/cn-00/conversacion/diagnostico", unlinked)
+        self.page.route("**/v1/cn-00/conversacion", lambda route: route.fulfill(json={
+            "steps": [], "revision": 0, "messages": [], "planVersion": 0,
+        }))
+        self.open_case()
+        with self.page.expect_response("**/v1/cn-00/conversacion"):
+            self.page.get_by_role("link", name="Agente", exact=True).click()
+        expect(run).to_be_enabled()
+        self.page.get_by_label("Rol predial").fill("456-79")
+        run.click()
+        expect(report.get_by_text("Paine · Rol 456-79")).to_be_visible()
+        self.assertEqual(requests[-1], {"role": "456-79", "commune": "Paine"})
+        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(2)
 
     def test_public_assessment_shows_each_screen_before_the_result(self):
         requests = []
@@ -449,17 +412,15 @@ class NavigationTest(unittest.TestCase):
             Thread(target=server.serve_forever, daemon=True).start()
             try:
                 self.page.goto(f"http://127.0.0.1:{server.server_port}/#agente")
-                composer = self.page.get_by_label("Mensaje al agente")
-                composer.fill("Consulta el avalúo del rol 123-45 en Comuna de prueba")
-                self.page.get_by_role("button", name="Enviar mensaje").click()
+                self.page.get_by_label("Rol predial").fill("123-45")
+                self.page.get_by_label("Comuna").fill("Comuna de prueba")
+                self.page.get_by_role("button", name="Consultar con el agente").click()
                 center = self.page.get_by_role("region", name="Interacción del agente")
                 expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
                 video = center.locator("video")
                 expect(video).to_be_visible()
                 video.evaluate("element => { window.vidPrueba = element; }")
                 self.page.wait_for_function("() => window.vidPrueba.currentTime > 0")
-                composer.fill("¿De dónde viene el resultado?")
-                composer.press("End")
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
                 release_form.set()
                 expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
@@ -468,13 +429,9 @@ class NavigationTest(unittest.TestCase):
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
                 release_result.set()
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
-                expect(composer).to_be_focused()
-                expect(composer).to_have_value("¿De dónde viene el resultado?")
+                expect(self.page.get_by_label("Rol predial")).to_have_value("123-45")
                 expect(video).to_have_count(0)
                 self.page.wait_for_function("() => window.vidPrueba.srcObject.getVideoTracks()[0].readyState === 'ended'")
-                self.page.get_by_role("button", name="Enviar mensaje").click()
-                log = self.page.get_by_role("log", name="Historial de conversación")
-                expect(log.get_by_role("link", name="Abrir portal del SII")).to_have_count(2)
                 center.get_by_role("button", name="Portal", exact=True).click()
                 expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
                 center.get_by_role("button", name="Reproducir recorrido").click()
@@ -510,6 +467,7 @@ class NavigationTest(unittest.TestCase):
         self.page.route("**/v1/expedientes/*/evidence-query", get_evidence)
         self.page.get_by_role("navigation", name="Principal", exact=True).get_by_role("link", name="Agente").click()
         expect(self.page.get_by_role("heading", name="¿Qué necesitas de una propiedad?")).to_be_visible()
+        self.page.get_by_role("link", name="Evidencia del expediente", exact=False).click()
         self.page.get_by_label("Pregunta sobre el expediente").fill("Información del certificado")
         self.page.get_by_role("button", name="Consultar evidencia").click()
         expect(self.page.get_by_text("Respuesta basada en el expediente.", exact=False)).to_be_visible()
@@ -543,7 +501,6 @@ class NavigationTest(unittest.TestCase):
         self.page.route("**/v1/cn-00/fuentes/tgr", check_tgr)
         self.page.goto(self.base + "#cn-00/evidencia")
         self.open_case()
-        self.page.get_by_role("navigation", name="Principal", exact=True).get_by_role("link", name="Agente").click()
         self.page.get_by_role("button", name="Consultar certificado TGR").click()
         expect(self.page.get_by_text("Revisión asistida. TGR requiere intervención para continuar.")).to_be_visible()
         self.assertEqual(calls, ["POST"])
@@ -581,37 +538,44 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Flujo 2", exact=False)).to_be_visible()
         expect(self.page.get_by_text(version[:12], exact=True)).to_be_visible()
 
-    def test_workspace_switches_the_central_preview_from_tgr_to_sii(self):
+    def test_guided_workspace_switches_the_central_preview_through_all_three_sources(self):
         self.case["conversationalWorkspace"] = True
-        state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None}
-        step = {"id": "00000000-0000-4000-8000-000000000055", "tool": "tgr", "title": "Consultar certificado de contribuciones",
-                "institution": "TGR", "status": "planned", "phase": None, "result": None, "events": []}
-        assessment = {"id": "00000000-0000-4000-8000-000000000056", "tool": "sii", "title": "Consultar avalúo fiscal",
-                      "institution": "SII", "status": "planned", "phase": None, "result": None, "events": []}
+        state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None, "diagnosis": None}
+        sent = []
+        sii = {"id": "00000000-0000-4000-8000-000000000055", "tool": "sii", "title": "Consultar avalúo fiscal",
+               "institution": "SII", "status": "planned", "phase": None, "result": None, "events": []}
+        tgr = {"id": "00000000-0000-4000-8000-000000000056", "tool": "tgr", "title": "Consultar certificado",
+               "institution": "TGR", "status": "planned", "phase": None, "result": None, "events": []}
+        cbr = {"id": "00000000-0000-4000-8000-000000000057", "tool": "cbr", "title": "Consultar índice de propiedad",
+               "institution": "CBR de Buin", "status": "planned", "phase": None, "result": None, "events": []}
+        checks = [{"tool": item["tool"], "status": "planned", "mode": "fixture", "detail": "Consulta pendiente."}
+                  for item in (sii, tgr, cbr)]
 
-        def conversation(route):
+        def advance(index):
+            item = (sii, tgr, cbr)[index]
+            item.update(status="running", phase="portal", mode="fixture", attempt=item["id"])
+            checks[index]["status"] = "running"
+            state.update(revision=state["revision"] + 1, browserFrames={"portal": PREVIEW})
+
+        def diagnose(route):
             self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
-            if route.request.method == "POST":
-                self.assertTrue(route.request.post_data_json["execute"])
-                if state["planVersion"] == 0:
-                    self.assertEqual(route.request.post_data_json["text"], "Consulta el certificado TGR")
-                    step.update(status="running", phase="portal", mode="fixture")
-                    state.update(revision=2, planVersion=1, steps=[step], preview=PREVIEW, browserFrames={"portal": PREVIEW})
-                else:
-                    self.assertEqual(route.request.post_data_json["text"], "Consulta el avalúo fiscal")
-                    assessment.update(status="running", phase="portal", mode="fixture")
-                    state.update(revision=6, planVersion=2, steps=[step, assessment], preview=PREVIEW, browserFrames={"portal": PREVIEW})
+            sent.append(route.request.post_data_json)
+            state.update(planVersion=1, steps=[sii, tgr, cbr],
+                         diagnosis={"parcel": {"commune": "PAINE", "block": 123, "lot": 45}, "checks": checks})
+            advance(0)
             route.fulfill(json=state)
 
-        self.page.route("**/v1/cn-00/conversacion", conversation)
+        self.page.route("**/v1/cn-00/conversacion", lambda route: route.fulfill(json=state))
+        self.page.route("**/v1/cn-00/conversacion/diagnostico", diagnose)
+
         def certificate(route):
             self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
             route.fulfill(content_type="application/pdf", body=(ASSETS / "copia-sintetica.pdf").read_bytes())
 
-        self.page.route(f"**/v1/cn-00/conversacion/pasos/{assessment['id']}/certificado", certificate)
+        self.page.route(f"**/v1/cn-00/conversacion/pasos/{sii['id']}/certificado", certificate)
         self.page.set_viewport_size({"width": 1440, "height": 900})
         self.page.goto(self.base + "#agente")
-        left = self.page.get_by_role("region", name="Conversación", exact=True)
+        left = self.page.get_by_role("region", name="Consultar status", exact=True)
         center = self.page.get_by_role("region", name="Interacción del agente")
         right = self.page.get_by_role("complementary", name="Plan y actividad")
         for panel in (left, center, right):
@@ -621,58 +585,40 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(left_box["y"], center_box["y"])
         self.assertLess(left_box["x"] + left_box["width"], center_box["x"])
         self.assertLess(center_box["x"] + center_box["width"], right_box["x"])
-        self.assertGreater(center_box["width"], left_box["width"] + right_box["width"])
         expect(left.get_by_label("Rol predial")).to_be_visible()
         expect(left.get_by_label("Comuna")).to_be_visible()
-        expect(left.get_by_label("Mensaje al agente")).to_be_editable()
-        self.assertEqual(self.opened, [])
-        portals = center.get_by_role("navigation", name="Portales oficiales")
-        for title, url in (
-            ("SII · Avalúo fiscal", "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"),
-            ("TGR · Certificado de contribuciones", "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"),
-            ("CBR de Buin · Índice de propiedad", "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"),
-        ):
-            link = portals.get_by_role("link", name=title)
-            expect(link).to_be_visible()
-            expect(link).to_have_attribute("href", url)
-            expect(link).to_have_attribute("target", "_blank")
-            expect(link).to_have_attribute("rel", "noopener noreferrer")
+        expect(self.page.locator("textarea")).to_have_count(0)
         self.open_case()
         self.page.get_by_role("link", name="Agente", exact=True).first.click()
-        expect(self.page).to_have_url(self.base + "#agente")
-        self.page.get_by_label("Mensaje al agente").fill("Consulta el certificado TGR")
-        self.page.get_by_role("button", name="Enviar mensaje").click()
+        left.get_by_label("Rol predial").fill("123-45")
+        left.get_by_label("Comuna").fill("Paine")
+        left.get_by_role("button", name="Consultar con el agente").click()
+        expect(center.get_by_text("SII · Consultar avalúo fiscal", exact=True)).to_be_visible()
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
-        expect(center.get_by_text("Simulación · Portal de prueba", exact=False)).to_be_visible()
-        step.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
-        state.update(revision=3, browserFrames={"portal": PREVIEW, "form": PREVIEW})
-        expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
-        step.update(status="manual_required", phase=None, result={"status": "manual_required"})
-        state.update(revision=4, preview=None)
-        expect(center.get_by_text("Revisión asistida", exact=False)).to_be_visible()
-        expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
-        expect(center.get_by_role("button", name="Reproducir recorrido")).to_be_visible()
-        center.get_by_role("button", name="Portal", exact=True).click()
-        expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
-        expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()
-        self.page.get_by_label("Mensaje al agente").fill("Consulta el avalúo fiscal")
-        self.page.get_by_role("button", name="Enviar mensaje").click()
-        expect(center.get_by_text("SII · Consultar avalúo fiscal")).to_be_visible()
-        expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
-        expect(center.locator("#conversation-interaction").get_by_text("TGR", exact=False)).to_have_count(0)
-        expect(portals.get_by_role("link")).to_have_count(3)
-        assessment.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
-        state.update(revision=7, browserFrames={"portal": PREVIEW, "form": PREVIEW})
-        expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
-        assessment.update(status="ok", phase=None, result={"status": "ok", "amountClp": 12_345_678})
-        state.update(revision=8, preview=None)
-        expect(center.get_by_text("CLP", exact=False)).to_be_visible()
-        expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
-        expect(center.get_by_role("button", name="Volver a buscar certificado SII")).to_be_visible()
-        assessment["certificateReady"] = True
-        state.update(revision=9)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual({key: sent[0][key] for key in ("role", "commune")}, {"role": "123-45", "commune": "Paine"})
+        self.assertEqual(set(sent[0]), {"role", "commune", "requestId"})
+        sii.update(status="ok", phase=None, result={"status": "ok", "amountClp": 12_345_678})
+        checks[0].update(status="ok", detail="Avalúo informado.")
+        advance(1)
+        expect(center.get_by_text("TGR · Consultar certificado", exact=True)).to_be_visible()
+        expect(center.get_by_role("link", name="Obtener el PDF en el SII")).to_be_visible()
+        sii["certificateReady"] = True
+        tgr.update(status="ok", phase=None, result={"status": "ok", "certificateAvailable": True})
+        checks[1].update(status="ok", detail="Certificado disponible.")
+        advance(2)
+        expect(center.get_by_text("CBR de Buin · Consultar índice de propiedad", exact=True)).to_be_visible()
+        cbr.update(status="manual_required", phase=None, result={"status": "manual_required"})
+        checks[2].update(status="manual_required", detail="El índice pide revisión asistida.")
+        state.update(revision=4)
+        expect(center.get_by_text("Estado de la propiedad", exact=True)).to_be_visible()
+        expect(center.get_by_text("PAINE · Rol 123-45", exact=True)).to_be_visible()
+        expect(center.get_by_text("El índice pide revisión asistida.")).to_be_visible()
+        expect(center.get_by_text("Deuda de contribuciones por verificar", exact=False)).to_be_visible()
+        expect(right.get_by_text("Plan 1 · 2 de 3 completados")).to_be_visible()
+        expect(center.get_by_role("navigation", name="Portales oficiales").get_by_role("link")).to_have_count(3)
         self.page.reload()
-        expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
+        expect(center.get_by_role("region", name="Estado de la propiedad")).to_be_visible()
         with self.page.expect_download() as event:
             center.get_by_role("button", name="Descargar certificado de avalúo SII").click()
         self.assertEqual(event.value.suggested_filename, "certificado-avaluo-fiscal.pdf")
@@ -681,8 +627,6 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
         self.assertLess(left.bounding_box()["y"], center.bounding_box()["y"])
         self.assertLess(center.bounding_box()["y"], right.bounding_box()["y"])
-        self.page.goto(self.base + "#conversacion")
-        expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
 
     def test_workspace_confirms_a_paused_review_against_the_displayed_attempt(self):
         self.case["conversationalWorkspace"] = True

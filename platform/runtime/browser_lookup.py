@@ -112,6 +112,17 @@ def public_parcel(query: AssessmentQuery):
     return {"commune": commune, "block": int(block), "lot": int(lot)}
 
 
+def matches_assessment_parcel(granted, requested):
+    if granted is None:
+        return False
+    query = AssessmentQuery(commune=granted["commune"], role=f"{granted['block']}-{granted['lot']}")
+    return public_parcel(query) == requested
+
+
+def matches_fixture_assessment(requested):
+    return matches_assessment_parcel(_FIXTURE, requested)
+
+
 class PublicAssessmentCache:
     def __init__(self, read, *, clock=monotonic):
         self.read = read

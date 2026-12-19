@@ -20,14 +20,29 @@ class WorkspacePostgresTest(TestCase):
         route = "/v1/cn-00/conversacion"
         headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}
         outsider = {"Authorization": "Bearer " + server.load_secret("token-profesional")}
-        body = {"text": "Obtén los tres trámites", "requestId": str(uuid4()), "execute": True}
+        body = {"text": "Consulta los antecedentes iniciales", "requestId": str(uuid4()), "execute": True}
         with TestClient(server.create_demo_app()) as client:
-            response = client.post(route, json=body, headers=headers)
+            with patch.object(browser_lookup, "_CBR_FIXTURE", browser_lookup._CBR_FIXTURE | {"year": 2022}):
+                response = client.post(route, json=body, headers=headers)
             self.assertEqual(response.status_code, 200, response.text)
             self.assertEqual([item["status"] for item in response.json()["steps"]], ["running", "planned", "planned"])
             complete = client.get(route, headers=headers).json()
             self.assertEqual([(step["tool"], step["status"]) for step in complete["steps"]],
-                             [("sii", "ok"), ("tgr", "ok"), ("cbr", "ok")])
+                             [("sii", "ok"), ("tgr", "ok"), ("cbr", "manual_required")])
+            summary = complete["messages"][-1]["initialAssessment"]
+            self.assertEqual([item["tool"] for item in summary], ["sii", "tgr", "cbr"])
+            self.assertTrue(all(item["mode"] == "fixture" for item in summary))
+            self.assertIn("12.345.678 CLP", summary[0]["detail"])
+            self.assertIn("certificado", summary[1]["detail"].lower())
+            self.assertIn("revisión asistida", summary[2]["detail"])
+            with patch.object(server, "recover_evidence", side_effect=AssertionError("Uses workspace observations")):
+                follow_up = client.post(route, headers=headers, json={
+                    "text": "¿Cuál es el estado de esta propiedad?", "requestId": str(uuid4()), "execute": True,
+                })
+            self.assertEqual(follow_up.status_code, 200, follow_up.text)
+            self.assertEqual(follow_up.json()["messages"][-1]["initialAssessment"], summary)
+            self.assertEqual(follow_up.json()["steps"], complete["steps"])
+            self.assertEqual(client.get(route, headers=outsider).json()["messages"], [])
             sii, tgr, cbr = complete["steps"]
             self.assertLessEqual(sii["events"][-1]["at"], tgr["startedAt"])
             self.assertLessEqual(tgr["events"][-1]["at"], cbr["startedAt"])
@@ -91,6 +106,47 @@ class WorkspacePostgresTest(TestCase):
             for forbidden in ({"caseId": str(server.CASE)}, {"domain": "CN-02"}, {"review": "candidate"}):
                 self.assertEqual(client.post(route, json={"question": "dominio", **forbidden}).status_code, 422)
             self.assertEqual(client.get("/v1/cn-00/conversacion").status_code, 401)
+
+    def test_typed_diagnosis_uses_only_grants_for_the_submitted_parcel(self):
+        route = "/v1/cn-00/conversacion"
+        headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}
+        load_secret = server.load_secret
+
+        def config(name):
+            if name == "sii-assessment-token":
+                return "fixture-reader-token"
+            return "[]" if name.endswith("-case-access.json") else load_secret(name)
+
+        parcel = {"commune": "PAINE", "block": 9001, "lot": 42}
+        reader = {
+            "status": "ok", "mode": "live", "sourceUrl": agent_workspace.REVIEW_PORTALS["sii"],
+            "amountClp": 12_345_678, "flowVersion": "2", "observedAt": "2026-12-19T19:00:00+00:00",
+        }
+        with patch.dict(environ, {"FOJASIA_LOOKUP_FIXTURE": "0"}), patch.object(
+            server, "load_secret", side_effect=config
+        ), patch.object(server, "authorized_case_assessment", return_value=parcel), patch.object(
+            server, "authorized_tgr_parcel", return_value=parcel | {"region": 13, "lot": 43}
+        ), patch.object(server, "authorized_cbr_record", return_value={"foja": 9001, "number": 42, "year": 2021}), patch.object(
+            server, "assessment_with_progress", return_value=reader
+        ) as assessments, patch.object(server, "tgr_with_progress") as tgr, patch.object(
+            server, "cbr_with_progress"
+        ) as cbr, TestClient(server.create_demo_app()) as client:
+            body = {"role": "9001-42", "commune": "Paine", "requestId": str(uuid4())}
+            self.assertEqual(client.post(f"{route}/diagnostico", json=body).status_code, 401)
+            wrong = client.post(f"{route}/diagnostico", headers=headers, json=body | {"role": "9001-99"})
+            self.assertEqual(wrong.status_code, 403)
+            assessments.assert_not_called()
+            response = client.post(f"{route}/diagnostico", headers=headers, json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            status = client.get(route, headers=headers).json()["diagnosis"]
+            self.assertEqual(status["parcel"], parcel)
+            self.assertEqual([(item["tool"], item["status"]) for item in status["checks"]],
+                             [("sii", "ok"), ("tgr", "permission_required"), ("cbr", "permission_required")])
+            self.assertEqual(client.post(f"{route}/diagnostico", headers=headers, json=body).status_code, 200)
+            self.assertEqual(assessments.call_args.args[1], parcel)
+            assessments.assert_called_once()
+            tgr.assert_not_called()
+            cbr.assert_not_called()
 
     def test_public_assessment_stream_preserves_cache_and_uses_only_the_requested_parcel(self):
         route = "/v1/cn-00/avaluo-publico"
