@@ -99,6 +99,12 @@ class DeliveryTest(unittest.TestCase):
         self.https.assert_not_called()
         self.assertEqual(self.link.readlink(), Path("releases") / f"{OLD}-ci")
 
+    def test_direct_install_requires_ci_for_the_explicit_commit(self):
+        with self.assertRaisesRegex(ValueError, "CI aprobado"):
+            cd.deploy_latest(OLD)
+        self.compose.assert_not_called()
+        self.assertEqual(self.link.readlink(), Path("releases") / f"{OLD}-ci")
+
 
 class ArchiveTest(unittest.TestCase):
     def test_institutional_catalog_is_extracted_and_changes_the_runtime_digest(self):

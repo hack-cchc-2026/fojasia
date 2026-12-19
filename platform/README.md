@@ -118,62 +118,28 @@ por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/
 
 ## Publicar en la VM existente
 
-Cada push a `main` ejecuta [FojasIA CI]. Tras validar el commit, el temporizador
-de Hetzner recoge sus archivos. Los cambios a la API, al agente o al gateway
-reconstruyen la imagen compartida de CN-00 y ejecutan un smoke con PostgreSQL
-efímero. Los cambios exclusivos de frontend actualizan el sitio sin reiniciar
-la API. Antes de instalar se comprueba que la revisión siga en la punta de
-`main`. [FojasIA CD] espera a que HTTPS confirme la revisión del frontend y la
-de la API y el agente. El pie enlaza ambas revisiones y el PR asociado a la
-publicación del frontend.
+Cada push a `main` ejecuta [FojasIA CI]. La publicación se inicia por SSH
+desde un commit de `main` aprobado. El instalador reconstruye la imagen compartida
+de API y agente si cambia el runtime y ejecuta un smoke con PostgreSQL efímero.
+Los cambios de frontend se publican sin reiniciar la API. La instalación valida
+la revisión por HTTPS, conserva el enlace al PR en el pie y restaura el release
+anterior si falla la promoción.
 
-Si falla la promoción, el temporizador restaura la imagen y el frontend
-anteriores. Para volver a probar un intento fallido, relanzar el CI del commit
-en GitHub. El temporizador consulta GitHub cada dos minutos cuando está libre.
-
-Para activar o actualizar el temporizador con autorización, ejecutar en
-`fojasia-mvp-app-01`, como administrador, desde el árbol del commit integrado.
+En la VM, desde una copia del commit integrado, preparar la base del publicador
+si cambia el instalador o se instala una nueva base administrativa.
 
 ```sh
-bash platform/deploy/install-auto-publish.sh
-systemctl list-timers fojasia-frontend-deploy.timer
-journalctl -u fojasia-frontend-deploy.service -n 30 --no-pager
+sudo bash platform/deploy/install-auto-publish.sh
+sudo /usr/bin/python3 -Es /usr/local/libexec/fojasia-frontend/release_stack.py   --revision <sha-completo-de-main>
 readlink /var/lib/fojasia/frontend/current
 ```
 
-El CD reutiliza las dependencias privadas fijadas que ya se encuentran en la VM.
-Los cambios a Caddy, Compose, Dockerfile, aprovisionamiento y esquema requieren
-instalación administrativa. Después de instalarlos, volver a ejecutar
-`install-auto-publish.sh` para actualizar la base privada del CD. El despliegue
-automático usa la base persistente y los anclajes existentes. El entorno de
-prueba tiene sus propias credenciales y su propio volumen, que se elimina al
-terminar. Para pausar nuevos despliegues, usar
-`systemctl disable --now fojasia-frontend-deploy.timer`. Comprobar con
-`systemctl status fojasia-frontend-deploy.service` si hay una ejecución en curso.
-
-Los descriptores y ABI institucionales de `blockchain/deployments` viajan
-en el contexto de Docker y en el snapshot que recoge el CD. Un cambio en
-ese catálogo modifica la huella del runtime y pasa por el smoke de la API.
-
-Para mantenimiento manual de la configuración de Caddy, con el temporizador
-pausado, usar `bash platform/deploy/publish.sh <commit-de-main>` desde un archivo
-extraído del commit integrado. El comando valida la candidata, reconcilia `edge`
-y restaura la publicación anterior si falla la comprobación. El publicador
-automático y el manual comparten bloqueo. Al reactivar el temporizador, la
-publicación validada vuelve a incluir el pie con el PR y el commit.
-
-`/` y los activos se sirven desde el release versionado. La puesta en servicio
-de la API incluye validar PostgreSQL, RAG y la configuración de Caddy antes de
-activar la publicación automática de CN-00.
-
-En Hetzner, extraer el paquete privado en
-`/opt/fojasia/cn00/releases/<commit>` como administrador. Ejecutar
-`bash platform/deploy/install-cn00.sh <commit>` y validar el API antes de
-ejecutar `bash platform/deploy/activate-cn00-edge.sh`. Tras verificar la API por
-HTTPS, instalar el publicador automático con `install-auto-publish.sh`. La base
-se conserva en el volumen de Compose y los originales en el estado privado de
-la VM. El publicador actualiza la interfaz y la imagen de aplicación usando
-el mismo volumen persistente.
+El instalador conserva la API, el agente y los datos existentes. La preparación
+deja deshabilitado el temporizador `fojasia-frontend-deploy.timer`.
+Si se modifica Caddy, primero usar `activate-cn00-edge.sh` desde el commit
+integrado. Para aprovisionar una API nueva o aplicar cambios administrativos
+de Compose o esquema, usar el paquete privado en
+`/opt/fojasia/cn00/releases/<commit>` y `install-cn00.sh <commit>`.
 
 Para un anclaje autorizado, `python -m runtime.anchors` dentro del contenedor
 API exporta las dos solicitudes sintéticas asociadas al expediente revisado.
@@ -194,5 +160,4 @@ Mis propiedades con el seguimiento programado de FIA-052.
 [PR #60]: https://github.com/hack-cchc-2026/fojasia/pull/60
 [Hetzner]: https://fojasia.layontronic.com/
 [FojasIA CI]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/frontend-ci.yml
-[FojasIA CD]: https://github.com/hack-cchc-2026/fojasia/actions/workflows/deploy-hetzner.yml
 [launcher de la demo]: ../web/property-demo/README.md
