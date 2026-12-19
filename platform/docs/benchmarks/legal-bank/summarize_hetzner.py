@@ -57,6 +57,7 @@ for number, case in enumerate(report["results"], 1):
         "claimsWithVerbatimExcerpt": case.get("verifiedClaims", 0),
         "missingContentSignals": missing_signals(case["id"], generated.get("answer", "")) if positive and candidate else None,
         "serverAbstention": case.get("serverAbstention", False),
+        "sourceCompletionAttempted": case.get("sourceCompletionAttempted", False),
         "decisionReason": case.get("decisionReason"),
         "generationError": case.get("generationError"),
         "modelDistinctCitedSources": len(actual),

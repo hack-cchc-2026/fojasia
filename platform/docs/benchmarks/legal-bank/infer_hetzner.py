@@ -101,11 +101,14 @@ def request_model(client, request, alias):
             "abstained": {"type": "boolean"},
         }
         schema["required"] = ["claims", "abstained"]
+    prompt = GROUNDED_PROMPT if grounded else PROMPT
+    if request.get("supplement"):
+        prompt += " Explica solo qué aporta la fuente adicional a la pregunta. No repitas lo que esa fuente no dice."
     body = {
         "model": alias, "temperature": 0, "max_tokens": 512 if grounded else 320, "seed": 42,
         "response_format": {"type": "json_schema", "json_schema": {"name": "evidence", "strict": True, "schema": schema}},
         "messages": [
-            {"role": "system", "content": GROUNDED_PROMPT if grounded else PROMPT},
+            {"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps({"pregunta": request["question"], "evidencia": evidence}, ensure_ascii=False)},
         ],
     }
@@ -161,6 +164,44 @@ def verified_claims(result, segments):
     return {"raw": json.dumps(output, ensure_ascii=False), "verifiedClaims": len(validated), "claimEvidence": validated}
 
 
+def complete_source_coverage(first, request, complete):
+    """Ask about uncovered catalog sources without changing the first-pass evidence."""
+    claims = first.get("claimEvidence", [])
+    if not claims:
+        return first
+    source_for = {item["citationId"]: item["source"] for item in request["evidence"]}
+    covered = {source_for[claim["citationId"]] for claim in claims}
+    omitted = [item for item in request["evidence"] if item["source"] not in covered]
+    if not omitted:
+        return first
+    try:
+        supplemental = complete(request | {"evidence": omitted, "supplement": True})
+    except (ValueError, TypeError, KeyError, URLError, TimeoutError):
+        return first | {"sourceCompletionAttempted": True}
+    supplemental_claims = supplemental.get("claimEvidence", [])
+    if not supplemental_claims:
+        return first | {"sourceCompletionAttempted": True}
+
+    combined = claims + supplemental_claims
+    first_per_source = {}
+    for index, claim in enumerate(combined):
+        first_per_source.setdefault(source_for[claim["citationId"]], index)
+    selected = set(first_per_source.values())
+    for index in range(len(combined)):
+        if len(selected) >= 5:
+            break
+        selected.add(index)
+    accepted = [combined[index] for index in sorted(selected)]
+    answer = {
+        "answer": " ".join(item["statement"] for item in accepted),
+        "citationIds": list(dict.fromkeys(item["citationId"] for item in accepted)), "abstained": False,
+    }
+    return {
+        "raw": json.dumps(answer, ensure_ascii=False), "verifiedClaims": len(accepted),
+        "claimEvidence": accepted, "sourceCompletionAttempted": True,
+    }
+
+
 def abstention():
     return {"raw": json.dumps({"answer": "Sin evidencia suficiente.", "citationIds": [], "abstained": True}),
             "verifiedClaims": 0}
@@ -188,7 +229,10 @@ def main():
             result = abstention() | {"serverAbstention": True}
         else:
             try:
-                result = request_model(client, request, lock["model"]["alias"])
+                alias = lock["model"]["alias"]
+                result = request_model(client, request, alias)
+                if request.get("grounded"):
+                    result = complete_source_coverage(result, request, lambda supplemental: request_model(client, supplemental, alias))
             except OutputRejected as error:
                 result = {"error": str(error)}
             except (ValueError, TypeError, KeyError, URLError, TimeoutError):

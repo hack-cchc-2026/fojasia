@@ -20,6 +20,7 @@ for record in report["results"]:
     record["generationLatencyMs"] = generated["latencyMs"]
     record["verifiedClaims"] = generated.get("verifiedClaims", 0)
     record["serverAbstention"] = generated.get("serverAbstention", False)
+    record["sourceCompletionAttempted"] = generated.get("sourceCompletionAttempted", False)
     if "error" in generated:
         record["generationError"] = generated["error"]
         continue

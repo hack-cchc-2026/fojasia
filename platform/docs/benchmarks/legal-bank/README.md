@@ -199,3 +199,22 @@ FOJASIA_SSH_CONTROL_SOCKET=/ruta/al/socket-ssh \
 ```
 
 El perfil `approved` permite repetir el ensayo anterior.
+
+La primera variante, que pedía al modelo copiar el extracto, recuperó
+todas las fuentes en 8/8 positivos y activó las dos abstenciones del
+backend. El control rechazó varias transcripciones modificadas. El
+[primer informe](results-grounded-first-pass-2026-12-19.json) conserva
+esa comparación.
+
+Al hacer que el servidor adjunte el extracto por referencia, las ocho
+generaciones originales pasaron el control estructural, 7/8 reunieron las
+fuentes esperadas y las seis reformulaciones cumplieron el comportamiento y
+la cobertura del ensayo. El [informe de referencias](results-grounded-references-2026-12-19.json)
+muestra RAG-04 como el único caso original con una fuente recuperada y omitida
+en la respuesta.
+
+El perfil final permite una sola llamada adicional para las fuentes omitidas
+que ya estaban en la evidencia autorizada. Conserva las afirmaciones
+anteriores y su vínculo con los pasajes. La llamada adicional no se usa
+cuando el backend o el modelo se abstienen. Si la fuente omitida no aporta
+una afirmación verificable, la respuesta queda parcial.
