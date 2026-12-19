@@ -354,7 +354,9 @@ class NavigationTest(unittest.TestCase):
             "steps": [], "revision": 0, "messages": [], "planVersion": 0,
         }))
         self.open_case()
-        self.page.goto(self.base + "#agente")
+        with self.page.expect_response("**/v1/cn-00/conversacion"):
+            self.page.get_by_role("link", name="Agente", exact=True).click()
+        expect(run).to_be_enabled()
         self.page.get_by_label("Rol predial").fill("456-79")
         run.click()
         expect(report.get_by_text("Paine · Rol 456-79")).to_be_visible()
