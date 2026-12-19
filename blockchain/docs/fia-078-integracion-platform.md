@@ -103,4 +103,5 @@ autenticidad jurídica. Referencias públicas: formato `ev-<32 hex>` y
 3. No registrar documentos nuevos ni correr E2E con la autorización de las 15
    operaciones iniciales.
 4. Entregar ABI y descriptores a backend/frontend solo para integración
-   controlada de lectura, hasta cerrar el smoke test de #78.
+   controlada de lectura. El incremento mínimo de adopción está en
+   [fia-080-adopcion-platform.md](fia-080-adopcion-platform.md).
