@@ -5,7 +5,7 @@ repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 revision=${1:?Indica el commit de FojasIA}
 bundle=${2:?Indica un directorio vacío}
 platform_repo=${PLATFORM_CHECKOUT:-"$repo/../cchdc-platform"}
-rag_repo=${RAG_CHECKOUT:-"$repo/../.worktrees/agent-fia028-rag"}
+rag_repo=${RAG_CHECKOUT:-"$repo/../cchdc-agent"}
 [[ $revision =~ ^[a-f0-9]{40}$ && -d $bundle && ! -L $bundle && -z $(ls -A "$bundle") ]]
 git -C "$repo" archive "$revision" platform agent/expediente_rag.py blockchain property_tracking | tar -x -C "$bundle"
 mkdir -p "$bundle/components/platform" "$bundle/components/rag"

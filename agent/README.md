@@ -14,9 +14,12 @@ evidence_unavailable` indica indisponibilidad del recuperador.
 
 ## Componentes y ejecución
 
-- Usar la API de [plataforma `ceb425b`] y el recuperador del [candidato RAG
-  `9fc4066`]. Son dependencia PRE y se resuelven desde sus repositorios de
-  origen. El recuperador corresponde a un PR abierto.
+- Usar la API de [plataforma `ceb425b`] y el recuperador [RAG `9fc4066`].
+  Son dependencias PRE que se resuelven desde sus repositorios de origen.
+  El [PR de FIA-028] integró esa revisión en `main` de `cchdc-agent`.
+- El empaquetador toma el commit fijado desde el checkout vecino
+  `cchdc-agent`. Usar `RAG_CHECKOUT` para indicar otro checkout que tenga
+  ese mismo commit.
 - En el arranque local, suministrar a la factoría el `Service` y la identidad de
   prueba de la plataforma. Configurar `connect_reader(tenant, case)` con la
   conexión de solo lectura acotada al expediente de la revisión RAG, y
@@ -54,4 +57,5 @@ el banco de diez consultas de adopción corresponden a FIA-026 y FIA-028.
 [Issue de FIA-029]: https://github.com/Grupo-CChdC/cchdc-agent/issues/6
 [CD público]: https://github.com/hack-cchc-2026/fojasia/actions/runs/50446343143
 [plataforma `ceb425b`]: https://github.com/Grupo-CChdC/cchdc-platform/tree/ceb425b4c5b7ff697b9f475ba752d8e00ec5da6f
-[candidato RAG `9fc4066`]: https://github.com/Grupo-CChdC/cchdc-agent/tree/9fc406692d9c566d26dd0db0b01fc54baa62dc40
+[RAG `9fc4066`]: https://github.com/Grupo-CChdC/cchdc-agent/tree/9fc406692d9c566d26dd0db0b01fc54baa62dc40
+[PR de FIA-028]: https://github.com/Grupo-CChdC/cchdc-agent/pull/25
