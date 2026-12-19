@@ -503,6 +503,21 @@ Pasaron 35 pruebas de Chromium y cinco integraciones con Playwright y
 PostgreSQL en Lima, además del smoke de CN-00.
 [Evidencia de #201](https://github.com/hack-cchc-2026/fojasia/issues/201#issuecomment-7874857174).
 
+### Certificado de avalúo fiscal simple del SII
+
+En **Agente**, la cuenta con acceso al expediente y al predio puede pedir
+el avalúo fiscal. LangGraph activa la modalidad privada de Playwright. El
+lector selecciona el certificado simple, comprueba la coincidencia de
+comuna y rol y sigue el control de descarga del SII. Si recibe el PDF,
+el panel central ofrece **Descargar certificado de avalúo SII**.
+
+La copia queda cinco minutos en memoria. La API vuelve a comprobar el
+vínculo entre la cuenta, el expediente y el predio antes de servirla. Si
+la descarga sigue pendiente, el panel conserva el monto confirmado y
+ofrece **Volver a buscar certificado SII** y **Obtener el PDF en el SII**.
+La consulta pública muestra el avalúo del listado y abre el portal oficial
+para obtener el PDF. [Guía del SII](https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf#page=3).
+
 ### Evidencia oficial de TGR para el RAG
 
 Cuando la cuenta y el expediente tienen un predio habilitado, **Agente** y

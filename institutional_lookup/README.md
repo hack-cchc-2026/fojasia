@@ -7,7 +7,7 @@ el acceso del usuario al expediente y al predio antes de solicitar una consulta 
 
 | Portal / operación | Campos de entrada | Evidencia devuelta |
 | --- | --- | --- |
-| `sii/assessment` | `commune`, `block`, `lot` | Avalúo fiscal vigente en CLP y período fiscal si el canal lo informa. El listado simple consultado deja `period` en `null`. |
+| `sii/assessment` | `commune`, `block`, `lot` | Avalúo fiscal vigente en CLP y período fiscal si el canal lo informa. La ruta privada `/v1/lookups/sii/assessment/certificate-progress` puede entregar el PDF simple cuando el portal permite descargarlo. |
 | `cbr-buin/property-index` | `foja`, `number`, `year` | Coincidencia exacta o ausencia explícita. Si aparece el control interactivo, devuelve `manual_required`. |
 | `tgr/contribution-debt` | `region`, `commune`, `block`, `lot` | Disponibilidad del certificado o revisión asistida si el portal exige verificar el acceso. Este flujo no extrae el monto de deuda ni determina si existen contribuciones impagas. |
 
@@ -53,6 +53,9 @@ curl -sS --fail-with-body http://127.0.0.1:8080/v1/lookups/sii/assessment \
 
 El resultado esperado incluye `mode=fixture`, `status=ok` y `amount_clp=12345678`.
 Cambiar el predio a `43` devuelve `not_found` con la misma versión del flujo.
+En `certificate-progress`, el fixture 9001-42 entrega un PDF sintético.
+El 9001-44 devuelve el avalúo cuando la descarga no se genera y el 9001-45
+devuelve el avalúo cuando el archivo carece de un formato PDF válido.
 
 ### Instalación privada para pruebas en Lima o Hetzner
 

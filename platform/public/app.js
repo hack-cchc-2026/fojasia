@@ -291,7 +291,7 @@
     return `<div class="assessment-result" role="status">
         ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
           : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
-        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
+        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">${assessment.status === "ok" ? "Obtener el PDF en el SII" : "Fuente oficial · SII"}</a>
           ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
         ${assessment.status === "ok" ? '<a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>' : ""}
       </div>`;
@@ -841,6 +841,7 @@
           ${renderAssessmentForm()}</section>
         <section class="card agent-browser-panel" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
           <div id="conversation-interaction"></div>
+          <div id="sii-certificate"></div>
           <div id="property-status" aria-live="polite"></div>
           <nav class="conversation-portals" aria-labelledby="conversation-portals-title">
             <h4 id="conversation-portals-title">Portales oficiales</h4>
@@ -850,6 +851,18 @@
         <aside class="card" aria-labelledby="conversation-right"><h3 id="conversation-right">Plan y actividad</h3>
           <div id="conversation-plan"></div></aside>
       </div>`;
+  }
+
+  function renderSiiCertificate() {
+    if (!showingCaseConversation() || showPublicBrowser) return "";
+    const tasks = conversationState?.steps ?? [];
+    const step = tasks.find(item => item.tool === "sii" && item.status === "ok");
+    if (!step) return "";
+    return `<div class="assessment-result">${step.certificateReady
+      ? button("Descargar certificado de avalúo SII", "conversation-certificate", busy, step.id)
+      : `<p>PDF del certificado pendiente.</p><div class="rowflex wrap gap">
+        ${button("Volver a buscar certificado SII", "conversation-execute", busy || tasks.some(item => item.status === "running"), step.id)}
+        <a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Obtener el PDF en el SII</a></div>`}</div>`;
   }
 
   function agentResult(step) {
@@ -902,6 +915,9 @@
       return;
     }
     const view = currentBrowser();
+    const certificate = app.querySelector("#sii-certificate");
+    const nextCertificate = renderSiiCertificate();
+    if (certificate.innerHTML !== nextCertificate) certificate.innerHTML = nextCertificate;
     const report = app.querySelector("#property-status");
     const nextReport = renderPropertyStatus();
     if (report.innerHTML !== nextReport) report.innerHTML = nextReport;
@@ -1551,7 +1567,17 @@
     }
     if (!action || busy) return;
     if (action === "conversation-certificate") {
-      void perform(() => download(`${route}/conversacion/pasos/${target.dataset.operation}/certificado`, "certificado-contribuciones.pdf"));
+      const stepId = target.dataset.operation;
+      const tool = conversationState?.steps.find(item => item.id === stepId)?.tool;
+      const filename = tool === "sii" ? "certificado-avaluo-fiscal.pdf" : "certificado-contribuciones.pdf";
+      void perform(async () => {
+        try {
+          await download(`${route}/conversacion/pasos/${stepId}/certificado`, filename);
+        } catch (error) {
+          if (error.code === "workspace_certificate_unavailable") await loadConversation().catch(() => {});
+          throw error;
+        }
+      });
       return;
     }
     if (["conversation-execute", "conversation-reject", "conversation-confirm_review"].includes(action)) {

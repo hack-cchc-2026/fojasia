@@ -296,9 +296,13 @@ def _lookup_with_progress(operation, token, parcel, progress, *, mode, connect, 
                 if set(event) <= {"result", "certificate"} and isinstance(event.get("result"), dict):
                     outcome = parse_result(event["result"], mode)
                     encoded = event.get("certificate")
-                    if (certificate and outcome.get("status") == "ok" and outcome.get("certificateAvailable") is True
+                    if (certificate and outcome.get("status") == "ok"
+                            and (operation == "sii/assessment" or outcome.get("certificateAvailable") is True)
                             and type(encoded) is str and len(encoded) <= 700_000):
-                        content = b64decode(encoded, validate=True)
+                        try:
+                            content = b64decode(encoded, validate=True)
+                        except ValueError:
+                            content = b""
                         if (len(content) <= MAX_CERTIFICATE_BYTES and content.startswith(b"%PDF-")
                                 and content.rstrip().endswith(b"%%EOF")):
                             outcome["certificate"] = content
@@ -354,10 +358,13 @@ def cbr_with_progress(token, record, progress, *, mode="live", connect=_connect_
     return result if result is not None else unavailable | {"status": "manual_required"}
 
 
-def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
+def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live, certificate=False):
     result = _lookup_with_progress("sii/assessment", token, parcel, progress, mode=mode, connect=connect,
                                    parse_result=parse_assessment,
-                                   unavailable=assessment_base(mode) | {"status": "source_unavailable"})
+                                   unavailable=assessment_base(mode) | {"status": "source_unavailable"},
+                                   certificate=certificate)
+    if result is None and certificate:
+        return assessment_with_progress(token, parcel, progress, mode=mode, connect=connect)
     # A reader from the previous release rejects the new route before launching Playwright.
     return _read_assessment(token, mode, parcel, connect) if result is None else result
 
@@ -371,5 +378,5 @@ def fixture_cbr_progress(token, progress, *, connect=_connect):
     return cbr_with_progress(token, _CBR_FIXTURE, progress, mode="fixture", connect=connect)
 
 
-def fixture_assessment_progress(token, progress, *, connect=_connect):
-    return assessment_with_progress(token, _FIXTURE, progress, mode="fixture", connect=connect)
+def fixture_assessment_progress(token, progress, *, connect=_connect, certificate=False):
+    return assessment_with_progress(token, _FIXTURE, progress, mode="fixture", connect=connect, certificate=certificate)
