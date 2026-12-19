@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+import re
 import subprocess
 from threading import Lock
 from time import monotonic
@@ -13,6 +14,7 @@ CACHE_TTL = 20
 STALE_TTL = 120
 _LOCK = Lock()
 _CACHE = {}
+_PUBLIC_LOCK = Lock()
 
 
 def load_binding(reference="FJ-0001"):
@@ -102,6 +104,36 @@ def read_institutional(runner=subprocess.run, binding=None, cache=True, now=mono
                 snapshot["freshness"] = "stale"
                 return snapshot
     return _unavailable("RPC_TIMEOUT" if cache else "RPC_UNAVAILABLE")
+
+
+def public_deployment(snapshot):
+    """Expose public deployment receipts, never fields from a case binding."""
+    if snapshot.get("status") != "observed" or snapshot.get("chainId") != 43113:
+        return {"status": "not_verifiable", "reason": snapshot.get("reason", "RPC_UNAVAILABLE")}
+    smoke = (snapshot.get("documents") or {}).get("smoke") or {}
+    tx_hash = smoke.get("txHash", "")
+    confirmed = (smoke.get("confirmed") is True and smoke.get("purpose") == "infrastructure"
+                 and isinstance(tx_hash, str) and re.fullmatch(r"0x[0-9a-fA-F]{64}", tx_hash))
+    contracts = {name: data["address"] for name, data in (snapshot.get("contracts") or {}).items()
+                 if name in {"ParticipantRegistry", "HandoffRegistry", "DocumentRegistry", "CaseRegistry",
+                             "ApprovalRegistry", "ManifestRegistry"}
+                 and re.fullmatch(r"0x[0-9a-fA-F]{40}", data.get("address") or "")}
+    return {
+        "status": "observed", "chainId": 43113, "freshness": snapshot.get("freshness"),
+        "blockNumber": snapshot.get("blockNumber"), "observedAt": snapshot.get("observedAt"),
+        "contracts": contracts,
+        "verification": {"status": "match", "txHash": tx_hash, "version": smoke.get("version")}
+        if confirmed else {"status": "not_verifiable"},
+    }
+
+
+def read_public_deployment():
+    if not _PUBLIC_LOCK.acquire(blocking=False):
+        return {"status": "busy"}
+    try:
+        return public_deployment(read_institutional())
+    finally:
+        _PUBLIC_LOCK.release()
 
 
 def clear_institutional_cache():

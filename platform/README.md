@@ -60,6 +60,11 @@ La bandeja muestra el alcance de aprobación y el historial del expediente.
 La verificación consulta Fuji cuando existe un recibo para el manifiesto
 original. Puedes descargar ese manifiesto y comparar una copia por archivo o
 huella. La respuesta muestra el estado, la red, el contrato y la transacción.
+**Cero Reparo** consulta la prueba pública de infraestructura institucional en
+Fuji, con el bloque observado, los contratos y el enlace al recibo verificado.
+El avalúo público visto en **Agente** se puede llevar a esa vista con su origen.
+Con el enlace personal se muestran por separado la trazabilidad y el manifiesto
+del expediente. La pantalla de Agente usa la misma API de evidencia del expediente.
 El firmante opera desde su equipo de custodia.
 Los datos, las solicitudes y la fuente documental corresponden al caso de prueba.
 
