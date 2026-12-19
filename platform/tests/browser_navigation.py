@@ -329,6 +329,39 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Revisión asistida. TGR requiere intervención para continuar.")).to_be_visible()
         self.assertEqual(calls, ["POST"])
 
+    def test_agent_records_the_case_assessment_and_renders_the_saved_citation(self):
+        self.case["siiEvidenceLookup"] = True
+        source = "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"
+        instant = "2026-12-19T15:00:00Z"
+        version = "a" * 64
+
+        def check_assessment(route):
+            self.assertEqual(route.request.method, "POST")
+            self.assertIsNone(route.request.post_data)
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            route.fulfill(json={"mode": "live", "status": "ok", "sourceUrl": source,
+                                "amountClp": 12_345_678, "period": None, "observedAt": instant,
+                                "flowVersion": "2", "evidenceVersion": version})
+
+        def evidence(route):
+            self.assertEqual(route.request.post_data_json, {"question": "¿Cuál es el avalúo fiscal?"})
+            route.fulfill(json={"status": "review_required", "answer": "Fragmentos recuperados para revisión.",
+                                "citations": [{"quote": "El SII informó un avalúo fiscal de $12.345.678 CLP.",
+                                               "source": "Servicio de Impuestos Internos (SII)", "officialUrl": source,
+                                               "version": version, "observedAt": instant, "sourceFlowVersion": "2"}]})
+
+        self.page.route("**/v1/cn-00/fuentes/sii", check_assessment)
+        self.page.route("**/v1/expedientes/*/evidence-query", evidence)
+        self.page.goto(self.base + "#cn-00/evidencia")
+        self.open_case()
+        self.page.get_by_role("button", name="Consultar avalúo del expediente").click()
+        expect(self.page.get_by_text("Período fiscal sin informar", exact=False)).to_be_visible()
+        self.page.get_by_label("Pregunta sobre el expediente").fill("¿Cuál es el avalúo fiscal?")
+        self.page.get_by_role("button", name="Consultar evidencia").click()
+        expect(self.page.get_by_role("link", name="Servicio de Impuestos Internos (SII)")).to_have_attribute("href", source)
+        expect(self.page.get_by_text("Flujo 2", exact=False)).to_be_visible()
+        expect(self.page.get_by_text(version[:12], exact=True)).to_be_visible()
+
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
         self.case["document"] = {"document_type": "cn00_inscripcion", "version": 2, "sha256": "a" * 64}
         api_requests = []

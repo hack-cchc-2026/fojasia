@@ -22,6 +22,10 @@ RECEIPT_FIELDS = {
     "flow_version", "amount_present", "period_present", "certificate_available",
 }
 TGR_QUESTION = re.compile(r"\b(?:tgr|tesorer[ií]a|contribuciones)\b", re.IGNORECASE)
+DEBT_QUESTION = re.compile(
+    r"\b(?:cu[aá]nto|monto|saldo|importe|debo|adeuda\w*|sin deuda|tiene deuda|hay deuda|existe deuda|deuda cero)\b",
+    re.IGNORECASE,
+)
 
 INSERT = """
 INSERT INTO fojas.tgr_evidence
@@ -90,27 +94,31 @@ def register(connection, organization_id: UUID, case_id: UUID, observed: TgrRead
         return False
 
 
+def scoped_evidence(connection, query, statement, *params):
+    tenant, case = query.tenant, query.case
+    with connection.transaction():
+        connection.execute("SET TRANSACTION READ ONLY")
+        scope = connection.execute(
+            "SELECT pre_rag.session_tenant(), pre_rag.session_case(), "
+            "NOT (rolsuper OR rolbypassrls) FROM pg_catalog.pg_roles WHERE rolname=session_user"
+        ).fetchone()
+        if scope != (tenant, case, True):
+            raise ValueError("unprivileged_scoped_reader_required")
+        return connection.execute(statement, (UUID(tenant), UUID(case), *params)).fetchone()
+
+
 def with_tgr_evidence(retrieve: Callable) -> Callable:
     """Keep TGR questions in the official evidence channel for this case."""
     def find(connection, query, embedding, *, model_revision):
         if not TGR_QUESTION.search(query.text):
             return retrieve(connection, query, embedding, model_revision=model_revision)
 
-        tenant, case = query.tenant, query.case
-        with connection.transaction():
-            connection.execute("SET TRANSACTION READ ONLY")
-            scope = connection.execute(
-                "SELECT pre_rag.session_tenant(), pre_rag.session_case(), "
-                "NOT (rolsuper OR rolbypassrls) FROM pg_catalog.pg_roles WHERE rolname=session_user"
-            ).fetchone()
-            if scope != (tenant, case, True):
-                raise ValueError("unprivileged_scoped_reader_required")
-            row = connection.execute(LATEST, (UUID(tenant), UUID(case))).fetchone()
+        row = scoped_evidence(connection, query, LATEST)
 
         citations = []
-        if row and row[2] == "ok":
-            observed_at, _, _, version = row
-            citation_id = sha256(f"{tenant}/{case}/{version}".encode()).hexdigest()
+        if row and row[2] == "ok" and not DEBT_QUESTION.search(query.text):
+            observed_at, flow_version, _, version = row
+            citation_id = sha256(f"{query.tenant}/{query.case}/{version}".encode()).hexdigest()
             citations.append({
                 "citationId": citation_id,
                 "source": "Tesorería General de la República (TGR)",
@@ -118,6 +126,8 @@ def with_tgr_evidence(retrieve: Callable) -> Callable:
                 "officialUrl": OFFICIAL_URL,
                 "page": None,
                 "observedAt": observed_at.isoformat(),
+                "sourceMode": "live",
+                "sourceFlowVersion": flow_version,
                 "quote": CONFIRMATION,
             })
         return {"citations": citations, "externalExecutionAllowed": False}

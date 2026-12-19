@@ -10,7 +10,7 @@ from uuid import UUID
 import uvicorn
 
 from institutional_lookup.api import create_app
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_parcel,
+from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, authorized_case_assessment, authorized_parcel,
                              authorized_tgr_parcel, fixture_lookup, live_assessment,
                              live_tgr_certificate, public_parcel)
 from .case_agent import build_agent
@@ -83,7 +83,7 @@ class CaseAgentTests(unittest.TestCase):
         read_assessment = lambda fields: live_assessment("service-token", fields, connect=lambda: connection)
         agent = build_agent(Mock(), Mock(), read_assessment)
         payload = {"institution": "sii", "operation": "assessment", "mode": "live", "observed_at": NOW.isoformat(),
-                   "source_url": "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"}
+                   "flow_version": "2", "source_url": "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"}
         for item, expected in (({"status": "ok", "amount_clp": 12345}, "ok"),
                                ({"status": "ok", "amount_clp": 0}, "ok"),
                                ({"status": "not_found"}, "not_found"),
@@ -95,10 +95,24 @@ class CaseAgentTests(unittest.TestCase):
             result = agent("assessment", case=CASE, parcel=parcel)
             self.assertEqual(result["mode"], "live")
             self.assertEqual(result["status"], expected)
+            if expected == "ok":
+                self.assertEqual(result["flowVersion"], "2")
+                self.assertIsNone(result["period"])
         method, url, body, headers = connection.request.call_args.args
         self.assertEqual((method, url), ("POST", "/v1/lookups/sii/assessment"))
         self.assertEqual(json.loads(body), {"mode": "live", "fields": parcel})
         self.assertEqual(headers["Authorization"], "Bearer service-token")
+
+    def test_case_assessment_requires_a_unique_grant_bound_to_case_and_actor(self):
+        organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)
+        parcel = {"commune": "Comuna de prueba", "block": 123, "lot": 45}
+        grant = parcel | {"organization_id": str(organization), "case_id": str(case), "actor_id": str(actor)}
+        config = json.dumps([grant])
+        self.assertEqual(authorized_case_assessment(config, organization, case, actor), parcel)
+        for scope in ((UUID(int=4), case, actor), (organization, UUID(int=4), actor),
+                      (organization, case, UUID(int=4))):
+            self.assertIsNone(authorized_case_assessment(config, *scope))
+        self.assertIsNone(authorized_case_assessment(json.dumps([grant, grant]), organization, case, actor))
 
     def test_tgr_loads_one_grant_for_the_authenticated_case_and_actor(self):
         organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)

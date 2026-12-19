@@ -167,6 +167,57 @@ y credenciales propios.
 La suite `runtime.test_case_agent` ejecuta el grafo y el servicio Playwright
 por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/fojasia/issues/127).
 
+### Avalúo del SII y comprobación asistida de CBR de Buin
+
+La consulta pública del avalúo sirve para la búsqueda en **Agente**. Para
+incorporar un avalúo al expediente, el operador valida el vínculo entre el
+predio, la organización, el expediente y la cuenta. Guarda una entrada única
+para ese ámbito en `sii-case-access.json`, dentro del directorio privado
+`config` del runtime. La entrada tiene `organization_id`, `case_id`, `actor_id`,
+`commune`, `block` y `lot`. La API usa el token del lector privado y los
+parámetros guardados. El botón **Consultar avalúo del expediente** envía
+`POST /v1/cn-00/fuentes/sii` sin datos del predio.
+
+El expediente conserva el monto confirmado, el período si la fuente lo da,
+la fecha, el estado y la versión de la lectura. **Evidencia** recupera la
+observación más reciente al preguntar «¿Cuál es el avalúo fiscal?». Una lectura
+fallida conserva el historial y produce abstención. El resultado corresponde
+al avalúo fiscal y a la fecha de consulta.
+
+Para CBR de Buin el operador completa la revisión por el canal asistido y
+vincula el resultado sanitizado con la versión documental que comprobó.
+El recibo privado contiene `institution: cbr_buin`, `operation: property-index`,
+`mode: assisted`, `source_url` del [índice del CBR de Buin], `observed_at` con zona
+horaria y `status` (`ok`, `not_found`, `manual_required` o `source_unavailable`).
+El operador usa `ok` cuando observó una coincidencia en el índice. Los datos
+registrales y documentos se custodian en el canal privado autorizado.
+
+```bash
+docker compose -p fojasia-cn00 -f "$CN00_COMPOSE_FILE" run --rm -T --no-deps \
+  -v "$FOJASIA_STATE/postgres:/run/fojasia-postgres:ro" api \
+  python -m runtime.case_source_evidence "$CN00_ORGANIZATION_ID" "$CN00_CASE_ID" \
+  "$CN00_DOCUMENT_ID" "$CN00_DOCUMENT_VERSION_ID" < "$CBR_CASE_RECEIPT"
+```
+
+En **Evidencia**, preguntar «¿Qué comprobó el índice del CBR de Buin?». El
+agente cita el resultado asistido vinculado a la versión comprobada. Preguntas
+sobre gravámenes o titularidad requieren evidencia adicional. Los controles
+de RLS aplican a ambas fuentes y los resultados fallidos quedan en revisión.
+
+Para reproducir la prueba con PostgreSQL desechable, arranca CN-00 con un
+proyecto Compose y directorio de estado exclusivos, y ejecuta el bootstrap
+habitual. El ensayo usa respuestas sintéticas y comprueba el alta, la
+deduplicación, la abstención y el aislamiento. En ese proyecto desechable:
+
+```bash
+docker compose -p "$TEST_PROJECT" -f "$TEST_COMPOSE_FILE" run --rm -T --no-deps \
+  -e FOJASIA_CASE_SOURCE_TEST=isolated \
+  -v "$TEST_STATE/postgres:/run/fojasia-postgres:ro" api \
+  python -m unittest runtime.test_case_source_postgres
+```
+
+[índice del CBR de Buin]: https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php
+
 ### Evidencia oficial de TGR para el RAG
 
 Cuando la cuenta y el expediente tienen un predio habilitado, **Agente** y
@@ -207,7 +258,8 @@ docker compose -p fojasia-cn00 -f "$CN00_COMPOSE_FILE" run --rm -T --no-deps \
 En **CN-00 → Evidencia**, preguntar «¿Está disponible el certificado de
 contribuciones de TGR?». Si la respuesta oficial confirmó la disponibilidad,
 el agente cita a TGR con fecha de consulta y versión. Si la última lectura
-queda sin confirmar, se abstiene. Reimportar el mismo recibo conserva una
+queda sin confirmar o se pregunta por la existencia o el monto de una deuda,
+se abstiene. Reimportar el mismo recibo conserva una
 sola observación. [Validación real de FIA-054](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
 ## Publicar en la VM existente

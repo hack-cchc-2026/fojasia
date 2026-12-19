@@ -11,10 +11,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 
+from .case_source_evidence import FLOW_VERSION, PERIOD, SII_URL
 from .tgr_evidence import OFFICIAL_URL, OPERATION, TgrRead
 
 _FIXTURE = {"commune": "El Bosque", "block": 9001, "lot": 42}
-_SOURCE_URL = "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"
 _Commune = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80,
                                              pattern=r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]+$")]
 
@@ -36,19 +36,31 @@ class AssessmentGrant(AssessmentParcel):
     actor_id: UUID
 
 
-class TgrGrant(AssessmentGrant):
+class CaseAssessmentGrant(AssessmentGrant):
     organization_id: UUID
     case_id: UUID
+
+
+class TgrGrant(CaseAssessmentGrant):
     region: int = Field(strict=True, ge=1, le=16)
+
+
+def find_case_grant(grants, organization_id: UUID, case_id: UUID, actor_id: UUID):
+    scope = (organization_id, case_id, actor_id)
+    matches = [grant for grant in grants if (grant.organization_id, grant.case_id, grant.actor_id) == scope]
+    return matches[0] if len(matches) == 1 else None
+
+
+def authorized_case_assessment(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
+    grants = TypeAdapter(list[CaseAssessmentGrant]).validate_json(grants_json)
+    grant = find_case_grant(grants, organization_id, case_id, actor_id)
+    return grant.model_dump(include={"commune", "block", "lot"}) if grant else None
 
 
 def authorized_tgr_parcel(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
     grants = TypeAdapter(list[TgrGrant]).validate_json(grants_json)
-    scope = (organization_id, case_id, actor_id)
-    matches = [grant for grant in grants if (grant.organization_id, grant.case_id, grant.actor_id) == scope]
-    if len(matches) != 1:
-        return None
-    return matches[0].model_dump(include={"region", "commune", "block", "lot"})
+    grant = find_case_grant(grants, organization_id, case_id, actor_id)
+    return grant.model_dump(include={"region", "commune", "block", "lot"}) if grant else None
 
 
 def matching_parcel(parcels, query: AssessmentQuery):
@@ -89,7 +101,7 @@ class PublicAssessmentCache:
 
     def lookup(self, parcel):
         if not self.slot.acquire(blocking=False):
-            return {"mode": "live", "status": "busy", "sourceUrl": _SOURCE_URL}
+            return {"mode": "live", "status": "busy", "sourceUrl": SII_URL}
         try:
             now = self.clock()
             self.entries = {key: value for key, value in self.entries.items() if value[0] > now}
@@ -111,7 +123,7 @@ def _connect():
 def _read_assessment(token: str, mode: str, fields: dict, connect):
     base = {"source": "Portal ficticio SII" if mode == "fixture" else "Servicio de Impuestos Internos", "mode": mode}
     if mode == "live":
-        base["sourceUrl"] = _SOURCE_URL
+        base["sourceUrl"] = SII_URL
     connection = connect()
     try:
         request = json.dumps({"mode": mode, "fields": fields})
@@ -128,21 +140,27 @@ def _read_assessment(token: str, mode: str, fields: dict, connect):
             result.get("mode"), result.get("institution"), result.get("operation")
         ) != (mode, "sii", "assessment"):
             return base | {"status": "source_unavailable"}
-        if mode == "live" and result.get("source_url") != _SOURCE_URL:
-            return base | {"status": "source_unavailable"}
         status = result.get("status")
-        if mode == "live" and type(result.get("observed_at")) is str:
-            instant = datetime.fromisoformat(result["observed_at"])
-            if instant.tzinfo is not None:
-                base["observedAt"] = instant.isoformat()
-        if status in ("not_found", "manual_required", "layout_changed"):
+        observed = result.get("observed_at")
+        if mode == "live":
+            flow = result.get("flow_version")
+            if (result.get("source_url") != SII_URL or type(flow) is not str or not FLOW_VERSION.fullmatch(flow)
+                    or type(observed) is not str):
+                return base | {"status": "source_unavailable"}
+            instant = datetime.fromisoformat(observed)
+            if instant.tzinfo is None:
+                return base | {"status": "source_unavailable"}
+            base = base | {"flowVersion": flow, "observedAt": instant.isoformat()}
+        if status in ("not_found", "manual_required", "layout_changed", "source_unavailable"):
             return base | {"status": status}
-        amount, observed = result.get("amount_clp"), result.get("observed_at")
-        if status == "ok" and type(amount) is int and amount >= 0 and type(observed) is str:
+        amount, period = result.get("amount_clp"), result.get("period")
+        if (status == "ok" and type(amount) is int and 0 <= amount < 2**63 and type(observed) is str
+                and (period is None or (type(period) is str and PERIOD.fullmatch(period)))):
             instant = datetime.fromisoformat(observed)
             if instant.tzinfo is not None:
-                return base | {"status": "ok", "amountClp": amount, "observedAt": instant.isoformat()}
-    except (HTTPException, OSError, ValueError):
+                output = base | {"status": "ok", "amountClp": amount, "observedAt": instant.isoformat()}
+                return output | {"period": period} if mode == "live" else output
+    except (HTTPException, OSError, ValueError, OverflowError):
         pass
     finally:
         connection.close()
