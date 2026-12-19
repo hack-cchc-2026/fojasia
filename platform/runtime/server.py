@@ -14,6 +14,7 @@ from threading import Event, Thread
 from uuid import UUID, uuid5
 
 from fastapi import Depends, Header
+from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import psycopg
 from psycopg.rows import dict_row
@@ -113,6 +114,25 @@ def latest_review(conn):
     ).fetchone()
 
 
+def case_timeline(conn):
+    rows = conn.execute(
+        """SELECT event_type, new_state, occurred_at, actor_ref
+           FROM fojas.workflow_event
+           WHERE organization_id=%s AND expediente_id=%s
+           ORDER BY occurred_at DESC,id DESC LIMIT 30""", (ORG, CASE),
+    ).fetchall()
+    roles_by_actor = {actor: role for role, actor in ROLES.items()}
+    return [{"kind": row["event_type"], "state": row["new_state"], "at": row["occurred_at"],
+             "role": roles_by_actor.get(row["actor_ref"], "sistema")} for row in rows]
+
+
+def manifest_bytes(approval, note):
+    return canonical({
+        "expediente": str(CASE), "approval": approval["approvalId"],
+        "documentSha256": approval["dataSha256"], "observation": note, "synthetic": True,
+    })
+
+
 def check_approved(conn, actor):
     case = Service.access(conn, actor, CASE)
     approval = latest_approval(conn, actor)
@@ -204,10 +224,11 @@ def create_demo_app():
             document = latest_document(conn)
             approval = latest_approval(conn, actor)
             review = latest_review(conn)
+            timeline = case_timeline(conn)
         return {
             "id": CASE, "reference": "FJ-0001", "workflowVersion": case["workflow_version"],
             "role": next(iter(actor.roles)), "synthetic": True, "document": document,
-            "approval": approval, "review": review,
+            "approval": approval, "review": review, "timeline": timeline,
             "checklist": [
                 {"label": "Inscripción CBR de prueba", "status": "Disponible" if document else "Pendiente", "owner": "Gestor documental"},
                 {"label": "Hipotecas y gravámenes", "status": "Pendiente de revisión", "owner": "Profesional revisor"},
@@ -274,11 +295,7 @@ def create_demo_app():
         with service.connect() as conn:
             service.lock_case(conn, actor, CASE)
             approval = check_approved(conn, actor)
-            manifest = {
-                "expediente": str(CASE), "approval": approval["approvalId"],
-                "documentSha256": approval["dataSha256"], "observation": note, "synthetic": True,
-            }
-            digest = hashlib.sha256(canonical(manifest)).hexdigest()
+            digest = hashlib.sha256(manifest_bytes(approval, note)).hexdigest()
             updated = conn.execute(
                 """UPDATE fojas.cn00_review SET observation=%s, manifest_sha256=%s, reviewed_at=now()
                    WHERE expediente_id=%s AND approval_id=%s AND reviewed_at IS NULL
@@ -289,6 +306,21 @@ def create_demo_app():
                 if not current or current["manifest_sha256"] != digest:
                     raise ApiError(409, "review_not_available")
         return {"manifestSha256": digest}
+
+    @app.get("/v1/cn-00/manifiesto")
+    def download_manifest(actor: Principal = Depends(principal)):
+        service.permission(actor, "case:read")
+        with service.connect() as conn:
+            service.access(conn, actor, CASE)
+            review = latest_review(conn)
+            if not review or not review["manifest_sha256"]:
+                raise ApiError(404, "not_found")
+            approval = Workflow.receipt(Workflow.row(conn, actor, CASE, review["approval_id"]))
+        content = manifest_bytes(approval, review["observation"])
+        if hashlib.sha256(content).hexdigest() != review["manifest_sha256"]:
+            raise ApiError(503, "manifest_unavailable")
+        return Response(content, media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="manifiesto-fj-0001.json"'})
 
     @app.post("/v1/cn-00/verify")
     def verify_manifest(body: Candidate, actor: Principal = Depends(principal)):

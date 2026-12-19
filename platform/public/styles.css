@@ -90,6 +90,12 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .property-alerts dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.35rem 1rem}
 .property-alerts dt{font-weight:600}
 .property-alerts dd{margin:0}
+.proof-list{display:grid;grid-template-columns:minmax(7rem,auto) minmax(0,1fr);gap:.35rem 1rem}
+.proof-list dt{font-weight:600}
+.proof-list dd{min-width:0;margin:0}
+.timeline-list{padding-left:1.25rem}
+.timeline-list li + li{margin-top:.7rem}
+.timeline-list div{color:var(--muted);font-size:.875rem}
 .page-title{font-size:1.5rem}
 .page-sub{font-size:.875rem;color:var(--muted);margin-top:.25rem}
 .fade{animation:fade .2s ease-out}

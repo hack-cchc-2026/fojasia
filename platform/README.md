@@ -21,8 +21,11 @@ En Fuentes y solicitud figuran las observaciones asistidas de FIA-054 para
 SII, CBR de Buin y TGR. La solicitud de CN-00 sigue el canal simulado y su
 aprobación por rol.
 
-La verificación del manifiesto consulta la red de pruebas Fuji cuando existe un
-recibo confirmado para su huella. El firmante opera desde su equipo de custodia.
+La bandeja muestra el alcance de aprobación y el historial del expediente.
+La verificación consulta Fuji cuando existe un recibo para el manifiesto
+original. Puedes descargar ese manifiesto y comparar una copia por archivo o
+huella. La respuesta muestra el estado, la red, el contrato y la transacción.
+El firmante opera desde su equipo de custodia.
 Los datos, las solicitudes y la fuente documental corresponden al caso de prueba.
 
 ## Ensayar el servicio integrado

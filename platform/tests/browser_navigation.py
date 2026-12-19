@@ -38,12 +38,13 @@ class NavigationTest(unittest.TestCase):
         self.page = self.browser.new_page()
         self.addCleanup(self.page.close)
         self.opened = []
+        self.case = CASE.copy()
         self.page.route("**/v1/cn-00/status", lambda route: route.fulfill(json={"status": "ok"}))
 
         def dossier(route):
             self.opened.append(route.request.url)
             if route.request.headers.get("authorization") == "Bearer local-browser-fixture":
-                route.fulfill(json=CASE)
+                route.fulfill(json=self.case)
             else:
                 route.fulfill(status=401, json={"code": "invalid_credential"})
 
@@ -52,7 +53,7 @@ class NavigationTest(unittest.TestCase):
     def open_case(self):
         self.page.get_by_label("Credencial de tu rol").fill("local-browser-fixture")
         self.page.get_by_role("button", name="Abrir expediente").click()
-        expect(self.page.get_by_text("Gestor documental", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
 
     def test_public_menu_precedes_authentication_and_keeps_the_chosen_stage(self):
         self.page.goto(self.base)
@@ -125,6 +126,37 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Intervención humana", exact=True)).to_be_visible()
         expect(self.page.get_by_role("link", name="SII", exact=True)).to_be_visible()
         expect(self.page.get_by_role("button", name="Solicitar aprobación")).to_be_disabled()
+
+    def test_approval_timeline_and_fuji_show_the_server_evidence(self):
+        digest = "a" * 64
+        transaction = "0x" + "b" * 64
+        self.case.update(approval={"status": "pending", "expiresAt": "2030-01-01T01:00:00Z",
+                                   "eventId": "approval-event", "workflowVersion": 2, "scopeSha256": digest,
+                                   "destination": "synthetic:cn00-cbr"},
+                         review={"manifest_sha256": digest},
+                         timeline=[{"kind": "approval.requested", "at": "2026-12-19T01:17:00Z", "role": "gestor"}])
+
+        def verify(route):
+            candidate = route.request.post_data_json["sha256"]
+            route.fulfill(json={"status": "match" if candidate == digest else "mismatch",
+                                "chainId": 43113, "contractAddress": "0x" + "c" * 40,
+                                "txHash": transaction, "receipt": {"blockNumber": 123}})
+
+        self.page.route("**/v1/cn-00/verify", verify)
+        self.page.goto(self.base + "#cn-00/aprobacion")
+        self.open_case()
+        expect(self.page.get_by_role("heading", name="Bandeja de aprobación")).to_be_visible()
+        expect(self.page.get_by_role("button", name="Rechazar")).to_be_disabled()
+        expect(self.page.get_by_text("Solicitud en revisión", exact=True)).to_be_visible()
+        self.page.get_by_role("link", name="Verificar en Fuji").click()
+        self.page.get_by_role("button", name="Verificar original").click()
+        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
+            "href", f"https://testnet.snowtrace.io/tx/{transaction}")
+        self.page.get_by_label("Copia del manifiesto").set_input_files(
+            {"name": "copia.json", "mimeType": "application/json", "buffer": b'{"version": 2}'})
+        self.page.get_by_role("button", name="Verificar copia").click()
+        expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
 
 
 if __name__ == "__main__":
