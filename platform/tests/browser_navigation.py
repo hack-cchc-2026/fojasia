@@ -71,6 +71,21 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Folio de formulario de prueba", exact=False)).to_be_visible()
         expect(nav.get_by_role("link", name="Checklist")).to_have_attribute("aria-current", "step")
 
+    def test_identity_keeps_dark_preferences_readable_and_keyboard_focus_visible(self):
+        self.page.emulate_media(color_scheme="dark")
+        self.page.set_viewport_size({"width": 320, "height": 740})
+        self.page.goto(self.base)
+        credential = self.page.get_by_label("Credencial de tu rol")
+        for _ in range(20):
+            self.page.keyboard.press("Tab")
+            if credential.evaluate("input => input === document.activeElement"):
+                break
+        expect(credential).to_be_focused()
+        expect(credential).to_have_css("outline-style", "solid")
+        expect(credential).to_have_css("outline-width", "3px")
+        expect(self.page.locator("html")).to_have_css("color-scheme", "light")
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
         self.page.goto(self.base + "#cn-01/expediente")
         self.open_case()
