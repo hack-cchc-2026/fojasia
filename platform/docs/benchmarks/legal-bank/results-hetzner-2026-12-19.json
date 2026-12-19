@@ -1,0 +1,121 @@
+{
+  "host": "fojasia-mvp-app-01",
+  "model": "Qwen2.5-1.5B-Instruct Q4_K_M",
+  "runtimeRevision": "6403e009791e3f6271efe83e58f71a3630d8c75b",
+  "bankLockSha256": "6de1de04f87e900b92cfbfceeae228139df1b34c27c3a509b1bf5b7148e48a1c",
+  "documents": 8,
+  "fragments": 241,
+  "changedCitationsDenied": 26,
+  "otherCaseDenied": true,
+  "validModelOutputs": 10,
+  "completePositiveModelCases": 3,
+  "completePositiveFallbackCases": 5,
+  "modelNegativeAbstentions": 1,
+  "fallbackNegativeAbstentions": 0,
+  "medianRetrievalMs": 13.414,
+  "medianModelMs": 15809.218,
+  "publicHealthyBeforeAndAfter": true,
+  "publicModelPort": false,
+  "cases": [
+    {
+      "id": "RAG-01",
+      "fallback": "review_required",
+      "fallbackCompleteSources": true,
+      "model": "review_required",
+      "modelCompleteSources": true,
+      "modelDistinctCitedSources": 4,
+      "retrievalMs": 25.532,
+      "modelMs": 17809.65
+    },
+    {
+      "id": "RAG-02",
+      "fallback": "review_required",
+      "fallbackCompleteSources": true,
+      "model": "abstained",
+      "modelCompleteSources": false,
+      "modelDistinctCitedSources": 0,
+      "retrievalMs": 13.438,
+      "modelMs": 17249.034
+    },
+    {
+      "id": "RAG-03",
+      "fallback": "review_required",
+      "fallbackCompleteSources": false,
+      "model": "abstained",
+      "modelCompleteSources": false,
+      "modelDistinctCitedSources": 0,
+      "retrievalMs": 11.624,
+      "modelMs": 17713.551
+    },
+    {
+      "id": "RAG-04",
+      "fallback": "review_required",
+      "fallbackCompleteSources": false,
+      "model": "review_required",
+      "modelCompleteSources": false,
+      "modelDistinctCitedSources": 5,
+      "retrievalMs": 10.474,
+      "modelMs": 15310.757
+    },
+    {
+      "id": "RAG-05",
+      "fallback": "review_required",
+      "fallbackCompleteSources": true,
+      "model": "review_required",
+      "modelCompleteSources": true,
+      "modelDistinctCitedSources": 3,
+      "retrievalMs": 9.66,
+      "modelMs": 14568.852
+    },
+    {
+      "id": "RAG-06",
+      "fallback": "review_required",
+      "fallbackCompleteSources": true,
+      "model": "review_required",
+      "modelCompleteSources": true,
+      "modelDistinctCitedSources": 3,
+      "retrievalMs": 10.226,
+      "modelMs": 16200.771
+    },
+    {
+      "id": "RAG-07",
+      "fallback": "review_required",
+      "fallbackCompleteSources": false,
+      "model": "review_required",
+      "modelCompleteSources": false,
+      "modelDistinctCitedSources": 3,
+      "retrievalMs": 14.674,
+      "modelMs": 15417.666
+    },
+    {
+      "id": "RAG-08",
+      "fallback": "review_required",
+      "fallbackCompleteSources": true,
+      "model": "abstained",
+      "modelCompleteSources": false,
+      "modelDistinctCitedSources": 0,
+      "retrievalMs": 16.82,
+      "modelMs": 17226.927
+    },
+    {
+      "id": "RAG-09",
+      "fallback": "review_required",
+      "fallbackCompleteSources": null,
+      "model": "review_required",
+      "modelCompleteSources": null,
+      "modelDistinctCitedSources": 3,
+      "retrievalMs": 13.39,
+      "modelMs": 12861.891
+    },
+    {
+      "id": "RAG-10",
+      "fallback": "review_required",
+      "fallbackCompleteSources": null,
+      "model": "abstained",
+      "modelCompleteSources": null,
+      "modelDistinctCitedSources": 0,
+      "retrievalMs": 16.332,
+      "modelMs": 12207.562
+    }
+  ]
+}

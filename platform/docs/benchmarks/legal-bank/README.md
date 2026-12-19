@@ -111,3 +111,59 @@ Para usar el banco como asesor jurídico se requiere completar la recuperación
 de fuentes, obtener la abstención en ambos casos negativos y verificar la
 salida de generación y su respaldo jurídico. La extensión multidominio y la
 activación en la aplicación conservan sus requisitos de revisión independientes.
+
+## Ensayo directo en Hetzner
+
+El modo Hetzner usa Qwen2.5-1.5B-Instruct Q4_K_M con la imagen HTTP CPU de
+llama.cpp. Las revisiones, tamaños y SHA-256 de los tres artefactos públicos
+están fijados en [hetzner-assets.json](hetzner-assets.json). El servidor recibe
+las preguntas del banco y hasta cinco fragmentos con referencias breves. El
+cliente comprueba que la generación terminó, valida esas referencias y las
+resuelve a los identificadores de citas originales antes de pasar la respuesta
+por el control de salida de LangChain. El banco de resultados esperados se
+usa para evaluar las respuestas.
+
+En `fojasia-mvp-app-01`, ejecutar `prepare-hetzner-assets.py` con el manifiesto
+JSON por stdin. El paso deja los archivos verificados en
+`/var/lib/fojasia/legal-models`. Después, desde el repositorio, usar la sesión SSH
+autorizada para enviar el banco y sus copias públicas a la VM:
+
+```sh
+FOJASIA_SSH_CONTROL_SOCKET=/ruta/al/socket-ssh \
+  bash platform/docs/benchmarks/legal-bank/run-hetzner.sh /ruta/a/copias-fia026
+```
+
+El comando devuelve el directorio temporal remoto. El archivo `results.json` recibe solo las
+métricas y `exit` el código de salida. El informe se calcula en Hetzner. Los
+fragmentos y borradores permanecen dentro del ensayo hasta su limpieza. El PostgreSQL, el lector y el modelo del ensayo usan
+redes internas y un proyecto Docker de nombre único. Se reutiliza la imagen
+existente de CN-00 exclusivamente para el lector. El servidor de inferencia
+tiene un límite de 1,25 CPU y 1.850 MiB, y usa una única ranura. El ensayo
+comprueba la salud y revisión del servicio público antes y después. Al terminar
+retira el contenedor modelo, los contenedores del proyecto de ensayo y su
+volumen. La configuración publicada de CN-00 sigue su proceso de adopción.
+
+### Resultado de la VM existente
+
+Se ejecutaron la recuperación y las diez inferencias en
+`fojasia-mvp-app-01`. Qwen2.5-1.5B produjo **10/10 salidas válidas** para el
+control de LangChain. Citó todas las fuentes esperadas en **3/8 casos
+positivos** y se abstuvo en **1/2 negativos**, RAG-10. RAG-09 todavía
+devuelve una respuesta para revisión. El fallback conserva 5/8 casos
+positivos con cobertura completa y 0/2 abstenciones.
+
+La mediana de recuperación fue **13,414 ms** y la de inferencia
+**15,809 s**. El modelo ocupó unos **950 MiB** durante una muestra del
+ensayo. Se verificaron los 26 rechazos de citas alteradas y el rechazo de
+otro expediente. CN-00 siguió saludable en la misma revisión antes y
+después. El contenedor de ensayo y su volumen fueron retirados. El
+modelo y los archivos de embeddings verificados quedan en la caché
+de la VM para el siguiente ensayo.
+
+Se mantiene aplazada la activación del corpus en el recorrido publicado.
+La prueba verifica ejecución en Hetzner, contrato de salida y alcance de
+citas. La cobertura y la abstención restantes siguen en [#112].
+El [informe sanitizado](results-hetzner-2026-12-19.json) conserva los resultados
+por caso, las latencias y los controles, sin respuestas ni fragmentos.
+
+[#112]: https://github.com/hack-cchc-2026/fojasia/issues/112

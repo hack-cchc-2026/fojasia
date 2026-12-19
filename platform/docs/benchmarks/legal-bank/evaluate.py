@@ -174,6 +174,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("cn00", "approved"), default="approved")
     parser.add_argument("--include-evidence", action="store_true")
+    parser.add_argument("--environment", choices=("lima", "hetzner"), default="lima")
     options = parser.parse_args()
     manifest = MANIFEST.read_bytes()
     lock = json.loads(manifest)
@@ -204,7 +205,7 @@ def main():
         metrics = index(admin, copies, lock, provider, bank, review)
     with psycopg.connect(**dsn, user="cn00_reader", password=(config / "cn00_reader").read_text().strip()) as reader:
         reports = evaluate(reader, bank, provider, fetch, include_evidence=options.include_evidence)
-    print(json.dumps({"environment": "disposable Lima", "profile": options.profile, "modelRevision": REVISION,
+    print(json.dumps({"environment": f"disposable {options.environment}", "profile": options.profile, "modelRevision": REVISION,
                       "lockSha256": hashlib.sha256(manifest).hexdigest(), **metrics,
                       "distinctScopeDenied": True, "tamperedCitationsDenied": controls, "attempted": len(reports),
                       "results": reports}, ensure_ascii=False))
