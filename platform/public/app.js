@@ -207,15 +207,15 @@
       ["evidencia", "Evidencia del expediente", "Consulta al agente y revisa las fuentes de su respuesta."],
       ["fuji", "Integridad del manifiesto", "Comprueba el original o compara una copia."],
     ];
-    return `<div class="product-grid">
-      <section class="product-stack" aria-labelledby="screen-title">
-        <div class="product-intro"><p class="product-kicker">FojasIA</p>
-          <h2 id="screen-title" tabindex="-1">¿Qué necesitas de una propiedad?</h2>
-          <p>Busca por rol predial para explorar la ficha y sus documentos. En el área de trabajo puedes continuar el estudio de títulos con el agente.</p>
-          <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
-        </div>
-        <div class="entry-access">${feedback}${renderAssessment()}</div>
-        ${dossier ? `${dossier.conversationalWorkspace ? section("Estudio con el agente", '<a class="btn primary" href="#conversacion">Abrir conversación</a>') : ""}${renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup()}` : ""}
+    return `<section class="product-intro"><p class="product-kicker">FojasIA</p>
+      <h2 id="screen-title" tabindex="-1">¿Qué necesitas de una propiedad?</h2>
+      <p id="service-status" class="page-sub" role="status">${escape(serviceStatus)}</p>
+    </section>
+    ${feedback}${renderConversationPanels()}
+    <div class="product-grid">
+      <section class="product-stack" aria-label="Antecedentes y evidencia">
+        ${showingCaseConversation() ? section("Consultar avalúo fiscal", renderAssessmentForm() + renderAssessmentResult()) : ""}
+        ${dossier ? renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup() : ""}
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
@@ -229,15 +229,8 @@
     </div>`;
   }
 
-  function renderAssessment() {
-    const status = {
-      not_found: "El SII informó que no encontró el predio.",
-      manual_required: "El portal requiere una verificación en el navegador. Abre la fuente para continuar.",
-      layout_changed: "El agente no pudo confirmar la respuesta del SII. Revisa la fuente oficial.",
-      source_unavailable: "El SII no respondió al agente. Puedes volver a intentar o abrir el portal oficial.",
-      busy: "El agente está consultando al SII. Intenta nuevamente en unos segundos.",
-    };
-    return section("Consultar avalúo fiscal", `
+  function renderAssessmentForm() {
+    return `
       <form id="assessment-form">
         <div class="rowflex wrap gap assessment-fields">
           <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(assessmentQuery?.role)}"
@@ -245,16 +238,27 @@
           <label class="field"><span>Comuna</span><input name="commune" value="${escape(assessmentQuery?.commune)}"
             autocomplete="off" required minlength="3" maxlength="80"></label>
         </div>
-        <p id="case-role-help">Separa manzana y predio con un guion, por ejemplo, 123-45. La consulta usa el avalúo fiscal simple del SII.</p>
+        <p id="case-role-help">Separa manzana y predio con un guion, por ejemplo, 123-45.</p>
         <button class="btn primary search-action" ${busy ? "disabled" : ""}>Consultar con el agente</button>
-      </form>
-      ${assessment ? `<div class="assessment-result" role="status">
+      </form>`;
+  }
+
+  function renderAssessmentResult() {
+    if (!assessment) return "";
+    const status = {
+      not_found: "El SII informó que no encontró el predio.",
+      manual_required: "El portal requiere una verificación en el navegador. Abre la fuente para continuar.",
+      layout_changed: "El agente no pudo confirmar la respuesta del SII. Revisa la fuente oficial.",
+      source_unavailable: "El SII no respondió al agente. Puedes volver a intentar o abrir el portal oficial.",
+      busy: "El agente está consultando al SII. Intenta nuevamente en unos segundos.",
+    };
+    return `<div class="assessment-result" role="status">
         ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
           : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
         <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
           ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
         ${assessment.status === "ok" ? '<a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>' : ""}
-      </div>` : ""}`);
+      </div>`;
   }
 
   async function consultAssessment() {
@@ -705,25 +709,36 @@
     not_found: "Revisa los antecedentes autorizados del predio antes de repetir la lectura.",
   };
 
+  function showingCaseConversation() {
+    return (scenario === "agente" || scenario === "conversacion") && dossier?.conversationalWorkspace === true;
+  }
+
   function renderConversation() {
-    if (!dossier) return renderWorkspaceEntry();
     return `<section class="case-banner"><h2 id="screen-title" tabindex="-1">Estudio con el agente</h2>
-      <p>${escape(dossier.reference)} · <a href="#cn-00/expediente">Ver expediente</a></p></section>
-      <div class="conversation-grid">
+      ${showingCaseConversation() ? `<p>${escape(dossier.reference)} · <a href="#cn-00/expediente">Ver expediente</a></p>` : ""}
+      </section>${renderConversationPanels()}`;
+  }
+
+  function renderConversationPanels() {
+    const hasCase = showingCaseConversation();
+    return `<div class="conversation-grid">
         <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Conversación</h3>
-          <div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite"></div>
+          ${hasCase ? `<div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite"></div>
           <form id="conversation-form"><label class="field"><span>Mensaje al agente</span>
             <textarea name="text" maxlength="256" required>${escape(conversationDraft)}</textarea></label>
-            <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form></section>
+            <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form>`
+            : `<h4>Consultar avalúo fiscal</h4>${renderAssessmentForm()}`}</section>
         <section class="card" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
-          <div id="conversation-interaction" aria-live="polite"></div>
+          <div id="conversation-interaction" aria-live="polite">${hasCase ? "" : assessment
+            ? renderAssessmentResult()
+            : "<p>El resultado de la consulta pública al SII aparecerá aquí.</p>"}</div>
           <nav class="conversation-portals" aria-labelledby="conversation-portals-title">
             <h4 id="conversation-portals-title">Portales oficiales</h4>
             <ul>${Object.values(officialPortals).map(({label, url}) =>
               `<li><a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a></li>`).join("")}</ul>
           </nav></section>
         <aside class="card" aria-labelledby="conversation-right"><h3 id="conversation-right">Plan y actividad</h3>
-          <div id="conversation-plan"></div></aside>
+          <div id="conversation-plan">${hasCase ? "" : `<p>Abre tu enlace personal del equipo para conversar sobre un expediente y ver el avance de sus consultas.</p>`}</div></aside>
       </div>`;
   }
 
@@ -783,7 +798,7 @@
   async function loadConversation() {
     const session = credential;
     const result = await (await api(route + "/conversacion")).json();
-    if (session === credential && scenario === "conversacion" &&
+    if (session === credential && showingCaseConversation() &&
         (!conversationState || result.revision >= conversationState.revision)) {
       const changed = result.revision !== conversationState?.revision || result.preview !== conversationState?.preview;
       conversationState = result;
@@ -794,7 +809,7 @@
 
   function scheduleConversationPoll() {
     clearTimeout(conversationPoll);
-    if (scenario !== "conversacion" || !credential || !conversationState?.steps.some(step => step.status === "running")) return;
+    if (!showingCaseConversation() || !credential || !conversationState?.steps.some(step => step.status === "running")) return;
     conversationPoll = setTimeout(async () => {
       try {
         if (await loadConversation()) updateConversationPanels();
@@ -1029,7 +1044,7 @@
           : scenario === "area-de-trabajo" ? `${feedback}${renderWorkspaceEntry()}`
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
-    if (scenario === "conversacion") updateConversationPanels();
+    if (showingCaseConversation()) updateConversationPanels();
     scheduleConversationPoll();
   }
 
@@ -1346,7 +1361,7 @@
     await refresh();
     if (scenario === "mis-propiedades") await loadProperties();
     if (scenario === "operaciones") await loadOperations();
-    if (scenario === "conversacion" && dossier.conversationalWorkspace) await loadConversation();
+    if (showingCaseConversation()) await loadConversation();
   }
 
   function openWorkspaceLink() {
@@ -1375,7 +1390,7 @@
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
     else if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
-    else if (scenario === "conversacion" && dossier?.conversationalWorkspace && !busy) void perform(loadConversation);
+    else if (showingCaseConversation() && !busy) void perform(loadConversation);
     else render();
     if (scenario === "cero-reparo" && !publicFuji) void loadPublicFuji();
     document.querySelector("#screen-title").focus({preventScroll: true});

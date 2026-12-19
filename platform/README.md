@@ -22,7 +22,8 @@ evidencia sintética. El formulario SERVIU aparece pendiente en el checklist.
 [Integración FIA-040].
 
 La navegación pública sigue las referencias de `Data Bien Raiz - disenos`, en
-`02-diseno-de-producto/vistas`. **Agente** busca por rol con o sin guion.
+`02-diseno-de-producto/vistas`. **Agente** consulta el avalúo fiscal por rol
+predial (manzana y predio separados por un guion) y comuna.
 La portada presenta el video de `03-landing-hero` con reproducción a petición.
 **Propiedades** muestra el predio de ejemplo. **Cero Reparo** presenta sus
 documentos y **Llaves** enlaza la vista móvil de solo consulta. Estas vistas
@@ -169,7 +170,12 @@ por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/
 
 ### Conversación y actividad del agente
 
-Con una sesión autorizada de CN-00, abre **Agente → Abrir conversación**.
+Abre **Agente** para ver **Conversación**, **Interacción del agente** y
+**Plan y actividad**. Se muestran en tres columnas en escritorio y en orden
+vertical en móvil. La consulta pública por rol y comuna está en el primer
+panel y su resultado aparece en el segundo.
+
+Con una sesión autorizada de CN-00, abre **Agente** para continuar el expediente.
 Escribe «Consulta el certificado de TGR» y ejecuta la lectura desde el plan.
 **Interacción del agente** muestra el portal, el formulario y la espera de
 respuesta conforme el lector alcanza cada etapa. Al ejecutar «Consulta el

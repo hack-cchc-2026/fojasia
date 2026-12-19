@@ -252,7 +252,8 @@ class NavigationTest(unittest.TestCase):
         role.fill("123-45")
         self.page.get_by_role("button", name="Consultar con el agente").click()
         expect(self.page.locator('input[type="password"]')).to_have_count(0)
-        expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        center = self.page.get_by_role("region", name="Interacción del agente")
+        expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
         expect(self.page.get_by_role("link", name="Fuente oficial · SII")).to_be_visible()
         self.assertEqual(requests, [({"role": "123-45", "commune": "Comuna de prueba"}, None)])
         self.assertEqual(self.opened, [])
@@ -391,11 +392,22 @@ class NavigationTest(unittest.TestCase):
 
         self.page.route("**/v1/cn-00/conversacion", conversation)
         self.page.route("**/v1/cn-00/conversacion/pasos/*", execute)
-        self.page.goto(self.base + "#cn-00/evidencia")
-        self.open_case()
-        self.page.get_by_role("link", name="Agente", exact=True).first.click()
-        self.page.get_by_role("link", name="Abrir conversación").click()
+        self.page.set_viewport_size({"width": 1440, "height": 900})
+        self.page.goto(self.base + "#agente")
+        left = self.page.get_by_role("region", name="Conversación", exact=True)
         center = self.page.get_by_role("region", name="Interacción del agente")
+        right = self.page.get_by_role("complementary", name="Plan y actividad")
+        for panel in (left, center, right):
+            expect(panel).to_be_visible()
+        left_box, center_box, right_box = (panel.bounding_box() for panel in (left, center, right))
+        self.assertEqual(left_box["y"], right_box["y"])
+        self.assertEqual(left_box["y"], center_box["y"])
+        self.assertLess(left_box["x"] + left_box["width"], center_box["x"])
+        self.assertLess(center_box["x"] + center_box["width"], right_box["x"])
+        expect(left.get_by_label("Rol predial")).to_be_visible()
+        expect(left.get_by_label("Comuna")).to_be_visible()
+        expect(left.get_by_label("Mensaje al agente")).to_have_count(0)
+        self.assertEqual(self.opened, [])
         portals = center.get_by_role("navigation", name="Portales oficiales")
         for title, url in (
             ("SII · Avalúo fiscal", "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"),
@@ -407,6 +419,9 @@ class NavigationTest(unittest.TestCase):
             expect(link).to_have_attribute("href", url)
             expect(link).to_have_attribute("target", "_blank")
             expect(link).to_have_attribute("rel", "noopener noreferrer")
+        self.open_case()
+        self.page.get_by_role("link", name="Agente", exact=True).first.click()
+        expect(self.page).to_have_url(self.base + "#agente")
         self.page.get_by_label("Mensaje al agente").fill("Consulta el certificado TGR")
         self.page.get_by_role("button", name="Enviar mensaje").click()
         self.page.get_by_role("button", name="Ejecutar lectura").click()
@@ -438,6 +453,10 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+        self.assertLess(left.bounding_box()["y"], center.bounding_box()["y"])
+        self.assertLess(center.bounding_box()["y"], right.bounding_box()["y"])
+        self.page.goto(self.base + "#conversacion")
+        expect(self.page.get_by_text("Plan 2 · 1 de 2 completados")).to_be_visible()
 
     def test_compraventa_reuses_the_case_and_future_scenarios_stay_browsable(self):
         self.case["document"] = {"document_type": "cn00_inscripcion", "version": 2, "sha256": "a" * 64}
