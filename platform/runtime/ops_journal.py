@@ -114,7 +114,26 @@ CREATE TABLE IF NOT EXISTS registrar_reservations (
   calldata TEXT NOT NULL,
   reserved_wei TEXT NOT NULL,
   status TEXT NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  expires_at TEXT,
+  gas_limit INTEGER,
+  gas_price TEXT,
+  max_fee_wei TEXT,
+  estimate TEXT,
+  environment TEXT,
+  nonce_latest INTEGER,
+  nonce_pending INTEGER,
+  signature_requested INTEGER NOT NULL DEFAULT 0,
+  authorization_id TEXT,
+  authorization_consumed INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS registrar_authorizations (
+  authorization_id TEXT PRIMARY KEY,
+  operation_id TEXT NOT NULL,
+  intent_id TEXT NOT NULL,
+  consumed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  consumed_at TEXT
 );
 """
 
@@ -206,6 +225,7 @@ class OpsJournal:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        self._ensure_reservation_columns()
         if self.db.execute("SELECT value FROM meta WHERE key='spent_wei'").fetchone() is None:
             self.db.execute("INSERT INTO meta(key, value) VALUES ('spent_wei', '0')")
             self.db.execute("INSERT INTO meta(key, value) VALUES ('reserved_wei', '0')")
@@ -250,7 +270,7 @@ class OpsJournal:
         with self.transaction():
             for table in (
                 "operations", "intents", "challenges", "bindings", "transitions", "fees",
-                "registrar_reservations",
+                "registrar_reservations", "registrar_authorizations",
             ):
                 self.db.execute(f"DELETE FROM {table}")
             self.db.execute("UPDATE meta SET value='0' WHERE key IN ('spent_wei', 'reserved_wei')")
@@ -319,26 +339,91 @@ class OpsJournal:
             ).fetchone()
             return dict(row) if row else None
 
+    def _ensure_reservation_columns(self):
+        existing = {row["name"] for row in self.db.execute("PRAGMA table_info(registrar_reservations)")}
+        extras = {
+            "expires_at": "TEXT",
+            "gas_limit": "INTEGER",
+            "gas_price": "TEXT",
+            "max_fee_wei": "TEXT",
+            "estimate": "TEXT",
+            "environment": "TEXT",
+            "nonce_latest": "INTEGER",
+            "nonce_pending": "INTEGER",
+            "signature_requested": "INTEGER NOT NULL DEFAULT 0",
+            "authorization_id": "TEXT",
+            "authorization_consumed": "INTEGER NOT NULL DEFAULT 0",
+        }
+        for name, definition in extras.items():
+            if name not in existing:
+                self.db.execute(f"ALTER TABLE registrar_reservations ADD COLUMN {name} {definition}")
+
     def save_reservation(self, record):
         with self.lock:
             self.db.execute(
                 """INSERT INTO registrar_reservations(
                      operation_id, intent_id, request_id, idempotency_key, deployment_id, plan_hash,
-                     registrar, nonce, destination, calldata, reserved_wei, status, created_at
-                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     registrar, nonce, destination, calldata, reserved_wei, status, created_at,
+                     expires_at, gas_limit, gas_price, max_fee_wei, estimate, environment,
+                     nonce_latest, nonce_pending, signature_requested, authorization_id,
+                     authorization_consumed
+                   ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(operation_id) DO UPDATE SET
                      intent_id=excluded.intent_id, request_id=excluded.request_id,
                      idempotency_key=excluded.idempotency_key, deployment_id=excluded.deployment_id,
                      plan_hash=excluded.plan_hash, registrar=excluded.registrar, nonce=excluded.nonce,
                      destination=excluded.destination, calldata=excluded.calldata,
-                     reserved_wei=excluded.reserved_wei, status=excluded.status""",
+                     reserved_wei=excluded.reserved_wei, status=excluded.status,
+                     expires_at=excluded.expires_at, gas_limit=excluded.gas_limit,
+                     gas_price=excluded.gas_price, max_fee_wei=excluded.max_fee_wei,
+                     estimate=excluded.estimate, environment=excluded.environment,
+                     nonce_latest=excluded.nonce_latest, nonce_pending=excluded.nonce_pending,
+                     signature_requested=excluded.signature_requested,
+                     authorization_id=excluded.authorization_id,
+                     authorization_consumed=excluded.authorization_consumed""",
                 (
                     record["operation_id"], record["intent_id"], record["request_id"],
                     record["idempotency_key"], record["deployment_id"], record["plan_hash"],
                     record["registrar"], record["nonce"], record["destination"], record["calldata"],
                     record["reserved_wei"], record["status"], record.get("created_at") or _now(),
+                    record.get("expires_at"), record.get("gas_limit"), record.get("gas_price"),
+                    record.get("max_fee_wei"), record.get("estimate"), record.get("environment"),
+                    record.get("nonce_latest"), record.get("nonce_pending"),
+                    int(record.get("signature_requested") or 0), record.get("authorization_id"),
+                    int(record.get("authorization_consumed") or 0),
                 ),
             )
+
+    def save_authorization(self, authorization_id, operation_id, intent_id):
+        with self.lock:
+            self.db.execute(
+                """INSERT INTO registrar_authorizations(
+                     authorization_id, operation_id, intent_id, consumed, created_at
+                   ) VALUES (?,?,?,?,?)""",
+                (authorization_id, operation_id, intent_id, 0, _now()),
+            )
+
+    def authorization(self, authorization_id):
+        with self.lock:
+            row = self.db.execute(
+                "SELECT * FROM registrar_authorizations WHERE authorization_id=?",
+                (authorization_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def consume_authorization(self, authorization_id):
+        with self.lock:
+            row = self.db.execute(
+                "SELECT * FROM registrar_authorizations WHERE authorization_id=?",
+                (authorization_id,),
+            ).fetchone()
+            if not row or int(row["consumed"]):
+                return False
+            self.db.execute(
+                "UPDATE registrar_authorizations SET consumed=1, consumed_at=? WHERE authorization_id=? AND consumed=0",
+                (_now(), authorization_id),
+            )
+            return True
 
     def operations(self):
         with self.lock:

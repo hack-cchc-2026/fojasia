@@ -48,3 +48,6 @@ ni A6.
 
 El planHash permanece
 `3b887b74990630017a7e784952202b5c0b77681b70df1d161b9736f657aa1527`.
+
+R4.3.1 cierra H01, H02 y H03 en
+`platform/docs/fia-080-r4-3-1-final-gate.md`.

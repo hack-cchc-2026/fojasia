@@ -503,7 +503,10 @@ class ParticipantOpsTests(unittest.TestCase):
         tx_hash = "0x" + "77" * 32
         def fake(command, payload=None):
             if command == "tx":
-                return {"from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"], "chainId": 43113}
+                return {
+                    "hash": tx_hash, "from": REQUESTER, "nonce": 0, "to": SIM["to"],
+                    "data": SIM["data"], "chainId": 43113, "value": "0x0",
+                }
             if command == "reconcile":
                 return {"status": "CONFIRMED", "txHash": tx_hash, "feeWei": "1100", "blockNumber": 5, "state": {}}
             return self.fake_run(command, payload)
@@ -585,4 +588,9 @@ class ParticipantOpsTests(unittest.TestCase):
         if command in {"simulate", "revalidate"}:
             account = payload.get("from") or REQUESTER
             return {**SIM, "from": account, "operationId": payload.get("operationId", "R1"), "data": payload.get("data") or SIM["data"]}
+        if command == "tx":
+            return {
+                "hash": payload["txHash"], "from": REQUESTER, "nonce": 0, "to": SIM["to"],
+                "data": SIM["data"], "chainId": 43113, "value": "0x0",
+            }
         raise AssertionError(command)

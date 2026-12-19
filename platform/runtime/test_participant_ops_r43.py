@@ -77,6 +77,15 @@ class ParticipantOpsR43Tests(unittest.TestCase):
                     return {"account": line.split(": ", 1)[1]}
             return {"account": REQUESTER}
         if command in {"simulate", "revalidate"}:
+            if payload.get("operationId") in {"A5", "A6"}:
+                return {
+                    "from": REGISTRAR, "to": A5_PREPARED["to"], "data": A5_PREPARED["data"],
+                    "nonce": 7, "nonceLatest": 7, "noncePending": 7, "simulation": "ok",
+                    "fee": {
+                        "gasPrice": A5_PREPARED["gasPrice"], "estimate": A5_PREPARED["estimate"],
+                        "gasLimit": A5_PREPARED["gasLimit"], "maxFeeWei": self.max_fee, "withinBudget": True,
+                    },
+                }
             account = payload.get("from") or REQUESTER
             return {**SIM, "from": account, "operationId": payload.get("operationId", "R1"), "data": payload.get("data") or SIM["data"]}
         if command == "prepare":
@@ -134,11 +143,11 @@ class ParticipantOpsR43Tests(unittest.TestCase):
         foreign = "0x" + "aa" * 32
         real = "0x" + "bb" * 32
         self.observed[foreign] = {
-            "from": "0x1111111111111111111111111111111111111111", "nonce": 0,
+            "hash": foreign, "from": "0x1111111111111111111111111111111111111111", "nonce": 0,
             "to": SIM["to"], "data": SIM["data"], "chainId": 43113, "value": "0x0",
         }
         self.observed[real] = {
-            "from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"],
+            "hash": real, "from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"],
             "chainId": 43113, "value": "0x0",
         }
         with patch.object(ops, "_run", side_effect=self.fake_run):
@@ -161,7 +170,7 @@ class ParticipantOpsR43Tests(unittest.TestCase):
         self.assertEqual(ops.journal().operation("R1")["status"], "UNCERTAIN")
         self.assertEqual(ops.journal().reserved_wei(), reserved)
         self.observed[tx_hash] = {
-            "from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"],
+            "hash": tx_hash, "from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"],
             "chainId": 43113, "value": "0",
         }
         with patch.object(ops, "_run", side_effect=self.fake_run):
@@ -172,7 +181,7 @@ class ParticipantOpsR43Tests(unittest.TestCase):
         intent = self.uncertain_intent()
         tx_hash = "0x" + "dd" * 32
         self.observed[tx_hash] = {
-            "from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"],
+            "hash": tx_hash, "from": REQUESTER, "nonce": 0, "to": SIM["to"], "data": SIM["data"],
             "chainId": 43113, "value": "0x0",
         }
 
@@ -217,10 +226,10 @@ class ParticipantOpsR43Tests(unittest.TestCase):
         first = "0x" + "21" * 32
         second = "0x" + "22" * 32
         self.observed[first] = {
-            "from": REGISTRAR, "nonce": 7, "to": A5_PREPARED["to"], "data": A5_PREPARED["data"],
+            "hash": first, "from": REGISTRAR, "nonce": 7, "to": A5_PREPARED["to"], "data": A5_PREPARED["data"],
             "chainId": 43113, "value": "0x0",
         }
-        self.observed[second] = dict(self.observed[first])
+        self.observed[second] = {**self.observed[first], "hash": second}
         with patch.object(ops, "_run", side_effect=self.fake_run):
             ops.prepare_registrar("unit-ingest-token", "A5", request)
             confirmed = ops.ingest_registrar("unit-ingest-token", "A5", request, first)
@@ -235,7 +244,7 @@ class ParticipantOpsR43Tests(unittest.TestCase):
         request = dict(PLAN["registrarRequests"]["A5"])
         tx_hash = "0x" + "33" * 32
         self.observed[tx_hash] = {
-            "from": REQUESTER, "nonce": 7, "to": A5_PREPARED["to"], "data": A5_PREPARED["data"],
+            "hash": tx_hash, "from": REQUESTER, "nonce": 7, "to": A5_PREPARED["to"], "data": A5_PREPARED["data"],
             "chainId": 43113, "value": "0x0",
         }
         with patch.object(ops, "_run", side_effect=self.fake_run):
@@ -283,7 +292,7 @@ class ParticipantOpsR43Tests(unittest.TestCase):
         self.assertEqual(ops.journal().reservation("A5")["intent_id"], prepared["intentId"])
         tx_hash = "0x" + "44" * 32
         self.observed[tx_hash] = {
-            "from": REGISTRAR, "nonce": 7, "to": A5_PREPARED["to"], "data": A5_PREPARED["data"],
+            "hash": tx_hash, "from": REGISTRAR, "nonce": 7, "to": A5_PREPARED["to"], "data": A5_PREPARED["data"],
             "chainId": 43113, "value": "0x0",
         }
         self.reconcile_status = "REVERTED"

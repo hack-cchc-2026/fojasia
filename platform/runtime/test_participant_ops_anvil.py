@@ -115,14 +115,14 @@ class AnvilParticipantOpsTests(unittest.TestCase):
         prepared = ops.prepare_registrar("anvil-ingest-token", operation_id, request)
         self.assertFalse(prepared["submitAllowed"])
         self.assertGreater(int(prepared["reservedWei"]), 0)
-        request_file = Path(self.tmp.name) / f"{operation_id}-request.json"
-        request_file.write_text(json.dumps(request))
-        result = subprocess.run(
-            ["node", "scripts/anvil-gateway-register.mjs", self.fixture_file.name, str(request_file)],
-            cwd=GATEWAY, capture_output=True, text=True, timeout=40, check=False,
+        authorized = ops.authorize_registrar(
+            "anvil-ingest-token", operation_id, prepared["intentId"], request,
         )
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        payload = json.loads(result.stdout)
+        self.assertTrue(authorized["signatureAuthorized"])
+        self.assertFalse(authorized["submitAllowed"])
+        payload = ops.execute_registrar(
+            "anvil-ingest-token", operation_id, prepared["intentId"], authorized["authorizationId"], request,
+        )
         self.assertEqual(payload["status"], "confirmed", payload)
         ingested = ops.ingest_registrar("anvil-ingest-token", operation_id, request, payload["txHash"])
         self.assertEqual(ingested["status"], "CONFIRMED", ingested)

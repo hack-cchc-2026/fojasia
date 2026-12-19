@@ -37,7 +37,7 @@ from .participant_ops import (
     identify as identify_wallet, ingest_registrar, issue_challenge, mark_uncertain,
     observe as observe_institutional_ops, prepare_registrar, reconcile as reconcile_operation,
     reject_signature, recover_submission, report_submission, revalidate as revalidate_intent,
-    simulate_operation,
+    simulate_operation, authorize_registrar, execute_registrar,
 )
 from .reception import reception_state
 from .tgr_evidence import with_tgr_evidence
@@ -139,6 +139,18 @@ class RegistrarPrepare(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     operationId: str = Field(pattern=r"^A[56]$")
     request: dict
+    retry: bool = False
+
+
+class RegistrarAuthorize(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    operationId: str = Field(pattern=r"^A[56]$")
+    intentId: str = Field(min_length=36, max_length=36)
+    request: dict
+
+
+class RegistrarExecute(RegistrarAuthorize):
+    authorizationId: str = Field(min_length=36, max_length=36)
 
 
 class RegistrarReceipt(BaseModel):
@@ -598,7 +610,25 @@ def create_demo_app():
         ingest: str | None = Header(default=None, alias="X-FojasIA-Registrar-Ingest"),
     ):
         require_executor(actor)
-        return ops_call(lambda: prepare_registrar(ingest, body.operationId, body.request))
+        return ops_call(lambda: prepare_registrar(ingest, body.operationId, body.request, body.retry))
+
+    @app.post("/v1/cn-00/institutional/registrar/authorize")
+    def institutional_registrar_authorize(
+        body: RegistrarAuthorize, actor: Principal = Depends(principal),
+        ingest: str | None = Header(default=None, alias="X-FojasIA-Registrar-Ingest"),
+    ):
+        require_executor(actor)
+        return ops_call(lambda: authorize_registrar(ingest, body.operationId, body.intentId, body.request))
+
+    @app.post("/v1/cn-00/institutional/registrar/execute")
+    def institutional_registrar_execute(
+        body: RegistrarExecute, actor: Principal = Depends(principal),
+        ingest: str | None = Header(default=None, alias="X-FojasIA-Registrar-Ingest"),
+    ):
+        require_executor(actor)
+        return ops_call(lambda: execute_registrar(
+            ingest, body.operationId, body.intentId, body.authorizationId, body.request,
+        ))
 
     @app.post("/v1/cn-00/institutional/registrar/receipt")
     def institutional_registrar_receipt(

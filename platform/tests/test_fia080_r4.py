@@ -10,10 +10,12 @@ if str(PLATFORM) not in sys.path:
 from runtime.test_participant_ops import ParticipantOpsTests  # noqa: E402
 from runtime.test_participant_ops_anvil import AnvilParticipantOpsTests  # noqa: E402
 from runtime.test_participant_ops_r43 import ParticipantOpsR43Tests  # noqa: E402
+from runtime.test_participant_ops_r431 import ParticipantOpsR431Tests  # noqa: E402
 
 
 def load_tests(loader, tests, pattern):
     suite = loader.loadTestsFromTestCase(ParticipantOpsTests)
     suite.addTests(loader.loadTestsFromTestCase(ParticipantOpsR43Tests))
+    suite.addTests(loader.loadTestsFromTestCase(ParticipantOpsR431Tests))
     suite.addTests(loader.loadTestsFromTestCase(AnvilParticipantOpsTests))
     return suite
