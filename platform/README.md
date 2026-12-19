@@ -171,9 +171,12 @@ por HTTP en loopback. [Issue de integración](https://github.com/hack-cchc-2026/
 ### Conversación y actividad del agente
 
 Abre **Agente** para ver **Conversación**, **Interacción del agente** y
-**Plan y actividad**. Se muestran en tres columnas en escritorio y en orden
-vertical en móvil. La consulta pública por rol y comuna está en el primer
-panel y su resultado aparece en el segundo.
+**Plan y actividad**. En escritorio, el navegador del agente ocupa la
+columna más ancha. En móvil los paneles se apilan. Desde el primer panel,
+la consulta pública por rol y comuna muestra en el navegador central las
+pantallas reconocidas del SII mientras el lector avanza. El resultado y
+los enlaces oficiales quedan debajo. Una consulta en caché muestra el
+resultado sin abrir una nueva navegación.
 
 Con una sesión autorizada de CN-00, abre **Agente** para continuar el expediente.
 Escribe «Consulta el certificado de TGR» y ejecuta la lectura desde el plan.
@@ -187,8 +190,10 @@ debajo del avance en **Interacción del agente**. Se abren en otra pestaña.
 
 La vista de Playwright reconstruye el encabezado o los controles permitidos
 que se reconocen en cada página. Enmascara los campos antes de generar la
-imagen en un contexto aislado. Las imágenes son temporales y el historial
-solo conserva los estados. Cuando cambia la página, falta una región segura
+imagen en un contexto aislado. Usa **Portal** y **Formulario** para volver a
+ver las pantallas recientes. Las imágenes del expediente son temporales y
+su historial en PostgreSQL solo conserva los estados. Cuando cambia la
+página, falta una región segura
 o se requiere intervención, se muestra el paso en texto. La consulta real
 requiere el vínculo de la fuente consultada configurado para el expediente y
 la cuenta. El lector habilita la vista previa a través del catálogo de

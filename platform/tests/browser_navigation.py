@@ -4,16 +4,18 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
 from os import environ
 from pathlib import Path
 import re
-from threading import Thread
+from threading import Event, Thread
 import unittest
 
 from playwright.sync_api import expect, sync_playwright
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "public"
+PREVIEW = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQckkDAAFYAM11wf4aAAAAAElFTkSuQmCC"
 CASE = {
     "id": "10000000-0000-4000-8000-000000000001",
     "reference": "FJ-0001", "role": "gestor",
@@ -279,6 +281,55 @@ class NavigationTest(unittest.TestCase):
             expect(self.page.get_by_text(expected, exact=False)).to_be_visible()
             expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
 
+    def test_public_assessment_shows_each_screen_before_the_result(self):
+        requests = []
+        release_form = Event()
+        release_result = Event()
+
+        class StreamingHandler(Handler):
+            def do_POST(self):
+                requests.append((self.path, self.headers["Accept"], self.headers["Authorization"],
+                                 json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+
+                def send(event):
+                    self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+                    self.wfile.flush()
+
+                send({"stage": "portal", "preview": PREVIEW})
+                release_form.wait(8)
+                send({"stage": "form", "preview": PREVIEW})
+                send({"stage": "waiting", "preview": None})
+                release_result.wait(8)
+                send({"result": {"mode": "live", "status": "ok", "amountClp": 12_345_678}})
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), partial(StreamingHandler, directory=ASSETS)) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                self.page.goto(f"http://127.0.0.1:{server.server_port}/#agente")
+                self.page.get_by_label("Rol predial").fill("123-45")
+                self.page.get_by_label("Comuna").fill("Comuna de prueba")
+                self.page.get_by_role("button", name="Consultar con el agente").click()
+                center = self.page.get_by_role("region", name="Interacción del agente")
+                expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
+                expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
+                release_form.set()
+                expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
+                expect(center.get_by_role("status").get_by_text("Esperando respuesta")).to_be_visible()
+                expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
+                release_result.set()
+                expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+                center.get_by_role("button", name="Portal", exact=True).click()
+                expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
+                self.assertEqual(requests, [("/v1/cn-00/avaluo-publico", "text/event-stream", None,
+                                             {"role": "123-45", "commune": "Comuna de prueba"})])
+            finally:
+                release_form.set()
+                release_result.set()
+                server.shutdown()
+
     def test_agent_page_reuses_the_case_evidence_endpoint_with_session(self):
         self.page.goto(self.base + "#cn-00/evidencia")
         self.open_case()
@@ -365,7 +416,6 @@ class NavigationTest(unittest.TestCase):
 
     def test_workspace_switches_the_central_preview_from_tgr_to_sii(self):
         self.case["conversationalWorkspace"] = True
-        image = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQckkDAAFYAM11wf4aAAAAAElFTkSuQmCC"
         state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None}
         step = {"id": "00000000-0000-4000-8000-000000000055", "tool": "tgr", "title": "Consultar certificado de contribuciones",
                 "institution": "TGR", "status": "planned", "phase": None, "result": None, "events": []}
@@ -387,7 +437,7 @@ class NavigationTest(unittest.TestCase):
             self.assertEqual(route.request.post_data_json["action"], "execute")
             current = assessment if route.request.url.endswith(assessment["id"]) else step
             current.update(status="running", phase="portal", mode="fixture")
-            state.update(revision=state["revision"] + 1, preview=image)
+            state.update(revision=state["revision"] + 1, preview=PREVIEW, browserFrames={"portal": PREVIEW})
             route.fulfill(json=state)
 
         self.page.route("**/v1/cn-00/conversacion", conversation)
@@ -404,6 +454,7 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(left_box["y"], center_box["y"])
         self.assertLess(left_box["x"] + left_box["width"], center_box["x"])
         self.assertLess(center_box["x"] + center_box["width"], right_box["x"])
+        self.assertGreater(center_box["width"], left_box["width"] + right_box["width"])
         expect(left.get_by_label("Rol predial")).to_be_visible()
         expect(left.get_by_label("Comuna")).to_be_visible()
         expect(left.get_by_label("Mensaje al agente")).to_have_count(0)
@@ -428,12 +479,14 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
         expect(center.get_by_text("Simulación · Portal de prueba", exact=False)).to_be_visible()
         step.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
-        state.update(revision=3)
+        state.update(revision=3, browserFrames={"portal": PREVIEW, "form": PREVIEW})
         expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
         step.update(status="manual_required", phase=None, result={"status": "manual_required"})
         state.update(revision=4, preview=None)
         expect(center.get_by_text("Revisión asistida", exact=False)).to_be_visible()
-        expect(center.locator("canvas")).to_have_count(0)
+        expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
+        center.get_by_role("button", name="Portal", exact=True).click()
+        expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
         expect(self.page.get_by_text("Plan 1 · 0 de 1 completados")).to_be_visible()
         self.page.get_by_label("Mensaje al agente").fill("Consulta el avalúo fiscal")
         self.page.get_by_role("button", name="Enviar mensaje").click()
@@ -443,7 +496,7 @@ class NavigationTest(unittest.TestCase):
         expect(center.locator("#conversation-interaction").get_by_text("TGR", exact=False)).to_have_count(0)
         expect(portals.get_by_role("link")).to_have_count(3)
         assessment.update(phase="form", events=[{"stage": "portal"}, {"stage": "form"}])
-        state.update(revision=7)
+        state.update(revision=7, browserFrames={"portal": PREVIEW, "form": PREVIEW})
         expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
         assessment.update(status="ok", phase=None, result={"status": "ok", "amountClp": 12_345_678})
         state.update(revision=8, preview=None)

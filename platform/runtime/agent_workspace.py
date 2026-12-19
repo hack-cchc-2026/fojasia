@@ -85,11 +85,16 @@ class Workspace:
             with self.connect() as connection:
                 connection.execute(SET_ACTOR, (str(scope[2]),))
                 state = connection.execute(READ, scope).fetchone()["state"]
-        active = next((step for step in state["steps"] if step["status"] == "running"), None)
+        latest = max((step for step in state["steps"] if step.get("attempt")),
+                     key=lambda step: step["startedAt"], default=None)
+        active = latest if latest and latest["status"] == "running" else None
         with self.preview_lock:
-            value = self.previews.get(active["attempt"]) if active else None
-        preview = value[2] if value and value[0] > now() and value[1] == active["phase"] else None
-        return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {"preview": preview}
+            value = self.previews.get(latest["attempt"]) if latest else None
+            frames = dict(value[1]) if value and value[0] > now() else {}
+        preview = frames.get(active["phase"]) if active else None
+        return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {
+            "preview": preview, "browserFrames": frames,
+        }
 
     def submit(self, scope, request_id, text, informational):
         selected = tools_for(text)
@@ -160,9 +165,11 @@ class Workspace:
         if stage not in PHASES:
             return
         with self.preview_lock:
-            self.previews = {key: value for key, value in self.previews.items() if value[0] > now() and key != attempt}
+            instant = now()
+            self.previews = {key: value for key, value in self.previews.items() if value[0] > instant}
             if preview:
-                self.previews[attempt] = (now() + timedelta(seconds=45), stage, preview)
+                _, frames = self.previews.get(attempt, (None, {}))
+                self.previews[attempt] = (instant + timedelta(seconds=45), frames | {stage: preview})
 
         def update(state):
             for step in state["steps"]:
@@ -173,9 +180,6 @@ class Workspace:
         self.change(scope, update)
 
     def finish(self, scope, attempt, result):
-        with self.preview_lock:
-            self.previews.pop(attempt, None)
-
         def update(state):
             for step in state["steps"]:
                 if step.get("attempt") == attempt and step["status"] == "running":

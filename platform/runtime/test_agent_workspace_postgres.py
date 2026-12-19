@@ -1,7 +1,10 @@
 """Workspace round trip with disposable PostgreSQL and the fixture reader."""
 
+import json
 from os import environ
+from pathlib import Path
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -11,6 +14,37 @@ from . import server
 
 @skipUnless(environ.get("FOJASIA_AGENT_WORKSPACE_TEST") == "isolated", "Requires disposable CN-00 and fixture reader")
 class WorkspacePostgresTest(TestCase):
+    def test_public_assessment_stream_preserves_cache_and_uses_only_the_requested_parcel(self):
+        route = "/v1/cn-00/avaluo-publico"
+        query = {"commune": "Comuna de prueba", "role": "123-45"}
+        fixture_token = Path("/run/lookup-fixture-token").read_text().strip()
+        load_secret = server.load_secret
+
+        def read_config(name):
+            return fixture_token if name == "sii-assessment-token" else load_secret(name)
+
+        def replay_reader(token, parcel, progress):
+            self.assertEqual(parcel, {"commune": "COMUNA DE PRUEBA", "block": 123, "lot": 45})
+            fixture = server.fixture_assessment_progress(token, progress)
+            return fixture | {"mode": "live"}
+
+        with patch.object(server, "load_secret", read_config), patch.object(
+            server, "assessment_with_progress", side_effect=replay_reader
+        ) as source, TestClient(server.create_demo_app()) as client:
+            stream = client.post(route, headers={"Accept": "text/event-stream"}, json=query)
+            self.assertEqual(stream.status_code, 200)
+            self.assertEqual(stream.headers["cache-control"], "no-store")
+            self.assertTrue(stream.headers["content-type"].startswith("text/event-stream"))
+            events = [json.loads(line.removeprefix("data: ")) for line in stream.text.splitlines() if line]
+            self.assertEqual([event["stage"] for event in events[:-1]], ["portal", "form", "waiting"])
+            self.assertTrue(all(event["preview"] for event in events[:2]))
+            self.assertIsNone(events[2]["preview"])
+            self.assertEqual(events[-1]["result"]["amountClp"], 12_345_678)
+            self.assertEqual(client.post(route, json=query).json(), events[-1]["result"])
+            cached = client.post(route, headers={"Accept": "text/event-stream"}, json=query)
+            self.assertEqual(cached.text, "data: " + json.dumps(events[-1], separators=(",", ":")) + "\n\n")
+            source.assert_called_once()
+
     def test_workspace_plan_preview_events_persistence_and_isolation(self):
         self.assertEqual(environ.get("FOJASIA_LOOKUP_FIXTURE"), "1")
         route = "/v1/cn-00/conversacion"
@@ -45,11 +79,15 @@ class WorkspacePostgresTest(TestCase):
             execution_id = str(uuid4())
             started = act(step, "execute", execution_id)
             self.assertEqual(started["steps"][0]["status"], "running")
-            finished, = client.get(route, headers=gestor).json()["steps"]
+            completed = client.get(route, headers=gestor).json()
+            finished, = completed["steps"]
             self.assertEqual(finished["status"], "ok", finished)
             self.assertEqual(finished["mode"], "fixture")
             self.assertEqual([event["stage"] for event in finished["events"]], ["starting", "portal", "form", "waiting", "ok"])
             self.assertTrue(finished["result"]["certificateAvailable"])
+            self.assertEqual(set(completed["browserFrames"]), {"portal", "form"})
+            self.assertNotEqual(completed["browserFrames"]["portal"], completed["browserFrames"]["form"])
+            self.assertEqual(client.get(route, headers=profesional).json()["browserFrames"], {})
             self.assertEqual(act(step, "execute", execution_id)["steps"][0]["events"], finished["events"])
             search = send("Consulta también el avalúo fiscal")
             self.assertEqual(search["planVersion"], 2)
@@ -57,11 +95,14 @@ class WorkspacePostgresTest(TestCase):
             self.assertEqual(search["steps"][0]["result"], finished["result"])
             sii_run = act(search["steps"][1], "execute")
             self.assertEqual(sii_run["steps"][1]["status"], "running")
-            assessed = client.get(route, headers=gestor).json()["steps"][1]
+            sii_done = client.get(route, headers=gestor).json()
+            assessed = sii_done["steps"][1]
             self.assertEqual((assessed["institution"], assessed["mode"], assessed["status"]), ("SII", "fixture", "ok"))
             self.assertEqual([event["stage"] for event in assessed["events"]], ["starting", "portal", "form", "waiting", "ok"])
             self.assertEqual(assessed["result"]["amountClp"], 12_345_678)
             self.assertNotIn("evidenceVersion", assessed["result"])
+            self.assertEqual(set(sii_done["browserFrames"]), {"portal", "form"})
+            self.assertNotEqual(sii_done["browserFrames"], completed["browserFrames"])
             reviewer = client.post(route, headers=profesional, json={"text": "Consulta el avalúo fiscal",
                                                                      "requestId": str(uuid4())}).json()["steps"][0]
             denied = client.post(f"{route}/pasos/{reviewer['id']}", headers=profesional,
@@ -76,5 +117,6 @@ class WorkspacePostgresTest(TestCase):
             response = client.get(route, headers=gestor).json()
             self.assertEqual(response["steps"], changed["steps"])
             self.assertIsNone(response["preview"])
+            self.assertEqual(response["browserFrames"], {})
         with server.db("cn00_api") as connection:
             self.assertEqual(connection.execute("SELECT count(*) AS total FROM fojas.agent_workspace").fetchone()["total"], 0)
