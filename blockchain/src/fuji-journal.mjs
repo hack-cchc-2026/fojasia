@@ -1,14 +1,24 @@
 /**
  * Journal institucional aislado. No reutiliza el SQLite histórico del gateway.
+ * El lock exclusivo se adquiere antes de abrir o modificar SQLite.
+ * Un lock abandonado solo se recupera de forma explícita y si el PID ya no existe.
  */
 import { DatabaseSync } from 'node:sqlite';
 import {
-  chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, unlinkSync,
+  chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync,
+  readFileSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { basename, dirname, resolve, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { GatewayError, ensure } from './common.mjs';
 
 const HISTORICAL_JOURNAL = `${sep}.fojasia${sep}gateway.sqlite`;
+
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; }
+  catch (error) { return error.code === 'EPERM'; }
+}
 
 function assertNoSymlink(path, code) {
   let stat;
@@ -40,50 +50,95 @@ function assertSafePath(path, { directory = false } = {}) {
   return resolved;
 }
 
+function prepareDirectory(directory) {
+  if (existsSync(directory)) {
+    assertNoSymlink(directory, 'UNSAFE_STATE_PATH');
+    const stat = lstatSync(directory);
+    ensure(stat.isDirectory() && !stat.isSymbolicLink(), 'INSECURE_SECRET_DIRECTORY');
+  } else {
+    const parent = dirname(directory);
+    if (existsSync(parent)) assertNoSymlink(parent, 'UNSAFE_STATE_PATH');
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+  }
+  chmodSync(directory, 0o700);
+  return assertSafePath(directory, { directory: true });
+}
+
+export function recoverAbandonedLock(journalPath) {
+  const lockPath = `${resolve(journalPath)}.lock`;
+  ensure(existsSync(lockPath), 'JOURNAL_LOCK_ABSENT');
+  assertNoSymlink(lockPath, 'INVALID_STATE_FILE');
+  let meta;
+  try { meta = JSON.parse(readFileSync(lockPath, 'utf8')); }
+  catch { throw new GatewayError('JOURNAL_LOCK_UNREADABLE'); }
+  ensure(!pidAlive(meta.pid), 'JOURNAL_LOCK_OWNER_ALIVE');
+  unlinkSync(lockPath);
+  return { recovered: true, pid: meta.pid };
+}
+
 export class InstitutionalJournal {
-  constructor(path, { planHash, deploymentId } = {}) {
+  constructor(path, binding = {}) {
     this.path = resolve(path);
     this.lockPath = `${this.path}.lock`;
-    const directory = dirname(this.path);
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    chmodSync(directory, 0o700);
-    assertSafePath(directory, { directory: true });
-    try {
-      closeSync(openSync(this.path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600));
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-    assertSafePath(this.path);
-    chmodSync(this.path, 0o600);
+    this.lockToken = randomUUID();
     this.lockFd = undefined;
-    this.db = new DatabaseSync(this.path);
-    this.db.exec(`PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
-      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS operation (
-        key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, state TEXT NOT NULL,
-        sender TEXT NOT NULL, chain_id INTEGER NOT NULL, nonce INTEGER NOT NULL,
-        payload TEXT NOT NULL, UNIQUE(sender, chain_id, nonce)
-      );`);
-    if (planHash) this.bindPlan(planHash, deploymentId);
+    this.db = undefined;
+    const directory = dirname(this.path);
+    prepareDirectory(directory);
+    assertNoSymlink(this.path, 'INVALID_STATE_FILE');
+    this.lock();
+    try {
+      try {
+        closeSync(openSync(this.path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600));
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+      assertSafePath(this.path);
+      chmodSync(this.path, 0o600);
+      this.db = new DatabaseSync(this.path);
+      this.db.exec(`PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS operation (
+          key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, state TEXT NOT NULL,
+          sender TEXT NOT NULL, chain_id INTEGER NOT NULL, nonce INTEGER NOT NULL,
+          payload TEXT NOT NULL, UNIQUE(sender, chain_id, nonce)
+        );`);
+      if (binding.planHash) this.bindContext(binding);
+    } catch (error) {
+      this.close();
+      throw error;
+    }
   }
 
   lock() {
+    if (this.lockFd != null) return;
     try {
       this.lockFd = openSync(this.lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
     } catch (error) {
       if (error.code === 'EEXIST') throw new GatewayError('JOURNAL_LOCKED');
       throw error;
     }
+    writeFileSync(this.lockFd, JSON.stringify({
+      token: this.lockToken, pid: process.pid, createdAt: new Date().toISOString(),
+    }));
+  }
+
+  ownsLock() {
+    if (this.lockFd == null || !existsSync(this.lockPath)) return false;
+    try {
+      const meta = JSON.parse(readFileSync(this.lockPath, 'utf8'));
+      return meta.token === this.lockToken && meta.pid === process.pid;
+    } catch {
+      return false;
+    }
   }
 
   unlock() {
-    if (this.lockFd != null) {
-      closeSync(this.lockFd);
-      this.lockFd = undefined;
-    }
-    if (existsSync(this.lockPath)) {
-      try { unlinkSync(this.lockPath); } catch { /* lock already released */ }
-    }
+    if (this.lockFd == null) throw new GatewayError('JOURNAL_LOCK_NOT_OWNER');
+    ensure(this.ownsLock(), 'JOURNAL_LOCK_NOT_OWNER');
+    closeSync(this.lockFd);
+    this.lockFd = undefined;
+    unlinkSync(this.lockPath);
   }
 
   meta(key) {
@@ -95,12 +150,33 @@ export class InstitutionalJournal {
       .run(key, value);
   }
 
+  bindContext(binding) {
+    const fields = {
+      environment: binding.environment,
+      planHash: binding.planHash,
+      artifactHash: binding.artifactHash,
+      chainId: binding.chainId != null ? String(binding.chainId) : undefined,
+      network: binding.network,
+      rpcProfileId: binding.rpcProfileId,
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value == null) continue;
+      const existing = this.meta(key);
+      if (existing) {
+        const code = key === 'planHash' ? 'JOURNAL_PLAN_MISMATCH'
+          : key === 'environment' ? 'JOURNAL_ENVIRONMENT_MISMATCH'
+            : 'JOURNAL_CONTEXT_MISMATCH';
+        ensure(existing === String(value), code);
+      } else {
+        this.setMeta(key, String(value));
+      }
+    }
+    if (binding.deploymentId && !this.meta('deploymentId')) this.setMeta('deploymentId', binding.deploymentId);
+    if (binding.planHash) ensure(this.meta('planHash') === binding.planHash, 'JOURNAL_PLAN_MISMATCH');
+  }
+
   bindPlan(planHash, deploymentId) {
-    const existing = this.meta('planHash');
-    if (existing) ensure(existing === planHash, 'JOURNAL_PLAN_MISMATCH');
-    else this.setMeta('planHash', planHash);
-    if (deploymentId && !this.meta('deploymentId')) this.setMeta('deploymentId', deploymentId);
-    ensure(this.meta('planHash') === planHash, 'JOURNAL_PLAN_MISMATCH');
+    this.bindContext({ planHash, deploymentId });
   }
 
   get(key) {
@@ -133,7 +209,12 @@ export class InstitutionalJournal {
   }
 
   close() {
-    this.unlock();
-    this.db.close();
+    if (this.lockFd != null) {
+      try { this.unlock(); } catch { /* only owner may release; ignore foreign close */ }
+    }
+    if (this.db) {
+      this.db.close();
+      this.db = undefined;
+    }
   }
 }

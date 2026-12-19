@@ -42,7 +42,11 @@ Las cinco wallets de participación son distintas entre sí y distintas de Owner
 14. Desplegar ManifestRegistry.
 15. Fijar ManifestRegistry como finalizador de CaseRegistry, una sola vez y después de validar dependencias.
 
-Cada operación persiste intención, nonce y hash antes del envío. `resume` solo concilia: no desbloquea wallets, no firma y no redespliega. El reenvío de la misma transacción firmada es un modo aparte y exige `--authorize-rebroadcast`.
+Cada operación persiste intención, nonce y hash antes del envío. En un despliegue nuevo se validan Owner y Registrar antes de la primera firma. `deploy` no retransmite operaciones ya firmadas. `resume` solo concilia: no desbloquea wallets, no firma y no redespliega. El reenvío de la misma transacción firmada es un modo aparte y exige `--authorize-rebroadcast`.
+
+El journal institucional adquiere un lock exclusivo antes de abrir SQLite. Solo el proceso propietario puede liberarlo. Un lock abandonado no se borra solo: si el PID registrado ya no existe, un operador puede recuperarlo de forma explícita. El journal queda ligado a deployment ID, plan, artefactos, chain ID, red, perfil RPC y entorno Anvil o Fuji. Un journal de Anvil no puede reutilizarse en Fuji.
+
+Las operaciones Fuji exigen árbol Git limpio, commit autorizado y autorización vigente antes de cada firma o retransmisión. El archivo de autorización permanece fuera de Git y bajo control exclusivo del CTO.
 
 ## Comandos de preparación
 

@@ -10,7 +10,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stdin, stdout } from 'node:process';
 import {
-  Interface, Wallet, decryptKeystoreJson, formatEther, getAddress, getCreateAddress, keccak256, parseEther,
+  Interface, Transaction, Wallet, decryptKeystoreJson, formatEther, getAddress, getCreateAddress, keccak256, parseEther,
 } from 'ethers';
 import solc from 'solc';
 import {
@@ -64,6 +64,14 @@ const FLOW_CONTRACTS = ['ParticipantRegistry', 'HandoffRegistry', 'CaseRegistry'
 
 export function currentCommit() {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
+}
+
+export function gitTreeClean() {
+  return execFileSync('git', ['status', '--porcelain'], { cwd: REPO, encoding: 'utf8' }).trim() === '';
+}
+
+export function assertCleanGitTree() {
+  ensure(gitTreeClean(), 'GIT_TREE_NOT_CLEAN');
 }
 
 export function loadPublicConfig(path) {
@@ -491,7 +499,47 @@ function assertFujiWriteAllowed(rpcConfig, env, expected) {
   ensure(typeof path === 'string' && path.length > 0, 'PREPARE_ONLY');
   const authorization = loadAuthorization(path);
   assertAuthorization(authorization, { ...expected, rpcUrl: rpcConfig.url });
+  assertCleanGitTree();
   return { mode: 'authorized', authorization };
+}
+
+function refreshAuthorization(rpcConfig, env, expected) {
+  if (rpcConfig.rpcKind !== 'fuji-https') return;
+  assertFujiWriteAllowed(rpcConfig, env, expected);
+}
+
+function journalBinding(rpcConfig, planHash, compiled, deploymentId) {
+  return {
+    planHash,
+    deploymentId,
+    artifactHash: artifactHash(compiled),
+    chainId: 43113,
+    network: rpcConfig.rpcKind === 'fuji-https' ? 'avalanche-fuji-c-chain' : 'anvil-loopback',
+    rpcProfileId: INSTITUTIONAL_PROFILE,
+    environment: rpcConfig.rpcKind === 'fuji-https' ? 'fuji' : 'anvil',
+  };
+}
+
+function recordedFees(store) {
+  return store.list().reduce((acc, op) => {
+    const fee = BigInt(op.feeWei ?? 0);
+    acc.total += fee;
+    if (op.sender) acc.bySender[op.sender] = (acc.bySender[op.sender] ?? 0n) + fee;
+    return acc;
+  }, { total: 0n, bySender: {} });
+}
+
+function assertBudgetLimits({ feeWei, signer, owner, registrar, spent }) {
+  const maxTx = parseEther(BUDGET_LIMITS.maxTransactionFeeAvax);
+  const ownerMax = parseEther(BUDGET_LIMITS.ownerMaxFeeAvax);
+  const registrarMax = parseEther(BUDGET_LIMITS.registrarMaxFeeAvax);
+  const totalMax = parseEther(BUDGET_LIMITS.maxTotalFeeAvax);
+  ensure(feeWei <= maxTx, 'TEST_GAS_BUDGET_EXCEEDED');
+  const ownerSpent = (spent.bySender[owner] ?? 0n) + (signer === owner ? feeWei : 0n);
+  const registrarSpent = (spent.bySender[registrar] ?? 0n) + (signer === registrar ? feeWei : 0n);
+  ensure(ownerSpent <= ownerMax, 'OWNER_BUDGET_EXCEEDED');
+  ensure(registrarSpent <= registrarMax, 'REGISTRAR_BUDGET_EXCEEDED');
+  ensure(spent.total + feeWei <= totalMax, 'TOTAL_BUDGET_EXCEEDED');
 }
 
 export async function preflight({ catalog, publicConfig, env = process.env, allowAnvil = false }) {
@@ -640,7 +688,9 @@ async function reconcile(store, op, rpc, waitMs) {
   return publicOp(op, 'RECONCILIATION_PENDING');
 }
 
-async function prepareOperation({ store, rpc, wallet, plan, data, to, maxFee, gasPrice }) {
+async function prepareOperation({
+  store, rpc, wallet, plan, data, to, maxFee, gasPrice, owner, registrar, authorizeBeforeSign,
+}) {
   return store.transaction(async () => {
     const existing = store.get(plan.key);
     if (existing) return existing;
@@ -654,14 +704,18 @@ async function prepareOperation({ store, rpc, wallet, plan, data, to, maxFee, ga
     const gasLimit = buffered(estimate);
     const cost = gasLimit * gasPrice;
     ensure(gasLimit > 0n && gasLimit <= 2_000_000n && cost <= maxFee, 'TEST_GAS_BUDGET_EXCEEDED');
+    assertBudgetLimits({
+      feeWei: cost, signer: wallet.address, owner, registrar, spent: recordedFees(store),
+    });
     ensure(await rpcQuantity(rpc, 'eth_getBalance', [wallet.address, 'latest']) >= cost, 'INSUFFICIENT_TEST_AVAX');
     await rpc.checkChain(43113);
+    if (authorizeBeforeSign) authorizeBeforeSign();
     const rawTransaction = await wallet.signTransaction({
       chainId: 43113, type: 0, nonce, gasLimit, gasPrice, data, value: 0, ...(to ? { to } : {}),
     });
     const op = {
       key: plan.key, fingerprint: fingerprint({ key: plan.key, data, from: wallet.address }),
-      kind: plan.kind, state: 'prepared', sender: wallet.address, nonce, data,
+      kind: plan.kind, state: 'prepared', sender: wallet.address, nonce, data, feeWei: cost.toString(),
       destination: { chainId: 43113, contractAddress: destinationAddress, rpcProfileId: INSTITUTIONAL_PROFILE },
       operationId: randomUUID(), txHash: keccak256(rawTransaction), rawTransaction,
     };
@@ -670,17 +724,19 @@ async function prepareOperation({ store, rpc, wallet, plan, data, to, maxFee, ga
   });
 }
 
-async function executeStep({ store, rpc, wallet, plan, data, to, maxFee, gasPrice, waitMs, simulateTimeoutAfterSubmit }) {
+async function executeStep({
+  store, rpc, wallet, plan, data, to, maxFee, gasPrice, waitMs, simulateTimeoutAfterSubmit,
+  owner, registrar, authorizeBeforeSign,
+}) {
   let op = store.get(plan.key);
-  if (op) ensure(op.fingerprint === fingerprint({ key: plan.key, data, from: wallet.address }), 'IDEMPOTENCY_CONFLICT');
-  else op = await prepareOperation({ store, rpc, wallet, plan, data, to, maxFee, gasPrice });
-  if (op.state === 'failed') return publicOp(op, 'TRANSACTION_REVERTED');
-  if (op.state === 'confirmed') {
-    const confirmed = await confirmReceipt(rpc, op);
-    ensure(confirmed?.receipt, 'CONFIRMED_RECEIPT_MISSING');
-    return publicOp(op);
-  }
-  if (op.state === 'prepared' || op.state === 'uncertain' || op.state === 'submitted' || op.state === 'pending') {
+  if (op) {
+    ensure(op.fingerprint === fingerprint({ key: plan.key, data, from: op.sender }), 'IDEMPOTENCY_CONFLICT');
+    if (op.state === 'failed') return publicOp(op, 'TRANSACTION_REVERTED');
+    if (op.state === 'confirmed') {
+      const confirmed = await confirmReceipt(rpc, op);
+      ensure(confirmed?.receipt, 'CONFIRMED_RECEIPT_MISSING');
+      return publicOp(op);
+    }
     const seen = await confirmReceipt(rpc, op);
     if (seen?.failed) {
       op.state = 'failed'; store.update(op);
@@ -690,16 +746,39 @@ async function executeStep({ store, rpc, wallet, plan, data, to, maxFee, gasPric
       op.receipt = seen.receipt; op.state = 'confirmed'; store.update(op);
       return publicOp(op);
     }
-    if (op.state === 'prepared') { op.state = 'uncertain'; store.update(op); }
-    const returned = await sendRaw(rpc, op.rawTransaction);
-    if (returned !== 'ALREADY_KNOWN_OR_REJECTED') ensure(returned?.toLowerCase() === op.txHash.toLowerCase(), 'BROADCAST_HASH_MISMATCH');
-    if (simulateTimeoutAfterSubmit === plan.key) {
-      op.state = 'uncertain'; store.update(op);
-      return publicOp(op, 'SIMULATED_POST_SUBMIT_TIMEOUT');
-    }
-    op.state = 'submitted'; store.update(op);
+    op.state = op.state === 'prepared' ? 'pending' : 'uncertain';
+    store.update(op);
+    return publicOp(op, 'REBROADCAST_REQUIRED');
   }
+  op = await prepareOperation({
+    store, rpc, wallet, plan, data, to, maxFee, gasPrice, owner, registrar, authorizeBeforeSign,
+  });
+  const returned = await sendRaw(rpc, op.rawTransaction);
+  if (returned !== 'ALREADY_KNOWN_OR_REJECTED') ensure(returned?.toLowerCase() === op.txHash.toLowerCase(), 'BROADCAST_HASH_MISMATCH');
+  if (simulateTimeoutAfterSubmit === plan.key) {
+    op.state = 'uncertain'; store.update(op);
+    return publicOp(op, 'SIMULATED_POST_SUBMIT_TIMEOUT');
+  }
+  op.state = 'submitted'; store.update(op);
   return reconcile(store, op, rpc, waitMs);
+}
+
+function assertSignedOperation(op, expected) {
+  ensure(op.rawTransaction && keccak256(op.rawTransaction) === op.txHash, 'SIGNED_HASH_MISMATCH');
+  const tx = Transaction.from(op.rawTransaction);
+  ensure(tx.hash?.toLowerCase() === op.txHash.toLowerCase(), 'SIGNED_HASH_MISMATCH');
+  ensure(Number(tx.chainId) === 43113, 'AUTHORIZATION_CHAIN_MISMATCH');
+  ensure(getAddress(tx.from) === op.sender && getAddress(op.sender) === expected.sender, 'SENDER_MISMATCH');
+  ensure(tx.nonce === op.nonce, 'TRANSACTION_MISMATCH');
+  ensure((tx.data ?? '0x').toLowerCase() === op.data.toLowerCase(), 'TRANSACTION_MISMATCH');
+  ensure((tx.data ?? '0x').toLowerCase() === expected.data.toLowerCase(), 'IDEMPOTENCY_CONFLICT');
+  ensure(tx.value === 0n, 'TRANSACTION_MISMATCH');
+  if (op.kind === 'deploy') {
+    ensure(tx.to == null && op.destination.contractAddress === getCreateAddress({ from: op.sender, nonce: op.nonce }), 'DEPLOYMENT_MISMATCH');
+  } else {
+    ensure(getAddress(tx.to) === op.destination.contractAddress && getAddress(expected.to) === op.destination.contractAddress, 'TRANSACTION_MISMATCH');
+  }
+  ensure(op.destination.chainId === 43113, 'AUTHORIZATION_CHAIN_MISMATCH');
 }
 
 async function readAddresses(store) {
@@ -787,11 +866,9 @@ function gatewayDescriptor(store, verified, registrar) {
   };
 }
 
-function openJournal(rpcConfig, planHash) {
+function openJournal(rpcConfig, planHash, compiled) {
   const journalPath = rpcConfig.journal ?? '.fojasia/fuji-institutional/operations.sqlite';
-  const store = new InstitutionalJournal(journalPath, { planHash, deploymentId: randomUUID() });
-  store.lock();
-  return store;
+  return new InstitutionalJournal(journalPath, journalBinding(rpcConfig, planHash, compiled, randomUUID()));
 }
 
 export async function deployInstitutional({
@@ -816,19 +893,31 @@ export async function deployInstitutional({
   ensure(preview.budget.transactions === 15, 'UNAUTHORIZED_OPERATION');
   const rpc = new Rpc(rpcConfig);
   await inspectNetwork(rpc, rpcConfig);
-  const store = openJournal(rpcConfig, planHash);
+  const store = openJournal(rpcConfig, planHash, compiled);
   const wallets = {};
   const steps = [];
+  const authExpected = {
+    commit: currentCommit(), planHash, artifactHash: artifactHash(compiled),
+    owner: validated.owner, registrar: validated.registrar,
+  };
   try {
     const maxFee = parseEther(BUDGET_LIMITS.maxTransactionFeeAvax);
+    const recorded = PLAN.map(step => store.get(step.key));
+    const allConfirmed = recorded.every(op => op?.state === 'confirmed');
+    const unresolved = recorded.find(op => op && !['confirmed', 'failed'].includes(op.state));
+    let unlocked = false;
+    const unlockRequiredSigners = async () => {
+      if (unlocked || allConfirmed) return;
+      const needed = new Set(PLAN.filter(step => !store.get(step.key)).map(step => step.signer));
+      if (needed.has('owner')) wallets.owner = await unlockOwner(env, validated.owner, readOwnerPassword);
+      if (needed.has('registrar')) wallets.registrar = await unlockRegistrar(env, validated.registrar);
+      unlocked = true;
+    };
+    if (!allConfirmed && !unresolved) await unlockRequiredSigners();
     for (const plan of PLAN) {
       ensure(AUTHORIZED_OPERATIONS.includes(plan.key), 'UNAUTHORIZED_OPERATION');
+      if (!store.get(plan.key)) await unlockRequiredSigners();
       const existing = store.get(plan.key);
-      if (!existing && !wallets[plan.signer]) {
-        wallets[plan.signer] = plan.signer === 'owner'
-          ? await unlockOwner(env, validated.owner, readOwnerPassword)
-          : await unlockRegistrar(env, validated.registrar);
-      }
       const addresses = await readAddresses(store);
       if (plan.key === 'CaseRegistry.setFinalizer') {
         for (const name of FLOW_CONTRACTS.concat('DocumentRegistry')) {
@@ -852,6 +941,8 @@ export async function deployInstitutional({
         : await executeStep({
           store, rpc, wallet, plan, data, to, maxFee, gasPrice,
           waitMs: rpcConfig.waitMs, simulateTimeoutAfterSubmit,
+          owner: validated.owner, registrar: validated.registrar,
+          authorizeBeforeSign: () => refreshAuthorization(rpcConfig, env, authExpected),
         });
       if (existing?.state === 'confirmed') {
         const confirmed = await confirmReceipt(rpc, existing);
@@ -862,6 +953,7 @@ export async function deployInstitutional({
         return publicDescriptorSafe({
           status: 'incomplete', gate: rpcConfig.rpcKind === 'fuji-https' ? 'AUTHORIZED' : 'ANVIL',
           reason: result.reason, steps, previewBudget: preview.budget, planHash,
+          signed: false, broadcast: result.reason === 'SIMULATED_POST_SUBMIT_TIMEOUT',
         });
       }
     }
@@ -904,7 +996,8 @@ export async function resumeInstitutional({
   const rpc = new Rpc(rpcConfig);
   await inspectNetwork(rpc, rpcConfig);
   const planHash = canonicalPlanHash(publicConfig);
-  const store = openJournal(rpcConfig, planHash);
+  const compiled = compileInstitutional();
+  const store = openJournal(rpcConfig, planHash, compiled);
   try {
     const operations = store.list();
     ensure(operations.length > 0, 'RESUME_STATE_REQUIRED');
@@ -966,30 +1059,62 @@ export async function rebroadcastInstitutional({
   const validated = validatePublicPlan(publicConfig);
   const rpcConfig = institutionalProfile(catalog, env);
   if (rpcConfig.rpcKind === 'anvil-loopback') ensure(allowAnvil, 'ANVIL_RPC_REJECTED_FOR_FUJI');
-  if (rpcConfig.rpcKind === 'fuji-https') {
-    assertFujiWriteAllowed(rpcConfig, env, {
-      commit: currentCommit(), planHash: canonicalPlanHash(publicConfig),
-      artifactHash: artifactHash(), owner: validated.owner, registrar: validated.registrar,
-    });
-  }
+  const compiled = compileInstitutional();
+  const planHash = canonicalPlanHash(publicConfig);
+  const authExpected = {
+    commit: currentCommit(), planHash, artifactHash: artifactHash(compiled),
+    owner: validated.owner, registrar: validated.registrar,
+  };
+  if (rpcConfig.rpcKind === 'fuji-https') assertFujiWriteAllowed(rpcConfig, env, authExpected);
   const rpc = new Rpc(rpcConfig);
   await inspectNetwork(rpc, rpcConfig);
-  const store = openJournal(rpcConfig, canonicalPlanHash(publicConfig));
+  const store = openJournal(rpcConfig, planHash, compiled);
   try {
-    const pending = store.list().filter(op => !['confirmed', 'failed'].includes(op.state));
+    const pending = store.list().filter(op => !['confirmed', 'failed', 'inconsistent'].includes(op.state));
     ensure(pending.length === 1, 'REBROADCAST_REQUIRES_SINGLE_PENDING');
     const op = pending[0];
-    ensure(op.rawTransaction && keccak256(op.rawTransaction) === op.txHash, 'SIGNED_HASH_MISMATCH');
+    ensure(!['confirmed', 'failed', 'inconsistent'].includes(op.state), 'REBROADCAST_FORBIDDEN_STATE');
+    const plan = PLAN.find(step => step.key === op.key);
+    ensure(plan, 'UNAUTHORIZED_OPERATION');
+    const addresses = await readAddresses(store);
+    const data = plan.kind === 'deploy'
+      ? constructorData(compiled, plan.contract, deployArgs(plan.contract, addresses, validated))
+      : callData(compiled, plan.contract, plan.method, callArgs(plan, addresses, validated));
+    const to = plan.kind === 'deploy' ? undefined : addresses[plan.contract];
+    const expectedSender = plan.signer === 'owner' ? validated.owner : validated.registrar;
+    assertSignedOperation(op, { sender: expectedSender, data, to });
+    const feeWei = BigInt(op.feeWei ?? 0);
+    assertBudgetLimits({
+      feeWei, signer: op.sender, owner: validated.owner, registrar: validated.registrar,
+      spent: { total: recordedFees(store).total - feeWei, bySender: {
+        ...recordedFees(store).bySender,
+        [op.sender]: (recordedFees(store).bySender[op.sender] ?? 0n) - feeWei,
+      } },
+    });
     const seen = await confirmReceipt(rpc, op);
+    if (seen?.failed) {
+      op.state = 'failed'; store.update(op);
+      throw new GatewayError('TRANSACTION_REVERTED');
+    }
     if (seen?.receipt) {
       op.receipt = seen.receipt; op.state = 'confirmed'; store.update(op);
-      return publicDescriptorSafe({ status: 'ok', mode: 'rebroadcast', signed: false, steps: [publicOp(op)] });
+      return publicDescriptorSafe({ status: 'ok', mode: 'rebroadcast', signed: false, broadcast: false, steps: [publicOp(op)] });
     }
+    const nonce = Number(await rpcQuantity(rpc, 'eth_getTransactionCount', [op.sender, 'latest']));
+    ensure(nonce <= op.nonce, 'NONCE_CONSUMED_WITHOUT_RECEIPT');
+    const pendingTx = await rpc.call('eth_getTransactionByHash', [op.txHash]);
+    if (pendingTx) {
+      ensure(getAddress(pendingTx.from) === op.sender && Number(BigInt(pendingTx.nonce)) === op.nonce, 'TRANSACTION_MISMATCH');
+    }
+    refreshAuthorization(rpcConfig, env, authExpected);
     const returned = await sendRaw(rpc, op.rawTransaction);
     if (returned !== 'ALREADY_KNOWN_OR_REJECTED') ensure(returned?.toLowerCase() === op.txHash.toLowerCase(), 'BROADCAST_HASH_MISMATCH');
     op.state = 'submitted'; store.update(op);
     const result = await reconcile(store, op, rpc, rpcConfig.waitMs);
-    return publicDescriptorSafe({ status: result.state === 'confirmed' ? 'ok' : 'incomplete', mode: 'rebroadcast', signed: false, steps: [result] });
+    return publicDescriptorSafe({
+      status: result.state === 'confirmed' ? 'ok' : 'incomplete',
+      mode: 'rebroadcast', signed: false, broadcast: true, txHash: op.txHash, steps: [result],
+    });
   } finally {
     store.close();
   }

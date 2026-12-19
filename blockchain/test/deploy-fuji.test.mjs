@@ -4,14 +4,14 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import {
-  chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Wallet, encryptKeystoreJson, getCreateAddress, keccak256 } from 'ethers';
+import { Wallet, encryptKeystoreJson, getCreateAddress, keccak256, parseEther } from 'ethers';
 import { fingerprint, jsonFile } from '../src/common.mjs';
-import { InstitutionalJournal } from '../src/fuji-journal.mjs';
+import { InstitutionalJournal, recoverAbandonedLock } from '../src/fuji-journal.mjs';
 import {
   AUTHORIZATION_FILE_ENV, E2E_SCENARIOS, artifactHash, canonicalPlanHash, currentCommit,
   deployInstitutional, preflight, projectedE2eBudget, rebroadcastInstitutional, resumeInstitutional,
@@ -230,16 +230,51 @@ test('wrong chain, remote HTTP and role collision fail before signing', async ()
   );
 });
 
+function journalBinding(planHash, environment = 'anvil') {
+  return {
+    planHash, deploymentId: 'dep-1', artifactHash: 'cc'.repeat(32), chainId: 43113,
+    network: environment === 'fuji' ? 'avalanche-fuji-c-chain' : 'anvil-loopback',
+    rpcProfileId: 'fuji-fojasia-institutional', environment,
+  };
+}
+
 test('F04 journal rejects symlinks, foreign plans and concurrent locks', async () => {
   const journal = join(root, 'secure-journal.sqlite');
-  const first = new InstitutionalJournal(journal, { planHash: 'aa'.repeat(32), deploymentId: 'dep-1' });
-  first.lock();
-  assert.throws(() => new InstitutionalJournal(journal, { planHash: 'aa'.repeat(32) }).lock(), { code: 'JOURNAL_LOCKED' });
+  const first = new InstitutionalJournal(journal, journalBinding('aa'.repeat(32)));
+  assert.throws(() => new InstitutionalJournal(journal, journalBinding('aa'.repeat(32))), { code: 'JOURNAL_LOCKED' });
+  const impostor = Object.create(InstitutionalJournal.prototype);
+  impostor.lockPath = `${journal}.lock`;
+  impostor.lockToken = 'foreign-token';
+  impostor.lockFd = 1;
+  assert.throws(() => impostor.unlock(), { code: 'JOURNAL_LOCK_NOT_OWNER' });
+  assert.equal(existsSync(`${journal}.lock`), true);
   first.close();
-  assert.throws(() => new InstitutionalJournal(journal, { planHash: 'bb'.repeat(32) }), { code: 'JOURNAL_PLAN_MISMATCH' });
+  assert.throws(() => new InstitutionalJournal(journal, journalBinding('bb'.repeat(32))), { code: 'JOURNAL_PLAN_MISMATCH' });
+  const envJournal = join(root, 'env-journal.sqlite');
+  const anvilJournal = new InstitutionalJournal(envJournal, journalBinding('aa'.repeat(32), 'anvil'));
+  anvilJournal.close();
+  assert.throws(() => new InstitutionalJournal(envJournal, journalBinding('aa'.repeat(32), 'fuji')), { code: 'JOURNAL_ENVIRONMENT_MISMATCH' });
   const link = join(root, 'journal-link.sqlite');
   symlinkSync(journal, link);
-  assert.throws(() => new InstitutionalJournal(link, { planHash: 'aa'.repeat(32) }), { code: 'INVALID_STATE_FILE' });
+  assert.throws(() => new InstitutionalJournal(link, journalBinding('aa'.repeat(32))), { code: 'INVALID_STATE_FILE' });
+});
+
+test('B03 two processes cannot hold the same journal lock', async () => {
+  const journal = join(root, 'concurrent.sqlite');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { InstitutionalJournal } from ${JSON.stringify(new URL('../src/fuji-journal.mjs', import.meta.url).href)};
+    const store = new InstitutionalJournal(${JSON.stringify(journal)}, ${JSON.stringify(journalBinding('aa'.repeat(32)))});
+    process.stdout.write('locked\\n');
+    setInterval(() => {}, 1000);
+  `], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((resolve, reject) => {
+    child.stdout.on('data', chunk => { if (String(chunk).includes('locked')) resolve(); });
+    child.on('exit', code => reject(new Error(`locker exited ${code}`)));
+  });
+  assert.throws(() => new InstitutionalJournal(journal, journalBinding('aa'.repeat(32))), { code: 'JOURNAL_LOCKED' });
+  child.kill('SIGTERM');
+  await new Promise(resolve => child.on('exit', resolve));
+  recoverAbandonedLock(journal);
 });
 
 test('controlled Anvil deploy writes 15 operations, gateway descriptor and unique finalizer', async () => {
@@ -327,7 +362,10 @@ async function withMockRpc(handler, run) {
 }
 
 function seedJournal(path, planHash, op) {
-  const store = new InstitutionalJournal(path, { planHash, deploymentId: 'dep-mock' });
+  const store = new InstitutionalJournal(path, {
+    planHash, deploymentId: 'dep-mock', artifactHash: artifactHash(),
+    chainId: 43113, network: 'anvil-loopback', rpcProfileId: 'fuji-fojasia-institutional', environment: 'anvil',
+  });
   store.insert(op);
   store.close();
 }
@@ -453,6 +491,163 @@ test('rebroadcast requires explicit authorization and resume never resends', asy
     rebroadcastInstitutional({ catalog, publicConfig, env, allowAnvil: true }),
     { code: 'REBROADCAST_AUTHORIZATION_REQUIRED' },
   );
+});
+
+test('B01 Registrar custody is validated before the first Owner signature', async () => {
+  const actors = await fundedActors();
+  const ownerNonce = await rpc('eth_getTransactionCount', [actors.owner.address, 'latest']);
+  const registrarNonce = await rpc('eth_getTransactionCount', [actors.registrar.address, 'latest']);
+  const badPassword = join(root, `bad-registrar-${actors.registrar.address.slice(2, 8)}.password`);
+  writeFileSync(badPassword, 'wrong-registrar-password', { mode: 0o600 });
+  await assert.rejects(
+    deployInstitutional({
+      catalog: anvilCatalog(), publicConfig: actors.config, allowAnvil: true,
+      env: { ...actors.env, FOJASIA_PASSWORD_FILE: badPassword },
+      readOwnerPassword: async () => secrets.ownerPassword,
+    }),
+    { code: 'SIGNER_UNLOCK_FAILED' },
+  );
+  assert.equal(await rpc('eth_getTransactionCount', [actors.owner.address, 'latest']), ownerNonce);
+  assert.equal(await rpc('eth_getTransactionCount', [actors.registrar.address, 'latest']), registrarNonce);
+
+  const other = Wallet.createRandom();
+  const disguised = JSON.parse(await encryptKeystoreJson(
+    { address: other.address, privateKey: other.privateKey }, secrets.registrarPassword, { scrypt: { N: 1024, r: 8, p: 1 } },
+  ));
+  disguised.address = actors.registrar.address.slice(2);
+  const disguisedPath = join(root, `disguised-registrar-${actors.registrar.address.slice(2, 8)}.json`);
+  writeFileSync(disguisedPath, JSON.stringify(disguised), { mode: 0o600 });
+  await assert.rejects(
+    deployInstitutional({
+      catalog: anvilCatalog(), publicConfig: actors.config, allowAnvil: true,
+      env: { ...actors.env, FOJASIA_KEYSTORE: disguisedPath },
+      readOwnerPassword: async () => secrets.ownerPassword,
+    }),
+    { code: 'REGISTRAR_DERIVED_ADDRESS_MISMATCH' },
+  );
+  assert.equal(await rpc('eth_getTransactionCount', [actors.owner.address, 'latest']), ownerNonce);
+  assert.equal(await rpc('eth_getTransactionCount', [actors.registrar.address, 'latest']), registrarNonce);
+});
+
+test('B02 deploy does not rebroadcast a pending transaction; explicit rebroadcast keeps the hash', async () => {
+  const actors = await fundedActors();
+  const local = anvilCatalog();
+  await rpc('evm_setAutomine', [false]);
+  try {
+    const first = await deployInstitutional({
+      catalog: local, publicConfig: actors.config, env: actors.env, allowAnvil: true,
+      readOwnerPassword: async () => secrets.ownerPassword,
+      simulateTimeoutAfterSubmit: 'ParticipantRegistry.deploy',
+    });
+    assert.equal(first.status, 'incomplete');
+    const txHash = first.steps[0].txHash;
+    const replay = await deployInstitutional({
+      catalog: local, publicConfig: actors.config, env: actors.env, allowAnvil: true,
+      readOwnerPassword: async () => { throw new Error('pending deploy must not unlock'); },
+    });
+    assert.equal(replay.status, 'incomplete');
+    assert.equal(replay.reason, 'REBROADCAST_REQUIRED');
+    assert.equal(replay.steps[0].txHash, txHash);
+    const resent = await rebroadcastInstitutional({
+      catalog: local, publicConfig: actors.config, env: actors.env, allowAnvil: true, authorizeRebroadcast: true,
+    });
+    assert.equal(resent.signed, false);
+    assert.equal(resent.txHash ?? resent.steps[0].txHash, txHash);
+    await rpc('evm_mine', []);
+    const resumed = await resumeInstitutional({
+      catalog: local, publicConfig: actors.config, env: actors.env, allowAnvil: true,
+    });
+    assert.equal(resumed.steps[0].txHash, txHash);
+    assert.equal(resumed.steps[0].state, 'confirmed');
+    assert.equal(resumed.signed, false);
+    assert.equal(resumed.broadcast, false);
+  } finally {
+    await rpc('evm_setAutomine', [true]);
+    await rpc('evm_mine', []);
+  }
+});
+
+test('B03 Fuji authorization rejects expiration, commit, artifacts and budget overflow', async () => {
+  const fujiCatalog = {
+    activeProfile: 'fuji-c-chain',
+    profiles: {
+      'fuji-c-chain': jsonFile('config/profiles.json').profiles['fuji-c-chain'],
+      'fuji-fojasia-institutional': {
+        ...jsonFile('config/profiles.json').profiles['fuji-fojasia-institutional'],
+        journal: join(root, 'fuji-auth.sqlite'),
+      },
+    },
+  };
+  const realConfig = jsonFile('config/fuji-institutional.json');
+  const baseAuth = {
+    schemaVersion: '1.0.0', issue: 77, commit: currentCommit(), planHash: canonicalPlanHash(realConfig),
+    artifactHash: artifactHash(), chainId: 43113, profileId: 'fuji-fojasia-institutional',
+    rpcUrl: 'https://api.avax-test.network/ext/bc/C/rpc', owner: realConfig.owner,
+    registrar: realConfig.registrar, operations: [
+      'ParticipantRegistry.deploy', 'ParticipantRegistry.addOrganization.requester',
+      'ParticipantRegistry.addOrganization.source', 'ParticipantRegistry.addOrganization.recipient',
+      'ParticipantRegistry.setRole.requester', 'ParticipantRegistry.setRole.source',
+      'ParticipantRegistry.setRole.receiver', 'ParticipantRegistry.setRole.reviewer',
+      'ParticipantRegistry.setRole.verifier', 'HandoffRegistry.deploy', 'DocumentRegistry.deploy',
+      'CaseRegistry.deploy', 'ApprovalRegistry.deploy', 'ManifestRegistry.deploy', 'CaseRegistry.setFinalizer',
+    ],
+    budget: {
+      maxTransactionFeeAvax: '0.01', maxTotalFeeAvax: '0.15', ownerMaxFeeAvax: '0.14', registrarMaxFeeAvax: '0.01',
+    },
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  };
+  const writeAuth = (name, value) => {
+    const path = join(root, name);
+    writeFileSync(path, JSON.stringify(value), { mode: 0o600 });
+    return path;
+  };
+  await assert.rejects(
+    deployInstitutional({
+      catalog: fujiCatalog, publicConfig: realConfig,
+      env: { ...env, [AUTHORIZATION_FILE_ENV]: writeAuth('expired-auth.json', { ...baseAuth, expiresAt: '2020-01-01T00:00:00.000Z' }) },
+      readOwnerPassword: async () => { throw new Error('password must not be read'); },
+    }),
+    { code: 'AUTHORIZATION_EXPIRED' },
+  );
+  await assert.rejects(
+    deployInstitutional({
+      catalog: fujiCatalog, publicConfig: realConfig,
+      env: { ...env, [AUTHORIZATION_FILE_ENV]: writeAuth('commit-auth.json', { ...baseAuth, commit: '00'.repeat(20) }) },
+      readOwnerPassword: async () => { throw new Error('password must not be read'); },
+    }),
+    { code: 'AUTHORIZATION_COMMIT_MISMATCH' },
+  );
+  await assert.rejects(
+    deployInstitutional({
+      catalog: fujiCatalog, publicConfig: realConfig,
+      env: { ...env, [AUTHORIZATION_FILE_ENV]: writeAuth('artifact-auth.json', { ...baseAuth, artifactHash: '11'.repeat(32) }) },
+      readOwnerPassword: async () => { throw new Error('password must not be read'); },
+    }),
+    { code: 'AUTHORIZATION_ARTIFACT_MISMATCH' },
+  );
+
+  const actors = await fundedActors();
+  const local = anvilCatalog();
+  const journal = local.profiles['fuji-fojasia-institutional'].journal;
+  const store = new InstitutionalJournal(journal, {
+    planHash: canonicalPlanHash(actors.config), deploymentId: 'dep-budget', artifactHash: artifactHash(),
+    chainId: 43113, network: 'anvil-loopback', rpcProfileId: 'fuji-fojasia-institutional', environment: 'anvil',
+  });
+  store.insert({
+    key: 'budget.seed', fingerprint: 'seed', state: 'confirmed', sender: actors.owner.address, nonce: 99,
+    data: '0x', destination: { chainId: 43113, contractAddress: actors.owner.address, rpcProfileId: 'fuji-fojasia-institutional' },
+    feeWei: parseEther('0.15').toString(),
+  });
+  store.close();
+  const nonceBefore = await rpc('eth_getTransactionCount', [actors.owner.address, 'latest']);
+  await assert.rejects(
+    deployInstitutional({
+      catalog: local, publicConfig: actors.config, env: actors.env, allowAnvil: true,
+      readOwnerPassword: async () => secrets.ownerPassword,
+    }),
+    { code: 'OWNER_BUDGET_EXCEEDED' },
+  );
+  assert.equal(await rpc('eth_getTransactionCount', [actors.owner.address, 'latest']), nonceBefore);
 });
 
 test('CLI source never accepts password flags or prints key material', () => {
