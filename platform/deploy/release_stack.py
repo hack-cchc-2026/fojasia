@@ -168,12 +168,12 @@ def probe(root, revision, baseline):
 
 
 def network_exists(network):
-    found = run("/usr/bin/docker", "network", "ls", "--filter", f"name=^{network}$", "--format", "{{.Name}}", capture=True)
-    if not found:
+    found = run("/usr/bin/docker", "network", "ls", "--filter", f"name={network}", "--format", "{{.Name}}", capture=True)
+    if network not in found.splitlines():
         return False
     owner = run("/usr/bin/docker", "network", "inspect", "-f", '{{index .Labels "fojasia.cd"}}',
                 network, capture=True)
-    if found != network or owner != "probe":
+    if owner != "probe":
         raise ValueError("La red de prueba está ocupada")
     return True
 

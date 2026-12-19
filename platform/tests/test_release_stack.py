@@ -100,6 +100,19 @@ class DeliveryTest(unittest.TestCase):
 
 
 class ArchiveTest(unittest.TestCase):
+    def test_runtime_revision_changes_for_agent_code_and_not_for_browser_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in cd.RUNTIME_FILES:
+                file = root / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("initial")
+            original = cd.runtime_digest(root)
+            (root / "platform/public/app.js").write_text("new interface")
+            self.assertEqual(cd.runtime_digest(root), original)
+            (root / "agent/expediente_rag.py").write_text("new agent")
+            self.assertNotEqual(cd.runtime_digest(root), original)
+
     def test_public_snapshot_excludes_an_unexpected_link(self):
         payload = io.BytesIO()
         with tarfile.open(fileobj=payload, mode="w:gz") as archive:
