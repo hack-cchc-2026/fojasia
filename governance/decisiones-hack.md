@@ -34,10 +34,15 @@ contra ese baseline. [Inventario PRE] · [Baseline y pauta de evidencia].
 | Conservar los recibos de DocumentRegistry en su contrato de origen en Fuji. | Alejandro, integración del piloto | Mantener verificables las evidencias de la misma versión. | El original y la copia se verifican en el backend. La ampliación institucional conserva gates propios para [custodia], [despliegue] y [adopción]. [ADR-0002] · [PR #64] |
 | Mostrar comprobaciones institucionales con su fecha y modo. | Alejandro, integración del piloto | Los equipos necesitan distinguir lo observado en portales oficiales del avalúo ficticio de la demo. | La vista diferencia lecturas asistidas y controles interactivos. El servicio privado de FIA-054 conserva su propia instalación y validación. [PR #57] · [PR #67] |
 
-La actualización reúne decisiones observadas hasta la publicación de
-`67f4ec9527f31d6e8453df2c1230ed2940206a78`. La aprobación del corpus,
-el ensayo con Core Wallet, la declaración de activos y el acta de freeze
-se registrarán cuando se produzcan sus evidencias.
+## 19 de diciembre de 2026 · Custodia y consultas institucionales
+
+| Decisión | Responsable | Motivo | Consecuencia y evidencia |
+| --- | --- | --- | --- |
+| Separar el Owner institucional del Registrar técnico en dos cuentas de prueba de Fuji. | Pablo | Separar custodia administrativa y operación. DocumentRegistry histórico 1.0.0 tiene un Registrar configurado de forma inmutable. | El orden acordado es preflight y custodia, autorización y despliegue, y adopción por descriptor de origen. Los recibos históricos siguen verificándose en su contrato. La decisión se aplica a Fuji testnet. [Acuerdo de Pablo] · [custodia] · [despliegue] · [adopción] |
+| Habilitar las lecturas de SII y TGR en un servicio privado de la VM existente. | Alejandro | Obtener evidencia desde los portales oficiales para las operaciones de lectura autorizadas del piloto. | El servicio está instalado con redes propias, sin puertos publicados y con Chromium bajo sandbox. El smoke usa portales ficticios. La consulta oficial queda pendiente del predio autorizado. CBR sigue en modo asistido y Mis propiedades conserva el aviso sintético. [FIA-054] · [Recibo de Hetzner] |
+
+La aprobación del corpus, el ensayo con Core Wallet, la declaración de
+activos y el acta de freeze se registrarán cuando se produzcan sus evidencias.
 
 [carta Gantt]: https://docs.google.com/spreadsheets/d/1yRg7FhkXPGmKn1W-p0Odrccn43YfgBfhIli-7AyJy60/edit
 [Issue de FIA-009]: https://github.com/Grupo-CChdC/cchdc-governance/issues/10
@@ -60,3 +65,6 @@ se registrarán cuando se produzcan sus evidencias.
 [custodia]: https://github.com/hack-cchc-2026/fojasia/issues/77
 [despliegue]: https://github.com/hack-cchc-2026/fojasia/issues/78
 [adopción]: https://github.com/hack-cchc-2026/fojasia/issues/80
+[Acuerdo de Pablo]: https://github.com/hack-cchc-2026/fojasia/issues/21#issuecomment-7861586010
+[FIA-054]: https://github.com/hack-cchc-2026/fojasia/issues/93
+[Recibo de Hetzner]: ../institutional_lookup/hetzner-2026-12-19.md
