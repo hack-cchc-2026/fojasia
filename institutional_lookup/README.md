@@ -146,7 +146,7 @@ extremo desde este servicio se debe comprobar en el entorno privado con el sandb
 | Institución | Operación y canal oficial | Estado del piloto |
 | --- | --- | --- |
 | SERVIU | El portal del [Certificado de No Expropiación] inicia una solicitud y pide rol, datos de contacto y destinatario del certificado. | Pendiente. El formulario del checklist es sintético y el piloto requiere datos y aprobación para avanzar. |
-| DOM de Buin | Solicitud de antecedentes a la [Dirección de Obras Municipales]. La página municipal indica atención presencial para las solicitudes de certificados. | Canal asistido. El expediente de prueba carece de un certificado municipal confirmado. |
+| DOM de Buin | La [Dirección de Obras Municipales] publica la vía presencial para certificados. El [catálogo territorial de MINVU] publica contexto comunal. | Pendiente de evidencia del predio. La lectura de contexto para el diagnóstico sigue en FIA-054. |
 | MOP | La [Dirección de Vialidad] recibe solicitudes del informe de no expropiación con antecedentes del predio. | Canal asistido. El piloto carece de una respuesta confirmada de Vialidad. |
 | Registro Civil | El [certificado de matrimonio] se obtiene por los canales que informa el Registro Civil cuando corresponde acreditar el estado civil. | Canal asistido. La revisión depende de que el antecedente aplique y de que el caso esté autorizado. |
 
@@ -171,6 +171,7 @@ el backend del piloto corresponden a FIA-054.
 [Issue FIA-049]: https://github.com/hack-cchc-2026/fojasia/issues/36
 [Certificado de No Expropiación]: https://cne.minvu.cl/Public/IngresarSolicitud.aspx
 [Dirección de Obras Municipales]: https://www.buin.cl/direccion-obras-municipales-buin/
+[catálogo territorial de MINVU]: https://instrumentosdeplanificacion.minvu.cl/13
 [Dirección de Vialidad]: https://vialidad.mop.gob.cl/informe-de-no-expropiacion/
 [certificado de matrimonio]: https://www.chileatiende.gob.cl/fichas/4682/1/pdf#page=1
 [PR #57]: https://github.com/hack-cchc-2026/fojasia/pull/57
