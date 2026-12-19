@@ -18,7 +18,8 @@ services:
     networks: [fixtures]
     init: true
     read_only: true
-    tmpfs: [/tmp:size=96m,mode=1777]
+    tmpfs:
+      - /tmp:size=96m,mode=1777
     shm_size: 128m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
