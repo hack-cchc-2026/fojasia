@@ -253,22 +253,18 @@ async def intercept(route: Route, flow: Flow, mode: Mode) -> None:
             await route.abort()
         return
 
-    # Normal portal resources and challenge frames can load. Top-level
-    # navigation and form targets remain on the institutional channel.
-    if url.scheme != "https":
-        await route.abort()
-    elif (
-        (route.request.is_navigation_request() or route.request.method not in {"GET", "HEAD"})
-        and url.hostname not in flow.navigation_hosts
-        and not (url.hostname in {"www.google.com", "www.recaptcha.net"}
-                 and url.path.startswith("/recaptcha/"))
-    ):
+    challenge_resource = (flow.read is read_cbr and not route.request.is_navigation_request()
+                          and route.request.method in {"GET", "HEAD"}
+                          and url.hostname in {"www.google.com", "www.recaptcha.net"}
+                          and url.path.startswith("/recaptcha/"))
+    if (url.scheme != "https" or url.port not in (None, 443)
+            or (url.hostname not in flow.navigation_hosts and not challenge_resource)):
         await route.abort()
     else:
         await route.continue_()
 
 
-async def lookup(key: tuple[str, str], form: Form, mode: Mode) -> Result:
+async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixture: bool = False) -> Result:
     flow = CATALOG[key]
     status: Status = "source_unavailable"
     data = {}
@@ -276,7 +272,7 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode) -> Result:
         async with asyncio.timeout(40):
             async with async_playwright() as playwright:
                 browser = await playwright.chromium.launch(
-                    chromium_sandbox=mode == "live", args=["--disable-extensions"]
+                    chromium_sandbox=mode == "live" or sandbox_fixture, args=["--disable-extensions"]
                 )
                 try:
                     context = await browser.new_context(accept_downloads=False, service_workers="block")
