@@ -34,12 +34,12 @@ fojasia.layontronic.com {
 		rewrite * /v1/cn-00/status
 		reverse_proxy cn00-api:8080
 	}
-	@frontend path / /index.html /app.js /delivery.js /styles.css /copia-sintetica.pdf
+	@frontend path / /index.html /app.js /delivery.js /styles.css /copia-sintetica.pdf /portada-predial.jpg
 	handle @frontend {
 		root * /srv/fojasia/current
 		header {
 			Cache-Control "no-cache"
-			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+			Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 			Referrer-Policy "no-referrer"
 			X-Content-Type-Options "nosniff"
 		}

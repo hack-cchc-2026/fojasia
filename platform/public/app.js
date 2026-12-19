@@ -138,6 +138,43 @@
       </form>`);
   }
 
+  function renderEntry(feedback) {
+    const shortcuts = [
+      ["checklist", "Antecedentes del predio", "Revisa documentos disponibles, faltantes y próximos pasos."],
+      ["evidencia", "Evidencia del expediente", "Consulta al agente y revisa las fuentes de su respuesta."],
+      ["fuji", "Integridad del manifiesto", "Comprueba el original o compara una copia."],
+    ];
+    return `<section class="entry-hero" aria-labelledby="screen-title">
+      <div class="entry-copy">
+        <p class="entry-context">Piloto CN-00 · Expediente FJ-0001</p>
+        <h2 id="screen-title" tabindex="-1">Estudio de títulos con evidencia verificable</h2>
+        <p>Reúne los antecedentes del predio, revisa las decisiones del expediente y comprueba el origen de los documentos.</p>
+        <div class="entry-meta"><span id="service-status" role="status">${escape(serviceStatus)}</span><span>Datos sintéticos del piloto</span></div>
+      </div>
+      <div class="entry-access">${feedback}${renderAccess()}</div>
+    </section>
+    <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
+      <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>`;
+  }
+
+  function renderProgress() {
+    const {document, approval, receptionStatus, review} = dossier;
+    const approvalLabel = !approval ? "Por solicitar"
+      : approval.status === "pending" && Date.parse(approval.expiresAt) <= Date.now() ? "Vencida"
+      : decisions[approval.status] || "Pendiente";
+    const milestones = [
+      ["expediente", "Inscripción", document ? "Registrada" : "Pendiente", document ? "green" : "orange"],
+      ["aprobacion", "Decisión humana", approvalLabel, approval?.status === "approved" ? "green"
+        : approval?.status === "rejected" ? "red" : "orange"],
+      ["recepcion", "Recepción documental", receptionStatus === "received" ? "Registrada"
+        : receptionStatus === "pending_reception" ? "Por registrar" : "Bloqueada", receptionStatus === "received" ? "green" : "orange"],
+      ["revision", "Manifiesto", review?.manifest_sha256 ? "Registrado" : "Pendiente", review?.manifest_sha256 ? "green" : "orange"],
+    ];
+    return `<section class="card" aria-labelledby="case-progress-title"><h3 id="case-progress-title">Progreso del expediente</h3>
+      <ul class="case-progress">${milestones.map(([id, label, state, tone]) => `
+        <li><a href="#${scenario}/${id}">${label}</a><span class="badge ${tone}">${escape(state)}</span></li>`).join("")}</ul></section>`;
+  }
+
   function renderProperties() {
     return `<h2 class="page-title" id="screen-title" tabindex="-1">Mis propiedades</h2>
       ${!dossier ? renderAccess() : properties?.length === 0 ? "<p>Esta cuenta no tiene predios autorizados.</p>" : ""}
@@ -379,13 +416,13 @@
     const hasReceipt = dossier.receptionStatus === "received";
     switch (step) {
       case 0:
-        return renderInstitutional(dossier.institutional) + section("Inscripción de prueba", original
+        return section("Inscripción de prueba", original
           ? `<p>Versión ${original.version} guardada en el expediente.</p><code>${escape(original.sha256)}</code>`
-          : `<p>Asocia el documento sintético de Buin al expediente.</p>${button("Registrar inscripción", "inscripcion", role !== "gestor")}`);
+          : `<p>Asocia el documento sintético de Buin al expediente.</p>${button("Registrar inscripción", "inscripcion", role !== "gestor")}`) + renderInstitutional(dossier.institutional);
       case 1:
         return section("Antecedentes del expediente", deliveryDetails(delivery));
       case 2:
-        return institutionalSources() + section("Solicitud de antecedente CBR", `<p>Canal simulado. Destino de prueba. La solicitud queda en revisión humana.</p>
+        return section("Solicitud de antecedente CBR", `<p>Canal simulado. Destino de prueba. La solicitud queda en revisión humana.</p>
           <div class="rowflex wrap gap">${button("Revisar propuesta del agente", "preview-proposal")}
           ${button("Solicitar aprobación", "propuesta", !original || role !== "gestor" || approval?.status === "approved" || draftProposal?.status === "paused")}
           ${button("Comprobar bloqueo del agente", "check-agent-block")}</div>
@@ -393,7 +430,7 @@
           ${toolBlock?.status === "blocked" && toolBlock.reason === "tool_not_allowed" && toolBlock.nextStep === "request_human_approval"
             ? `<div class="callout warn" role="status"><div><p><strong>Herramienta bloqueada</strong></p>
                <p>La política del agente permite preparar propuestas. La decisión de aprobación corresponde al rol aprobador de la plataforma.</p>
-               <p>Próximo paso · Revisa la propuesta y solicita aprobación.</p></div></div>` : ""}`);
+               <p>Próximo paso · Revisa la propuesta y solicita aprobación.</p></div></div>` : ""}`) + institutionalSources();
       case 3:
         return renderApproval(approval, role);
       case 4:
@@ -539,12 +576,16 @@
 
   function render() {
     const current = inDossier();
+    const landing = scenario === "cn-00" && step === 0 && !dossier;
     const delivery = dossier && FojasiaDelivery.evaluate(FojasiaDelivery.fromDossier(dossier.document));
     const feedback = `${message ? `<p class="callout warn" role="status">${escape(message)}</p>` : ""}
       ${busy ? '<p role="status">Esperando respuesta del servidor…</p>' : ""}`;
     app.innerHTML = `
       <header><div class="max pad rowflex between wrap gap app-header">
-        <div><h1>FojasIA</h1><div class="sub">Estudio preliminar de títulos · CN-00</div></div>
+        <a class="brand-link" href="#cn-00" aria-label="Inicio de FojasIA">
+          <span class="brandbox" aria-hidden="true">FI</span>
+          <div><h1>FojasIA</h1><div class="sub">Estudio preliminar de títulos</div></div>
+        </a>
         <div class="rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
             `<option value="${id}" ${scenario === id ? "selected" : ""}>${label}</option>`).join("")}
@@ -559,10 +600,14 @@
         `<li><a href="#${scenario}/${id}" data-step="${i}" class="${step === i ? "active" : ""}" ${step === i ? 'aria-current="step"' : ""}>${escape(label)}</a></li>`
       ).join("")}</ol></nav>` : ""}</header>
       <main class="app-main">
-        ${current ? `<div class="callout info rowflex between wrap"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
-        ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</div>
+        ${landing ? renderEntry(feedback) : current ? `
+        <section class="case-banner rowflex between wrap"><div><strong>${escape(dossier?.reference || "Expediente FJ-0001")}</strong><p><span id="service-status" role="status">${escape(serviceStatus)}</span> · Datos sintéticos del piloto</p></div>
+        ${delivery ? `<span class="badge ${delivery.draftAllowed ? "green" : "orange"}">${escape(delivery.label)}</span>` : ""}</section>
         <h2 class="page-title" id="screen-title" tabindex="-1">${steps[step][1]}</h2>
-        ${feedback}${dossier ? renderStage(delivery) + timeline() : renderAccess()}`
+        ${feedback}${dossier ? `<div class="workspace-grid">
+          <div class="workspace-content">${renderStage(delivery)}</div>
+          <aside class="workspace-aside" aria-label="Contexto del expediente">${renderProgress()}${timeline()}</aside>
+        </div>` : renderAccess()}`
           : scenario === "mis-propiedades" ? `${feedback}${renderProperties()}`
           : scenario === "operaciones" ? `${feedback}<h2 class="page-title" id="screen-title" tabindex="-1">Operaciones institucionales</h2>${dossier ? renderOperations() : renderAccess()}`
           : renderRoadmap()}

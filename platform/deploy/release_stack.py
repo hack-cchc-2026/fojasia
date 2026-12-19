@@ -24,10 +24,12 @@ COMPOSE = "platform/runtime/compose.yml"
 PROJECT = "fojasia-cn00"
 NETWORK = "fojasia-pre-edge_edge"
 PROBE = "fojasia-cd-probe"
+EDGE = Path("/usr/local/libexec/fojasia-frontend/edge-baseline")
+EDGE_FILES = ("platform/deploy/Caddyfile", "platform/deploy/compose.json")
 FROZEN = (
     COMPOSE, "platform/runtime/Dockerfile", "platform/runtime/Dockerfile.dockerignore",
     "platform/runtime/bootstrap.py", "platform/runtime/package.sh", "platform/runtime/provision.sh",
-    "platform/deploy/Caddyfile", "platform/deploy/compose.json",
+    *EDGE_FILES,
     "property_tracking/schema.sql",
 )
 RUNTIME_DIRS = ("platform/runtime", "blockchain/src", "blockchain/artifacts",
@@ -117,7 +119,8 @@ def runtime_digest(directory):
 
 def check_contract(candidate, baseline):
     for path in FROZEN:
-        if (candidate / path).read_bytes() != (baseline / path).read_bytes():
+        installed = EDGE / Path(path).name if path in EDGE_FILES else baseline / path
+        if (candidate / path).read_bytes() != installed.read_bytes():
             raise ValueError(f"El cambio de {path} requiere instalación administrativa")
 
 
