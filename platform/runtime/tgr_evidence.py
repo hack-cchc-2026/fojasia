@@ -5,9 +5,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
+from io import BytesIO
 import json
 import re
 import sys
+from unicodedata import normalize
 from uuid import UUID
 
 OFFICIAL_URL = "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"
@@ -26,6 +28,31 @@ DEBT_QUESTION = re.compile(
     r"\b(?:cu[aá]nto|monto|saldo|importe|debo|adeuda\w*|sin deuda|tiene deuda|hay deuda|existe deuda|deuda cero)\b",
     re.IGNORECASE,
 )
+
+
+def matches_uploaded_certificate(document, parcel):
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+
+    if not document.startswith(b"%PDF-") or not document.rstrip().endswith(b"%%EOF"):
+        raise ValueError("invalid_tgr_pdf")
+    try:
+        pdf = PdfReader(BytesIO(document), strict=True)
+        if pdf.is_encrypted or not 1 <= len(pdf.pages) <= 10:
+            raise ValueError("invalid_tgr_pdf")
+        first_page = pdf.pages[0].extract_text()
+    except (PyPdfError, OSError, TypeError, ValueError, NotImplementedError, RecursionError):
+        raise ValueError("invalid_tgr_pdf") from None
+
+    def plain(value):
+        return " ".join(normalize("NFKD", value.upper()).encode("ascii", "ignore").decode().split())
+
+    text = plain(first_page)
+    commune = re.escape(plain(parcel["commune"]))
+    role = rf"(?:[0-9]{{1,4}}\s*-\s*)?0*{parcel['block']}\s*-\s*0*{parcel['lot']}\b(?!\s*-)"
+    return ("CERTIFICADO DE DEUDA" in text and "TESORERIA" in text
+            and bool(re.search(rf"\bROL\s*:?\s*{commune}\s+{role}", text)))
+
 
 INSERT = """
 INSERT INTO fojas.tgr_evidence

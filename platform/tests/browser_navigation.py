@@ -716,7 +716,8 @@ class NavigationTest(unittest.TestCase):
             self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
             sent.append(route.request.post_data_json)
             state.update(planVersion=1, steps=[sii, tgr, cbr],
-                         diagnosis={"parcel": {"commune": "PAINE", "block": 123, "lot": 45}, "checks": checks})
+                         diagnosis={"parcel": {"commune": "PAINE", "block": 123, "lot": 45}, "checks": checks,
+                                    "assistTgr": True})
             advance(0)
             route.fulfill(json=state)
 
@@ -739,6 +740,21 @@ class NavigationTest(unittest.TestCase):
             route.fulfill(json=state)
 
         self.page.route(f"**/v1/cn-00/conversacion/pasos/{tgr['id']}", confirm_tgr)
+
+        def upload_tgr(route):
+            self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
+            if route.request.method == "POST":
+                self.assertEqual(route.request.headers.get("content-type"), "application/pdf")
+                self.assertTrue(route.request.url.endswith(f"?attempt_id={tgr['attempt']}"))
+                self.assertEqual(route.request.post_data_buffer, (ASSETS / "copia-sintetica.pdf").read_bytes())
+                tgr.update(status="ok", certificateReady=True,
+                           result={"status": "ok", "certificateAvailable": True, "documentOrigin": "user_upload"})
+                state["revision"] += 1
+                route.fulfill(json=state)
+            else:
+                certificate(route)
+
+        self.page.route(f"**/v1/cn-00/conversacion/pasos/{tgr['id']}/certificado*", upload_tgr)
         self.page.set_viewport_size({"width": 1440, "height": 900})
         self.page.goto(self.base + "#agente")
         left = self.page.get_by_role("region", name="Consultar status", exact=True)
@@ -825,6 +841,13 @@ class NavigationTest(unittest.TestCase):
         with self.page.expect_download() as event:
             center.get_by_role("button", name="Descargar certificado de avalúo SII").click()
         self.assertEqual(event.value.suggested_filename, "certificado-avaluo-fiscal.pdf")
+        self.assertEqual(event.value.path().read_bytes(), (ASSETS / "copia-sintetica.pdf").read_bytes())
+        tgr_entry.get_by_label("PDF del certificado de TGR").set_input_files(str(ASSETS / "copia-sintetica.pdf"))
+        tgr_entry.get_by_role("button", name="Adjuntar certificado de TGR").click()
+        expect(tgr_entry.get_by_role("status")).to_contain_text("Certificado adjuntado")
+        with self.page.expect_download() as event:
+            tgr_entry.get_by_role("button", name="Descargar certificado TGR").click()
+        self.assertEqual(event.value.suggested_filename, "certificado-contribuciones.pdf")
         self.assertEqual(event.value.path().read_bytes(), (ASSETS / "copia-sintetica.pdf").read_bytes())
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
