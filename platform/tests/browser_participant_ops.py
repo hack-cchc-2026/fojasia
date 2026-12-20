@@ -109,7 +109,7 @@ class ParticipantOpsBrowserTests(unittest.TestCase):
         self.install_wallet()
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.open_ops()
-        expect(self.page.get_by_role("heading", name="Data Bien Raíz")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Data Bien Raíz Chile")).to_be_visible()
         expect(self.page.get_by_text("escrituras Fuji bloqueadas")).to_be_visible()
         expect(self.page.get_by_text("R1 · Abrir el caso de rechazo")).to_be_visible()
         expect(self.page.get_by_text("Custodia institucional")).to_be_visible()

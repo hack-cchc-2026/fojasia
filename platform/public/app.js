@@ -1542,7 +1542,7 @@
     app.innerHTML = `
       <header><div class="max pad app-header">
         <a class="brand-link" href="#inicio" aria-label="Inicio de FojasIA">
-          <div><h1>Data Bien Raíz</h1><div class="sub">Chile</div></div>
+          <h1><img class="brand-logo" src="logo.webp" alt="Data Bien Raíz Chile" width="480" height="162"></h1>
         </a>
         <nav class="product-menu" aria-label="Principal">${productMenu.map(([id, label]) =>
           `<a href="#${id}" ${activeMenu === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>

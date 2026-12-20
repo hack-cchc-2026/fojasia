@@ -113,15 +113,20 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_label("Región", exact=True).select_option(region)
         self.page.get_by_label("Comuna", exact=True).select_option(label=commune)
 
-    def test_public_qr_and_whatsapp_stay_in_the_common_header(self):
+    def test_logo_qr_and_whatsapp_stay_in_the_common_header(self):
         public_url = "https://fojasia.layontronic.com/"
         self.page.set_viewport_size({"width": 1440, "height": 900})
         header = self.page.get_by_role("banner")
+        home = header.get_by_role("link", name="Inicio de FojasIA")
+        logo = home.get_by_role("img", name="Data Bien Raíz Chile")
         qr = header.get_by_role("link", name="Escanea para acceder a FojasIA")
         whatsapp = header.get_by_role("link", name="Contactar por WhatsApp")
         canvas = qr.locator("canvas")
         for route in ("inicio", "agente", "mis-propiedades", "cero-reparo", "llaves", "cn-00/expediente"):
             self.page.goto(self.base + "#" + route)
+            expect(home).to_have_attribute("href", "#inicio")
+            expect(logo).to_be_visible()
+            expect(logo).to_have_js_property("naturalWidth", 480)
             expect(qr).to_be_visible()
             expect(header.get_by_text("Escanea para acceder a FojasIA", exact=True)).to_have_count(0)
             expect(qr).to_have_attribute("href", public_url)
@@ -140,7 +145,8 @@ class NavigationTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
         box = qr.bounding_box()
-        brand = header.get_by_role("link", name="Inicio de FojasIA").bounding_box()
+        brand = logo.bounding_box()
+        self.assertLessEqual(brand["width"], 128)
         contact = whatsapp.bounding_box()
         self.assertLess(brand["x"] + brand["width"], contact["x"])
         self.assertLess(contact["x"] + contact["width"], box["x"])
