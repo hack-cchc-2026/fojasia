@@ -2561,11 +2561,6 @@
         return download(`/v1/expedientes/${dossier.id}/documents/${doc.document_id}/versions/${doc.version}/content`, "inscripcion-cn00.pdf");
       }
       if (action === "download-manifest") return download(route + "/manifiesto", "manifiesto-fj-0001.json");
-      if (action === "verify-reception") {
-        receiptEvidence = null;
-        receiptEvidence = await (await api(route + "/recepcion/evidencia")).json();
-        return;
-      }
       if (action === "preview-proposal") {
         draftProposal = await (await api(route + "/propuesta")).json();
         return;
@@ -2592,7 +2587,15 @@
       }
       if (action === "verify-original") {
         verification = null;
-        return verifyDigest(dossier.review.manifest_sha256);
+        await verifyDigest(dossier.review.manifest_sha256);
+        render();
+        return;
+      }
+      if (action === "verify-reception") {
+        receiptEvidence = null;
+        receiptEvidence = await (await api(route + "/recepcion/evidencia")).json();
+        render();
+        return;
       }
       if (action === "approve" || action === "reject") {
         const {approvalId, scopeSha256} = dossier.approval;

@@ -1157,7 +1157,7 @@ class NavigationTest(unittest.TestCase):
         self.page.route("**/v1/cn-00/recepcion/evidencia", lambda route: route.fulfill(json=result))
         self.page.goto(self.base + "#cn-00/expediente")
         self.open_case()
-        self.page.goto(self.base + "#cn-00/recepcion")
+        self.page.get_by_role("navigation", name="Etapas del expediente").get_by_role("link", name="Recepción", exact=True).click()
         expect(self.page.get_by_role("heading", name="Recepción manual")).to_be_visible(timeout=10_000)
         self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
         expect(self.page.locator(".blockchain-dimension").first).to_contain_text("Coincide", timeout=10_000)
