@@ -29,7 +29,7 @@ from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
 from .agent_workspace import Workspace, asks_property_status, cbr_handoff, tools_for
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment,
+from .browser_lookup import (AssessmentQuery, PublicParcelCache, assessment_with_progress, authorized_case_assessment,
                              authorized_cbr_record, authorized_parcel, authorized_tgr_parcel, cbr_with_progress,
                              fixture_assessment_progress, fixture_cbr_progress, fixture_lookup,
                              fixture_tgr_progress, live_assessment,
@@ -49,7 +49,7 @@ from .participant_ops import (
 from .public_rag import build_public_rag
 from .rag_retrieval import retrieve_document
 from .reception import reception_state
-from .tgr_evidence import with_tgr_evidence
+from .tgr_evidence import OFFICIAL_URL as TGR_URL, with_tgr_evidence
 from .workflow_plan import check_execution_tool
 from .workspace_access import TOKEN_PATTERN, WorkspaceAccess, WorkspaceIdentity
 
@@ -182,6 +182,10 @@ class ConversationMessage(BaseModel):
     execute: bool = False
 
 
+class PublicTgrQuery(AssessmentQuery):
+    region: int = Field(ge=1, le=16)
+
+
 class PropertyDiagnosisQuery(AssessmentQuery):
     requestId: UUID = Field(strict=False)
 
@@ -276,7 +280,7 @@ def verify_anchor(expected, candidate):
     return verify_proof(expected, candidate, catalog=CATALOG)
 
 
-async def public_assessment_events(cache, parcel):
+async def public_lookup_events(cache, parcel):
     """Relay the private reader's three bounded stages to this request only."""
     loop = asyncio.get_running_loop()
     events = asyncio.Queue(maxsize=4)
@@ -363,15 +367,15 @@ def create_demo_app():
             return assessment_with_progress(token, parcel, progress, certificate=certificate)
         return live_assessment(token, parcel)
 
-    def read_live_tgr(parcel, progress=None):
-        if progress is not None and browser_enabled:
+    def read_live_tgr(parcel, progress=None, *, certificate=True):
+        if progress is not None and browser_enabled and certificate:
             return fixture_tgr_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
         try:
             token = load_secret("sii-assessment-token")
         except OSError:
             raise ApiError(503, "tgr_unavailable") from None
         if progress is not None:
-            return tgr_with_progress(token, parcel, progress, certificate=True)
+            return tgr_with_progress(token, parcel, progress, certificate=certificate)
         return live_tgr_certificate(token, parcel)
 
     def read_live_cbr(record, progress):
@@ -407,9 +411,15 @@ def create_demo_app():
     source_grants = {"sii": assessment_parcel_for, "tgr": tgr_parcel_for, "cbr": cbr_record_for}
 
     run_agent = build_agent(recover, read_source, read_live_assessment, read_tgr=read_live_tgr, read_cbr=read_live_cbr)
-    public_assessment = PublicAssessmentCache(
+    public_assessment = PublicParcelCache(
         lambda parcel, progress=None: run_agent("assessment", case={}, parcel=parcel, progress=progress)
     )
+    def read_public_tgr(parcel, progress=None):
+        result = read_live_tgr(parcel, progress, certificate=False)
+        return {field: result[field] for field in ("mode", "status", "sourceUrl", "observedAt", "certificateAvailable")
+                if field in result}
+
+    public_tgr = PublicParcelCache(read_public_tgr, source_url=TGR_URL)
     public_rag = build_public_rag(lambda: db("cn00_api", psycopg.rows.tuple_row), lexical_features)
 
     def agent_scope(case):
@@ -683,16 +693,26 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("assessment", case=agent_scope(case), parcel=parcel)
 
+    def respond_public_lookup(cache, parcel, response, accept):
+        response.headers["Cache-Control"] = "no-store"
+        if "text/event-stream" in {kind.strip() for kind in accept.split(",")}:
+            return StreamingResponse(public_lookup_events(cache, parcel),
+                                     media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+        return cache.lookup(parcel)
+
     @app.post("/v1/cn-00/avaluo-publico")
     def assess_public_property(query: AssessmentQuery, response: Response, accept: str = Header(default="")):
         parcel = public_parcel(query)
         if parcel is None:
             raise ApiError(422, "assessment_role_format")
-        response.headers["Cache-Control"] = "no-store"
-        if "text/event-stream" in {kind.strip() for kind in accept.split(",")}:
-            return StreamingResponse(public_assessment_events(public_assessment, parcel),
-                                     media_type="text/event-stream", headers={"Cache-Control": "no-store"})
-        return public_assessment.lookup(parcel)
+        return respond_public_lookup(public_assessment, parcel, response, accept)
+
+    @app.post("/v1/cn-00/contribuciones-publicas")
+    def check_public_contributions(query: PublicTgrQuery, response: Response, accept: str = Header(default="")):
+        parcel = public_parcel(query)
+        if parcel is None:
+            raise ApiError(422, "assessment_role_format")
+        return respond_public_lookup(public_tgr, parcel | {"region": query.region}, response, accept)
 
     @app.post("/v1/cn-00/orientacion-publica")
     def ask_public_guidance(body: PublicQuestion, response: Response):

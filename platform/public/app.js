@@ -216,6 +216,9 @@
   let publicRegistry = null;
   let assessment = null;
   let assessmentNavigation = null;
+  let contributionNavigation = null;
+  let contribution = null;
+  let publicBrowserTool = "sii";
   let browserSelection = null;
   let liveBrowser = null;
   let showPublicBrowser = false;
@@ -426,15 +429,14 @@
       </div>`;
   }
 
-  async function consultAssessment() {
-    const response = await api(route + "/avaluo-publico", {
-      method: "POST", body: assessmentQuery, timeout: institutionalTimeout, authenticated: false,
+  async function consultPublicSource(endpoint, body, navigation) {
+    const response = await api(route + endpoint, {
+      method: "POST", body, timeout: institutionalTimeout, authenticated: false,
       accept: "text/event-stream",
     });
     if (!response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
       const result = await response.json();
-      assessment = result.mode === "live" ? result : {status: "source_unavailable"};
-      return;
+      return result.mode === "live" ? result : {status: "source_unavailable"};
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
@@ -450,19 +452,18 @@
           buffer = buffer.slice(end + 2);
           count++;
           if (event.result) {
-            assessment = event.result.mode === "live" ? event.result : {status: "source_unavailable"};
-            return;
+            return event.result.mode === "live" ? event.result : {status: "source_unavailable"};
           }
           if (Object.hasOwn(browserStages, event.stage)) {
-            assessmentNavigation.phase = event.stage;
-            assessmentNavigation.stages.push(event.stage);
-            if (event.preview) assessmentNavigation.frames[event.stage] = event.preview;
+            navigation.phase = event.stage;
+            navigation.stages.push(event.stage);
+            if (event.preview) navigation.frames[event.stage] = event.preview;
             updateBrowserPane();
           }
         }
         if (buffer.length > 70_000) break;
       }
-      assessment = {status: "source_unavailable"};
+      return {status: "source_unavailable"};
     } finally {
       await reader.cancel().catch(() => {});
     }
@@ -474,6 +475,9 @@
     publicRegistry = propertyRegistry(region, parcel.commune);
     assessment = null;
     assessmentNavigation = null;
+    contributionNavigation = null;
+    contribution = null;
+    publicBrowserTool = "sii";
     browserSelection = null;
     void perform(async () => {
       if (showingCaseConversation()) {
@@ -496,12 +500,23 @@
       assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
       render();
       try {
-        await consultAssessment();
-      } catch (error) {
+        assessment = await consultPublicSource("/avaluo-publico", parcel, assessmentNavigation);
+      } catch {
         assessment = {status: "source_unavailable"};
-        throw error;
       } finally {
         assessmentNavigation.running = false;
+      }
+      contributionNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+      publicBrowserTool = "tgr";
+      updateBrowserPane();
+      try {
+        contribution = await consultPublicSource("/contribuciones-publicas",
+          {...parcel, region: Number(region)}, contributionNavigation);
+      } catch {
+        contribution = {status: "source_unavailable"};
+      } finally {
+        contributionNavigation.running = false;
+        if (!contributionNavigation.stages.length) publicBrowserTool = "sii";
       }
     });
   }
@@ -1014,13 +1029,16 @@
 
   function currentBrowser() {
     if (!showingCaseConversation() || showPublicBrowser) {
+      const isTgr = publicBrowserTool === "tgr";
+      const navigation = isTgr ? contributionNavigation : assessmentNavigation;
+      const result = isTgr ? contribution : assessment;
       return {
-        run: assessmentQuery, frames: assessmentNavigation?.frames ?? {},
-        portal: assessmentNavigation ? officialPortals.sii : null,
-        title: assessmentNavigation ? "SII · Consultar avalúo fiscal" : "",
-        phase: assessment?.status ?? (assessmentNavigation ? assessmentNavigation.running ? assessmentNavigation.phase : "source_unavailable" : null),
-        stages: assessmentNavigation?.stages ?? [], finished: Boolean(assessment),
-        running: Boolean(assessmentNavigation?.running && !assessment),
+        run: navigation, frames: navigation?.frames ?? {},
+        portal: navigation ? officialPortals[publicBrowserTool] : null,
+        title: navigation ? (isTgr ? institutionalTitles.tgr : "SII · Consultar avalúo fiscal") : "",
+        phase: result?.status ?? navigation?.phase,
+        stages: navigation?.stages ?? [], finished: Boolean(result),
+        running: Boolean(navigation?.running),
         result: renderAssessmentResult(),
       };
     }
@@ -1065,7 +1083,7 @@
       : "Esta consulta no entregó una vista del portal.";
     if (view.running && pane.querySelector(".agent-live-screen") && liveBrowser?.run === view.run) {
       updateLiveBrowser(pane, view, state, selected);
-      updatePublicPlan(state);
+      updatePublicPlan();
       return;
     }
     if (!view.running) stopLiveBrowser();
@@ -1090,7 +1108,7 @@
           ${canRecordBrowser ? '<button type="button" data-action="browser-record">Guardar video</button>' : ""}
         </div>` : ""}
       </div>${view.result}`;
-    updatePublicPlan(state);
+    updatePublicPlan();
     if (view.running) {
       updateLiveBrowser(pane, view, state, selected);
       return;
@@ -1110,11 +1128,23 @@
     return createImageBitmap(new Blob([bytes], {type: "image/png"}));
   }
 
-  function updatePublicPlan(state) {
+  function publicPlanSource(tool, title, result, navigation) {
+    const status = workspaceLabels[result?.status ?? navigation?.phase] ?? "Consulta pendiente";
+    const stages = navigation?.stages ?? [];
+    return `<li><strong>${title}</strong><p>${escape(status)}</p>
+      ${stages.length ? `<ul>${stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}
+      ${navigation && !navigation.running && stages.length
+        ? button(`Ver recorrido de ${tool.toUpperCase()}`, "public-browser-tool", false, tool) : ""}</li>`;
+  }
+
+  function updatePublicPlan() {
     if (showingCaseConversation() && !showPublicBrowser) return;
-    const sii = assessmentNavigation ? `<li><strong>Avalúo fiscal · SII</strong>
-      <p>${escape(state)}</p>
-      ${assessmentNavigation.stages.length ? `<ul>${assessmentNavigation.stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}</li>` : "";
+    if (!assessmentNavigation) {
+      app.querySelector("#conversation-plan").textContent = "Aquí verás el avance de SII, TGR y CBR.";
+      return;
+    }
+    const sii = publicPlanSource("sii", "Avalúo fiscal · SII", assessment, assessmentNavigation);
+    const tgr = publicPlanSource("tgr", institutionalTitles.tgr, contribution, contributionNavigation);
     const registry = publicRegistry
       ? `<strong>${publicRegistry.label}</strong>`
       : "<strong>Conservador de Bienes Raíces</strong>";
@@ -1122,10 +1152,8 @@
       ? `<a href="${publicRegistry.url}" target="_blank" rel="noopener noreferrer">Revisar en el portal oficial</a>`
       : publicRegistry ? "Requiere un predio vinculado al expediente."
       : "Verifica qué conservador corresponde a la comuna.";
-    const pending = `<li><strong>${institutionalTitles.tgr}</strong>
-      <p>Requiere un predio vinculado al expediente.</p></li><li>${registry}<p>${registryDetail}</p></li>`;
-    app.querySelector("#conversation-plan").innerHTML = sii ? `<ol class="timeline-list">${sii}${pending}</ol>`
-      : "<p>Aquí verás el avance de SII, TGR y CBR.</p>";
+    app.querySelector("#conversation-plan").innerHTML = `<ol class="timeline-list">${sii}${tgr}
+      <li>${registry}<p>${registryDetail}</p></li></ol>`;
   }
 
   function stopLiveBrowser() {
@@ -1269,8 +1297,18 @@
     const diagnosis = showingCaseConversation() && !showPublicBrowser ? conversationState?.diagnosis : null;
     if (!diagnosis && !assessment) return "";
     if (diagnosis?.checks.some(check => check.status === "running")) return "";
+    const contributionDetails = {
+      ok: contribution?.certificateAvailable ? "TGR presentó el certificado. Ábrelo en la fuente oficial para verificar si hay deuda."
+        : "TGR respondió. La disponibilidad del certificado está pendiente de confirmación.",
+      manual_required: "TGR pidió una verificación interactiva. Continúa en el portal oficial.",
+      not_found: "TGR no encontró el rol con los datos de esta consulta.",
+      source_unavailable: "La consulta de TGR no estuvo disponible. Puedes continuar en la fuente oficial.",
+      layout_changed: "El agente no pudo confirmar la respuesta de TGR.",
+      busy: "El lector está ocupado. Puedes volver a consultar o abrir el portal oficial.",
+    };
     const checks = diagnosis?.checks ?? [
-      {tool: "tgr", detail: "Certificado de contribuciones pendiente. Requiere un expediente autorizado."},
+      {tool: "tgr", status: contribution?.status, observedAt: contribution?.observedAt,
+        detail: contributionDetails[contribution?.status] ?? "Consulta del certificado en curso."},
       {tool: "cbr", institution: publicRegistry?.label ?? "Conservador de Bienes Raíces",
         sourceUrl: publicRegistry?.url, detail: publicRegistry === santiagoJurisdiction
           ? "La jurisdicción de La Florida depende de la ubicación respecto de Diego Portales."
@@ -1719,6 +1757,11 @@
     const target = event.target.closest("button");
     if (!target) return;
     const action = target.dataset.action;
+    if (action === "public-browser-tool" && !busy) {
+      publicBrowserTool = target.dataset.operation;
+      updateBrowserPane();
+      return;
+    }
     if (action === "browser-frame") {
       browserSelection = {run: currentBrowser().run, stage: target.dataset.operation};
       updateBrowserPane();

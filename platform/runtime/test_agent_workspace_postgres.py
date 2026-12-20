@@ -179,6 +179,42 @@ class WorkspacePostgresTest(TestCase):
             self.assertNotIn("review", step)
             buin.assert_not_called()
 
+    def test_public_tgr_stream_reuses_the_submitted_parcel_and_limits_its_output(self):
+        path = "/v1/cn-00/contribuciones-publicas"
+        query = {"region": 13, "commune": "Paine", "role": "137-902"}
+        fixture_token = Path("/run/lookup-fixture-token").read_text().strip()
+        load_secret = server.load_secret
+
+        def read_config(name):
+            return fixture_token if name == "sii-assessment-token" else load_secret(name)
+
+        def replay_reader(token, parcel, progress, *, certificate):
+            self.assertEqual(token, fixture_token)
+            self.assertEqual(parcel, {"region": 13, "commune": "PAINE", "block": 137, "lot": 902})
+            self.assertFalse(certificate)
+            fixture = server.fixture_tgr_progress(token, progress)
+            return fixture | {"mode": "live", "amountClp": 123, "propertyOwner": "fixture"}
+
+        with patch.object(server, "load_secret", side_effect=read_config), patch.object(
+            server, "tgr_with_progress", side_effect=replay_reader
+        ) as read, TestClient(server.create_demo_app()) as client:
+            headers = {"Accept": "text/event-stream"}
+            self.assertEqual(client.post(path, headers=headers, json=query | {"region": 17}).status_code, 422)
+            self.assertEqual(client.post(path, headers=headers, json=query | {"role": "137902"}).status_code, 422)
+            stream = client.post(path, headers=headers, json=query)
+            self.assertEqual(stream.status_code, 200)
+            self.assertEqual(stream.headers["cache-control"], "no-store")
+            events = [json.loads(line.removeprefix("data: ")) for line in stream.text.splitlines() if line]
+            self.assertEqual([event["stage"] for event in events[:-1]], ["portal", "form", "waiting"])
+            self.assertTrue(all(event["preview"] for event in events[:2]))
+            result = events[-1]["result"]
+            self.assertEqual(result["status"], "ok")
+            self.assertTrue(result["certificateAvailable"])
+            self.assertEqual(set(result), {"mode", "status", "sourceUrl", "observedAt", "certificateAvailable"})
+            replay = client.post(path, headers=headers, json=query)
+            self.assertEqual(json.loads(replay.text.removeprefix("data: "))["result"], result)
+            read.assert_called_once()
+
     def test_public_assessment_stream_preserves_cache_and_uses_only_the_requested_parcel(self):
         route = "/v1/cn-00/avaluo-publico"
         query = {"commune": "Comuna de prueba", "role": "123-45"}
