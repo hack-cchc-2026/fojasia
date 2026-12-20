@@ -172,9 +172,23 @@
     ["expediente", "Expediente"], ["checklist", "Checklist"],
     ["solicitud", "Fuentes y solicitud"], ["aprobacion", "Aprobación"],
     ["recepcion", "Recepción"], ["evidencia", "Evidencia"],
-    ["revision", "Revisión profesional"], ["fuji", "Verificar en Fuji"],
+    ["revision", "Revisión profesional"], ["fuji", "Verificar evidencia"],
   ];
+  const pilotPreparedInventory = {
+    scenarioLabel: "Modo piloto · evidencia preparada",
+    items: [
+      {id: "ev-doc-fj0001-v3", title: "Estudio de títulos sintético (Buin)", kind: "document", acquisition: "sintético",
+        status: "disponible", version: "v3", sha256: "82b825d3f82119fcbd392d0c050195e47f976adb19fb4d9bcc0169f83805ffc2",
+        permission: "lectura", deliverable: true, nextStep: "Elegible para posta documental (QR)"},
+      {id: "ev-sii-structured-001", title: "Avalúo fiscal SII", kind: "structured", acquisition: "asistido",
+        status: "disponible", statusNote: "Dato estructurado persistido; no equivale a certificado PDF.", deliverable: false,
+        structured: {amountClp: 18_425_000, period: "2025", observedAt: "2026-12-18T15:00:00Z"}},
+      {id: "ev-tgr-cert-pending", title: "Certificado de deudas TGR", kind: "requirement", acquisition: "asistido",
+        status: "pendiente", statusNote: "Requisito visible; consulta institucional no repetida en modo piloto.", deliverable: false},
+    ],
+  };
   const scenarios = {
+    "cn-00-piloto": "CN-00 · Piloto (evidencia preparada)",
     "cn-00": "CN-00 · Estudio de títulos",
     "cn-01": "CN-01 · Compraventa",
     "cn-02": "CN-02 · Proyecto SERVIU",
@@ -216,9 +230,9 @@
   let publicRegistry = null;
   let assessment = null;
   let assessmentNavigation = null;
-  let assessmentPdf = null;
   let contributionNavigation = null;
   let contribution = null;
+  let publicBrowserTool = "sii";
   const browserSelections = new Map();
   let liveBrowser = null;
   let showPublicBrowser = false;
@@ -251,6 +265,7 @@
   let opsCatalog = null;
   let opsMessage = "";
   let wallet = {provider: null, account: "", chainId: 0, role: null, reason: "", core: false, bound: false};
+  let selectedPilotEvidenceId = "";
   const FUJI_CHAIN = "0xa869";
   const opsRoute = route + "/institutional";
 
@@ -261,7 +276,43 @@
     step = Math.max(0, steps.findIndex(([id]) => id === stage));
   }
 
-  const inDossier = () => scenario === "cn-00" || scenario === "cn-01";
+  const isPilotPrepared = () => scenario === "cn-00-piloto";
+  const inDossier = () => scenario === "cn-00" || scenario === "cn-01" || isPilotPrepared();
+
+  function applyPilotPreparedState() {
+    if (!isPilotPrepared() || !dossier) return;
+    const structured = pilotPreparedInventory.items.find(item => item.structured);
+    if (structured && !siiEvidence) {
+      siiEvidence = {status: "ok", pilotPrepared: true, ...structured.structured};
+    }
+  }
+
+  function renderPilotPreparedInventory() {
+    if (!isPilotPrepared() || !dossier) return "";
+    const rows = pilotPreparedInventory.items.map(item => {
+      const badge = item.status === "pendiente" ? "orange" : item.kind === "structured" ? "blue" : "green";
+      const selected = selectedPilotEvidenceId === item.id;
+      const select = item.deliverable ? button(selected ? "Seleccionado para posta" : "Seleccionar para posta",
+        "select-pilot-evidence", false, item.id) : "";
+      return `<li class="pilot-evidence-item"><div class="rowflex between wrap gap">
+        <div><strong>${escape(item.title)}</strong><p>${escape(item.statusNote || item.nextStep || "")}</p>
+        <dl class="proof-list"><dt>Modo</dt><dd>${escape(item.acquisition)}</dd>
+        <dt>Estado</dt><dd>${escape(item.status)}</dd>
+        ${item.version ? `<dt>Versión</dt><dd>${escape(item.version)}</dd>` : ""}
+        ${item.sha256 ? `<dt>SHA-256</dt><dd><code>${escape(item.sha256)}</code></dd>` : ""}
+        <dt>ID evidencia</dt><dd><code>${escape(item.id)}</code></dd></dl></div>
+        <span class="badge ${badge}">${item.deliverable ? "Entregable" : item.kind === "structured" ? "Estructurado" : "Pendiente"}</span>
+      </div>${select}</li>`;
+    }).join("");
+    const selectedItem = pilotPreparedInventory.items.find(item => item.id === selectedPilotEvidenceId);
+    return `<section class="card pilot-evidence-inventory" aria-labelledby="pilot-evidence-title">
+      <h3 id="pilot-evidence-title">Evidencia ya registrada</h3>
+      <p><span class="badge blue">${escape(pilotPreparedInventory.scenarioLabel)}</span></p>
+      <p><span class="badge neutral">Inventario fixture · no es persistencia del servidor</span></p>
+      <p>Reanuda FJ-0001 con antecedentes del ensayo local (sintéticos). Las consultas institucionales no se repiten al entrar aquí. La selección para posta no equivale a una entrega realizada.</p>
+      <ul class="pilot-evidence-list">${rows}</ul>
+      ${selectedItem?.deliverable ? `<p class="callout info" role="status">Referencia previa para una futura posta (sin transferencia) · <code>${escape(selectedItem.id)}</code> · versión ${escape(selectedItem.version)} · huella de ensayo <code>${escape(selectedItem.sha256.slice(0, 12))}…</code></p>` : ""}</section>`;
+  }
 
   function renderRoadmap() {
     if (scenario === "roadmap") {
@@ -275,7 +326,6 @@
   }
 
   const institutionalTimeout = 75_000;
-  const siiToTgrDelay = 5_000;
 
   async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true, accept = "application/json"} = {}) {
     const headers = {Accept: accept};
@@ -422,7 +472,7 @@
       source_unavailable: "El SII no respondió al agente. Puedes volver a intentar o abrir el portal oficial.",
       busy: "El agente está consultando al SII. Intenta nuevamente en unos segundos.",
     };
-    return `<div class="assessment-result">
+    return `<div class="assessment-result" role="status">
         ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
           : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
         <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">${assessment.status === "ok" ? "Obtener el PDF en el SII" : "Fuente oficial · SII"}</a>
@@ -473,17 +523,18 @@
 
   function consultPropertyStatus(parcel, region) {
     Object.assign(publicParcel, parcel);
-    assessmentQuery = {...parcel, region};
+    assessmentQuery = parcel;
     publicRegistry = propertyRegistry(region, parcel.commune);
     assessment = null;
     assessmentNavigation = null;
     contributionNavigation = null;
     contribution = null;
+    publicBrowserTool = "sii";
     browserSelections.clear();
     void perform(async () => {
       if (showingCaseConversation()) {
         if (diagnosisRequest?.role !== parcel.role || diagnosisRequest?.commune !== parcel.commune) {
-          diagnosisRequest = {...parcel, requestId: crypto.randomUUID(), assistTgr: true};
+          diagnosisRequest = {...parcel, requestId: crypto.randomUUID()};
         }
         try {
           conversationState = await (await api(route + "/conversacion/diagnostico", {
@@ -507,20 +558,17 @@
       } finally {
         assessmentNavigation.running = false;
       }
-      contributionNavigation = {phase: "after_assessment", frames: {}, stages: [], running: false};
-      updateBrowserPane();
-      await new Promise(resolve => setTimeout(resolve, siiToTgrDelay));
-      Object.assign(contributionNavigation, {phase: "starting", running: true});
+      contributionNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+      publicBrowserTool = "tgr";
       updateBrowserPane();
       try {
-        const result = await consultPublicSource("/contribuciones-publicas",
-          {...parcel, region: Number(region), prepareOnly: true}, contributionNavigation);
-        const reviewReason = result.reviewReason === "awaiting_search" ? "awaiting_search" : "open_portal";
-        contribution = {...result, status: "manual_required", reviewReason, certificateAvailable: null};
+        contribution = await consultPublicSource("/contribuciones-publicas",
+          {...parcel, region: Number(region)}, contributionNavigation);
       } catch {
-        contribution = {status: "manual_required", reviewReason: "open_portal"};
+        contribution = {status: "source_unavailable"};
       } finally {
         contributionNavigation.running = false;
+        if (!contributionNavigation.stages.length) publicBrowserTool = "sii";
       }
     });
   }
@@ -528,41 +576,101 @@
   async function loadPublicFuji() {
     if (fujiLoading) return;
     fujiLoading = true;
-    updatePublicFujiCard();
+    updatePublicTrustCard();
     try { publicFuji = await (await api(route + "/fuji-publico", {authenticated: false})).json(); }
     catch { publicFuji = {status: "not_verifiable"}; }
     finally {
       fujiLoading = false;
-      updatePublicFujiCard();
+      updatePublicTrustCard();
     }
   }
 
-  function updatePublicFujiCard() {
-    const container = app.querySelector("#public-fuji-card");
-    if (container) container.innerHTML = renderPublicFuji();
+  function updatePublicTrustCard() {
+    const host = app.querySelector("#public-trust-card");
+    if (host) host.replaceWith(renderPublicTrustCard());
   }
 
-  function renderPublicFuji() {
-    const refreshAction = button(fujiLoading ? "Consultando Fuji…" : "Actualizar lectura de Fuji", "public-fuji", fujiLoading);
-    if (!publicFuji || publicFuji.status !== "observed") {
-      const status = fujiLoading ? "Consultando los contratos del despliegue institucional."
-        : publicFuji?.status === "busy" ? "Hay una lectura en curso. Intenta actualizar en unos segundos."
-        : "La infraestructura institucional no es verificable en este momento.";
-      return section("Avalanche Fuji · Infraestructura institucional", `<p role="status">${status}</p>${refreshAction}`);
+  function publicInfrastructureUx() {
+    const infra = infrastructureView(null, {publicFuji});
+    if (publicFuji?.status !== "observed" && !fujiLoading) {
+      infra.uxState = publicFuji?.status === "busy" ? "pendiente" : "desconocido";
+      infra.explanation = publicFuji?.status === "busy"
+        ? "Hay una lectura en curso. Intenta actualizar en unos segundos."
+        : "No pudimos confirmar ahora si la infraestructura de pruebas responde.";
+    } else if (fujiLoading) {
+      infra.uxState = "pendiente";
+      infra.explanation = "Consultando disponibilidad de la red de pruebas institucional.";
     }
-    const {verification, contracts} = publicFuji;
-    const confirmed = verification?.status === "match" && /^0x[a-f0-9]{64}$/i.test(verification.txHash);
-    return section("Avalanche Fuji · Infraestructura institucional", `
-      <p>Recibo de prueba del despliegue. Los recibos del expediente están en el área de trabajo.</p>
-      <dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${escape(publicFuji.chainId)})</dd>
-        <dt>Lectura</dt><dd>${escape(freshnessLabel(publicFuji))} · Bloque ${escape(publicFuji.blockNumber)}
-          ${publicFuji.observedAt ? `· ${escape(eventDate.format(new Date(publicFuji.observedAt)))}` : ""}</dd>
-        <dt>Recibo de infraestructura</dt><dd>${confirmed ? "Coincide" : "No verificable"}</dd>
-        ${Object.entries(contracts || {}).map(([name, address]) => `<dt>${escape(name)}</dt><dd><code>${escape(address)}</code></dd>`).join("")}</dl>
-      <div class="rowflex wrap gap">
-        ${confirmed ? `<a class="btn secondary" href="https://testnet.snowtrace.io/tx/${verification.txHash}" target="_blank" rel="noopener noreferrer">Ver recibo en Fuji</a>` : ""}
-        ${refreshAction}
-      </div>`);
+    return infra;
+  }
+
+  function renderPublicTrustTechnicalPanel(infra) {
+    const contracts = publicFuji?.contracts || {};
+    const verification = publicFuji?.verification || {};
+    const chainId = publicFuji?.chainId;
+    const contractExplorerLinks = renderInstitutionalContractExplorerLinks(contracts, chainId);
+    const explorer = fujiExplorerHref({...verification, chainId, rpcProfileId: "fuji-fojasia-institutional",
+      deploymentKind: "institutional"});
+    const smokeNote = verification.status === "match"
+      ? "Comprobante de infraestructura disponible (lectura de despliegue)."
+      : verification.status ? "Comprobante de infraestructura no confirmado." : "Sin comprobante en esta lectura.";
+    return `<dl class="proof-list">
+      <dt>Red blockchain</dt><dd>Avalanche Fuji C-Chain · entorno de pruebas</dd>
+      <dt>Chain ID</dt><dd>${escape(publicFuji?.chainId ?? "—")}</dd>
+      ${publicFuji?.blockNumber != null ? `<dt>Número de bloque</dt><dd>${escape(publicFuji.blockNumber)}</dd>` : ""}
+      ${publicFuji?.freshness ? `<dt>Despliegue</dt><dd>${escape(publicFuji.freshness)}</dd>` : ""}
+      <dt>Perfil RPC</dt><dd><code>fuji-fojasia-institutional</code></dd>
+      <dt>Comprobantes</dt><dd>${escape(smokeNote)}</dd>
+      ${verification.txHash ? `<dt>txHash (humo)</dt><dd><code>${escape(verification.txHash)}</code></dd>` : ""}
+    </dl>
+    ${contractExplorerLinks}
+    ${verificationTechnical({
+      chainId: publicFuji?.chainId,
+      rpcProfileId: "fuji-fojasia-institutional",
+      deploymentKind: "institutional",
+      txHash: verification.txHash,
+      receipt: {blockNumber: publicFuji?.blockNumber},
+    })}
+    ${explorer ? `<p><a class="btn secondary" href="${escape(explorer)}" target="_blank" rel="noopener noreferrer">Ver comprobante en Snowtrace (Fuji)</a></p>` : ""}
+    <p class="trust-card-disclaimer">La infraestructura disponible no acredita dominio, avalúo, contribuciones ni el expediente FJ-0001.</p>`;
+  }
+
+  function renderPublicTrustCard() {
+    const refreshAction = button(fujiLoading ? "Consultando…" : "Actualizar disponibilidad", "public-fuji", fujiLoading);
+    const infra = publicInfrastructureUx();
+    const meta = uxStateMeta[infra.uxState] || uxStateMeta.desconocido;
+    const el = document.createElement("section");
+    el.className = "card trust-card-horizontal";
+    el.id = "public-trust-card";
+    el.setAttribute("aria-labelledby", "public-trust-title");
+    el.innerHTML = `
+      <div class="trust-card-row">
+        <div class="trust-card-copy">
+          <p class="product-kicker">Disponibilidad de infraestructura · no es evidencia del predio</p>
+          <h3 id="public-trust-title">Confianza y trazabilidad digital</h3>
+          <p class="trust-card-status"><span class="badge ${meta.badge}">${escape(meta.label)}</span>
+            ${escape(infra.explanation)}</p>
+          <p class="trust-card-disclaimer">Revisa recibos y vinculación del expediente en el área de trabajo.</p>
+        </div>
+        <div class="trust-card-actions rowflex wrap gap">${refreshAction}
+          <a class="btn secondary" href="#area-de-trabajo">Ir al área de trabajo</a></div>
+      </div>
+      <details class="blockchain-infra-panel trust-technical-panel">
+        <summary>Detalles técnicos de infraestructura</summary>
+        ${renderPublicTrustTechnicalPanel(infra)}
+      </details>`;
+    return el;
+  }
+
+  function renderPublicPropertyAntecedents() {
+    const nodes = sampleDocuments.map(([name, source, description]) => `
+      <details class="product-node property-antecedent-node">
+        <summary><strong>${escape(name)}</strong><span>${escape(source)}</span></summary>
+        <p>${escape(description)}</p>
+      </details>`).join("");
+    return `<section class="card property-antecedents" aria-labelledby="property-antecedents-title">
+      <h3 id="property-antecedents-title">Dominio, avalúo y contribuciones</h3>
+      <div class="product-nodes property-antecedent-nodes">${nodes}</div></section>`;
   }
 
   function renderLanding() {
@@ -595,17 +703,19 @@
       <summary><strong>${name}</strong><span>${source}</span></summary><p>${description}</p></details>`).join("");
     const twin = scenario === "cero-reparo";
     const linkedAssessment = twin && assessment?.status === "ok" && assessmentQuery;
-    return `<div class="product-grid${scenario === "consulta" ? " consultation-preview" : ""}">
-      <section class="product-stack">${twin ? '<div class="product-intro"><h2 id="screen-title" tabindex="-1">Gemelo digital</h2></div>' : header}
+    const gridClass = twin ? " product-grid-single" : scenario === "consulta" ? " consultation-preview" : "";
+    return `<div class="product-grid${gridClass}">
+      <section class="product-stack product-stack-full">${twin ? `<div class="product-intro">
+        <h2 id="screen-title" tabindex="-1">Gemelo digital</h2><p>Rol ${pilotRole} · ${pilotParcel.commune}</p></div>` : header}
       ${linkedAssessment ? section("Avalúo oficial del SII", `<p>${escape(assessmentQuery.commune)} · Rol ${escape(assessmentQuery.role)}</p>
         <p><strong>${currency.format(assessment.amountClp)} CLP</strong> · ${escape(eventDate.format(new Date(assessment.observedAt)))}</p>`) : ""}
-      <section class="card${twin ? " twin-documents" : ""}">
+      ${twin ? renderPublicPropertyAntecedents() : ""}
+      ${twin ? renderPublicTrustCard().outerHTML : ""}
+      ${twin ? "" : `<section class="card">
         <h3>Documentos del ejemplo</h3><div class="product-nodes">${documents}</div>
-      </section>${twin && dossier ? renderInstitutional(dossier.institutional, false) + renderProof(dossier.review) : ""}</section>
-      <aside class="product-stack">
-        ${twin ? `<div id="public-fuji-card">${renderPublicFuji()}</div>` : section("Origen y vigencia", '<p>Abre un documento para conocer su fuente y qué acredita.</p><a class="btn secondary" href="#llaves">Volver a Llaves</a>')}
-        ${twin && !dossier ? section("Evidencia de tu expediente", '<a class="btn secondary" href="#area-de-trabajo">Ir al área de trabajo</a>') : ""}
-      </aside>
+      </section>`}${twin && dossier ? renderInstitutional(dossier.institutional, false) + renderProof(dossier.review, {trustPanel: false}) : ""}</section>
+      ${twin ? "" : `<aside class="product-stack">
+        ${section("Origen y vigencia", '<p>Abre un documento para conocer su fuente y qué acredita.</p><a class="btn secondary" href="#llaves">Volver a Llaves</a>')}</aside>`}
     </div>`;
   }
 
@@ -735,10 +845,26 @@
         <div>${escape(roles[event.role] || "Sistema")} · ${escape(eventDate.format(new Date(event.at)))}</div>
         ${event.documentVersion ? `<div>Versión del documento ${escape(event.documentVersion)}</div>` : ""}
         ${event.simulated ? "<div>Simulación</div>" : ""}
-        ${event.destination ? `<div>Destino de prueba · <code>${escape(event.destination)}</code></div>` : ""}</li>`;
+        ${event.destination ? `<details class="audit-disclosure inline-audit"><summary>Destino técnico</summary><code>${escape(event.destination)}</code></details>` : ""}</li>`;
     }).join("");
     return `<details class="card" ${[3, 7].includes(step) ? "open" : ""}><summary>Historial del expediente</summary>
       ${items ? `<ol class="timeline-list">${items}</ol>` : "<p>Aún no hay eventos registrados.</p>"}</details>`;
+  }
+
+  function approvalDestinationLabel(destination) {
+    if (!destination) return "Sin destino definido";
+    if (/cbr|cn00-cbr/i.test(destination)) return "Conservador de Bienes Raíces de Buin (simulación)";
+    if (/^synthetic:/i.test(destination)) return "Institución de prueba del piloto";
+    return escape(destination);
+  }
+
+  function approvalNextActivity(approval, expired) {
+    if (!approval) return "";
+    if (expired) return "Solicitar una nueva aprobación con alcance vigente.";
+    if (approval.status === "rejected") return "Corregir antecedentes o solicitar una nueva aprobación.";
+    if (approval.status === "approved") return "Registrar la recepción documental con el gestor.";
+    if (approval.status === "pending") return "El rol aprobador debe aprobar o rechazar la solicitud.";
+    return "";
   }
 
   function renderApproval(approval, role) {
@@ -746,16 +872,24 @@
     const pending = approval.status === "pending";
     const expired = pending && Date.parse(approval.expiresAt) <= Date.now();
     const status = expired ? "Vencida" : pending ? "En pausa para aprobación" : decisions[approval.status];
+    const next = approvalNextActivity(approval, expired);
+    const audit = `<dl class="proof-list">
+      <dt>Identificador del evento</dt><dd><code>${escape(approval.eventId)}</code></dd>
+      <dt>Huella del alcance (SHA-256)</dt><dd><code>${escape(approval.scopeSha256)}</code></dd>
+      <dt>Destino técnico</dt><dd><code>${escape(approval.destination)}</code></dd>
+      <dt>Versión interna del flujo</dt><dd>${escape(approval.workflowVersion)}</dd></dl>`;
     return section("Bandeja de aprobación", `
-      <p><strong>${escape(status)}</strong> · Solicitud simulada al CBR de Buin</p>
-      <dl class="proof-list"><dt>Origen</dt><dd>Gestor documental</dd>
-        <dt>Destino</dt><dd><code>${escape(approval.destination)}</code></dd>
-        <dt>Versión del flujo</dt><dd>${escape(approval.workflowVersion)}</dd>
+      <p class="pilot-notice"><span class="badge neutral">Piloto sintético</span> Solicitud de prueba; no reemplaza trámites reales ante el CBR.</p>
+      <dl class="proof-list operational-summary">
+        <dt>Estado</dt><dd><strong>${escape(status)}</strong></dd>
+        <dt>Solicitud</dt><dd>Antecedente registral simulado · Buin</dd>
+        <dt>Solicitante</dt><dd>Gestor documental</dd>
+        <dt>Destinatario</dt><dd>${approvalDestinationLabel(approval.destination)}</dd>
         <dt>Vigencia</dt><dd>${escape(eventDate.format(new Date(approval.expiresAt)))}</dd>
-        <dt>Huella del alcance</dt><dd><code>${escape(approval.scopeSha256)}</code></dd>
-        <dt>Evento</dt><dd><code>${escape(approval.eventId)}</code></dd></dl>
-      ${approval.status === "rejected" ? "<p>La recepción sigue bloqueada.</p>" : ""}
-      ${pending && !expired ? `<p>La solicitud espera la decisión del aprobador.</p><div class="rowflex wrap gap">
+        ${next ? `<dt>Próxima actividad</dt><dd>${escape(next)}</dd>` : ""}</dl>
+      <details class="audit-disclosure"><summary>Detalles de auditoría</summary>${audit}</details>
+      ${approval.status === "rejected" ? "<p>La recepción documental permanece bloqueada hasta una nueva aprobación.</p>" : ""}
+      ${pending && !expired ? `<div class="rowflex wrap gap">
         ${button("Aprobar", "approve", role !== "aprobador")}${button("Rechazar", "reject", role !== "aprobador")}</div>` : ""}`);
   }
 
@@ -774,52 +908,397 @@
     return verificationNotes[result?.reason] || "";
   }
 
-  function renderOrigin(result) {
-    if (result.chainId !== 43113 || !/^0x[a-f0-9]{64}$/i.test(result.txHash)) {
-      const note = verificationNote(result);
-      return `<p>Sin confirmación verificable del anclaje.${note ? " " + escape(note) : ""}</p>`;
+  const uxStateMeta = {
+    verificado: {badge: "green", label: "Verificado"},
+    disponible: {badge: "blue", label: "Disponible"},
+    pendiente: {badge: "orange", label: "Pendiente"},
+    desconocido: {badge: "neutral", label: "Desconocido"},
+    "no-habilitado": {badge: "neutral", label: "No habilitado"},
+  };
+
+  const blockchainDimensionTitles = {
+    certification: "Certificación blockchain",
+    integrity: "Integridad documental",
+    infrastructure: "Infraestructura blockchain",
+    binding: "Vinculación del expediente",
+    handoff: "Transferencia y acuse documental",
+  };
+
+  function pilotSyntheticNotice(compact = false) {
+    const text = "Documentos y decisiones de Buin son de ejemplo (CN-00 / FJ-0001).";
+    return compact ? `<p class="pilot-notice"><span class="badge neutral">Piloto sintético</span> ${text}</p>`
+      : `<div class="callout subtle pilot-notice" role="note"><p><strong>Piloto sintético</strong> · ${text}</p></div>`;
+  }
+
+  function isAnvilLabTrace(trace) {
+    const profile = trace?.rpcProfileId || "";
+    return /anvil|lab/i.test(profile) || trace?.environment === "anvil-lab";
+  }
+
+  function isCaseUnbound(trace) {
+    return !trace || trace.binding === "unbound" || trace.case?.status === "unbound"
+      || trace.case?.confirmed === false;
+  }
+
+  const INSTITUTIONAL_CONTRACT_ORDER = [
+    "ParticipantRegistry", "CaseRegistry", "HandoffRegistry",
+    "DocumentRegistry", "ApprovalRegistry", "ManifestRegistry",
+  ];
+  const institutionalContractLabels = {
+    ParticipantRegistry: "Registro de participantes",
+    CaseRegistry: "Registro de casos",
+    HandoffRegistry: "Registro de entregas y acuses",
+    DocumentRegistry: "Registro documental",
+    ApprovalRegistry: "Registro de aprobaciones",
+    ManifestRegistry: "Registro de manifiestos",
+  };
+
+  function fujiExplorerHref(result) {
+    if (!result || isAnvilLabTrace({rpcProfileId: result.rpcProfileId, environment: result.environment})) return "";
+    if (result.chainId !== 43113 || !/^0x[a-f0-9]{64}$/i.test(result.txHash || "")) return "";
+    return `https://testnet.snowtrace.io/tx/${result.txHash}`;
+  }
+
+  function fujiContractExplorerHref(chainId, address) {
+    if (Number(chainId) !== 43113) return "";
+    const normalized = typeof address === "string" ? address.trim() : "";
+    if (!/^0x[a-fA-F0-9]{40}$/.test(normalized)) return "";
+    return `https://testnet.snowtrace.io/address/${normalized}`;
+  }
+
+  function renderInstitutionalContractExplorerLinks(contracts, chainId) {
+    if (!contracts || Number(chainId) !== 43113) return "";
+    const items = INSTITUTIONAL_CONTRACT_ORDER.map((technicalName) => {
+      const address = contracts[technicalName];
+      const href = fujiContractExplorerHref(chainId, address);
+      if (!href) return "";
+      const label = institutionalContractLabels[technicalName] || technicalName;
+      return `<li class="contract-explorer-item">
+        <p class="contract-explorer-heading"><strong>${escape(label)}</strong>
+          <span class="contract-explorer-technical">(<code>${escape(technicalName)}</code>)</span></p>
+        <p class="contract-explorer-address"><code>${escape(address)}</code></p>
+        <p><a class="btn secondary contract-explorer-link" href="${escape(href)}"
+          target="_blank" rel="noopener noreferrer">Ver contrato en Snowtrace (Fuji)</a></p>
+      </li>`;
+    }).filter(Boolean).join("");
+    if (!items) return "";
+    return `<section class="contract-explorer-block" aria-labelledby="contract-explorer-title">
+      <h4 id="contract-explorer-title">Información técnica avanzada</h4>
+      <p class="trust-card-disclaimer">Cada enlace abre el <strong>contrato desplegado</strong> en Avalanche Fuji.
+        No demuestra por sí solo <strong>código fuente verificado</strong> ni <strong>evidencia documental</strong>
+        del expediente FJ-0001.</p>
+      <ul class="contract-explorer-list">${items}</ul>
+    </section>`;
+  }
+
+  function renderBlockchainDimension({dimension, uxState, explanation, nextStep = "", summaryRows = [], auditRows = [],
+    technicalHtml = "", explorerHref = "", operational = false, title: customTitle = ""} = {}) {
+    const meta = uxStateMeta[uxState] || uxStateMeta.desconocido;
+    const title = customTitle || blockchainDimensionTitles[dimension] || dimension;
+    const audit = (auditRows.length ? auditRows : summaryRows)
+      .map(([label, value]) => `<dt>${escape(label)}</dt><dd>${value}</dd>`).join("");
+    const technicalBlock = technicalHtml || explorerHref
+      ? `<details class="blockchain-technical"><summary>Información técnica blockchain</summary>
+        ${technicalHtml}${explorerHref ? `<p><a class="btn secondary" href="${escape(explorerHref)}" target="_blank" rel="noopener noreferrer">Ver transacción en Snowtrace (Fuji)</a></p>` : ""}</details>`
+      : "";
+    if (operational) {
+      return `<article class="blockchain-dimension ux-${uxState}" data-dimension="${escape(dimension)}" role="status">
+        <div class="rowflex between wrap gap"><div><h4 class="blockchain-title">${escape(title)}</h4></div>
+        <span class="badge ${meta.badge}">${escape(meta.label)}</span></div>
+        <p class="blockchain-lead">${escape(explanation)}</p>
+        ${nextStep ? `<p class="blockchain-next"><strong>Próxima actividad:</strong> ${escape(nextStep)}</p>` : ""}
+        ${audit ? `<details class="audit-disclosure"><summary>Detalles de auditoría</summary><dl class="proof-list">${audit}</dl></details>` : ""}
+        ${technicalBlock}</article>`;
     }
+    return `<article class="blockchain-dimension ux-${uxState}" data-dimension="${escape(dimension)}" role="status">
+      <div class="rowflex between wrap gap"><div><h4 class="blockchain-title">${escape(title)}</h4></div>
+      <span class="badge ${meta.badge}">${escape(meta.label)}</span></div>
+      <p class="blockchain-lead">${escape(explanation)}</p>
+      ${nextStep ? `<p class="blockchain-next"><strong>Próxima actividad:</strong> ${escape(nextStep)}</p>` : ""}
+      ${audit ? `<dl class="proof-list blockchain-summary">${audit}</dl>` : ""}
+      ${technicalBlock}</article>`;
+  }
+
+  function verificationTechnical(result, extraRows = "") {
+    if (!result) return extraRows;
     const registered = result.registeredAt || result.receipt?.registeredAt;
     const deploymentLabel = result.deploymentKind === "institutional" ? "Despliegue institucional"
       : result.deploymentKind === "historical" ? "Despliegue histórico" : "Origen informado por el servidor";
-    return `<dl class="proof-list"><dt>Red</dt><dd>Avalanche Fuji C-Chain (${result.chainId})</dd>
-      <dt>Entorno</dt><dd>Pruebas · ${escape(result.environment || "fuji-c-chain")}</dd>
-      <dt>Despliegue</dt><dd>${escape(deploymentLabel)}</dd>
-      ${result.rpcProfileId ? `<dt>Perfil de lectura</dt><dd><code>${escape(result.rpcProfileId)}</code></dd>` : ""}
-      <dt>DocumentRegistry</dt><dd><code>${escape(result.contractAddress)}</code></dd>
-      <dt>Transacción</dt><dd><code>${escape(result.txHash)}</code></dd>
-      <dt>Bloque</dt><dd>${escape(result.receipt?.blockNumber)}</dd>
-      ${result.documentVersion ? `<dt>Versión documental</dt><dd>${escape(result.documentVersion)}</dd>` : ""}
-      ${registered ? `<dt>Fecha de registro</dt><dd>${escape(eventDate.format(new Date(registered)))}</dd>` : ""}</dl>
-      <p><a href="https://testnet.snowtrace.io/tx/${result.txHash}" target="_blank" rel="noopener noreferrer">Abrir transacción en Fuji</a></p>`;
-  }
-
-  function renderReceiptEvidence() {
-    if (!receiptEvidence) return "";
-    if (receiptEvidence.status !== "received") {
-      return `<p role="status">La versión vigente requiere una recepción y aprobación asociadas.</p>`;
-    }
-    const {document: source, verification: result} = receiptEvidence;
     const note = verificationNote(result);
-    return `<div role="status"><p><strong>${escape(outcomes[result.status])}</strong> · Documento versión ${escape(source.version)}</p>
-      ${note ? `<p>${escape(note)}</p>` : ""}
-      <p>Huella de la inscripción <code>${escape(source.sha256)}</code></p>${renderOrigin(result)}</div>`;
+    return `<dl class="proof-list">
+      ${result.environment ? `<dt>Entorno</dt><dd>${escape(result.environment)}</dd>` : ""}
+      <dt>Despliegue</dt><dd>${escape(deploymentLabel)}</dd>
+      ${result.rpcProfileId ? `<dt>Perfil RPC</dt><dd><code>${escape(result.rpcProfileId)}</code></dd>` : ""}
+      ${result.chainId ? `<dt>Chain ID</dt><dd>${escape(result.chainId)}</dd>` : ""}
+      ${result.contractAddress ? `<dt>DocumentRegistry</dt><dd><code>${escape(result.contractAddress)}</code></dd>` : ""}
+      ${result.txHash ? `<dt>txHash</dt><dd><code>${escape(result.txHash)}</code></dd>` : ""}
+      ${result.receipt?.blockNumber != null ? `<dt>Bloque</dt><dd>${escape(result.receipt.blockNumber)}</dd>` : ""}
+      ${registered ? `<dt>Registro</dt><dd>${escape(eventDate.format(new Date(registered)))}</dd>` : ""}
+      ${note ? `<dt>Nota</dt><dd>${escape(note)}</dd>` : ""}
+      ${extraRows}
+    </dl>`;
   }
 
-  function renderProof(review) {
+  function documentIntegrityView(review, verification) {
+    const trace = dossier?.institutional;
+    const unbound = isCaseUnbound(trace);
     if (!review?.manifest_sha256) {
-      return section("Evidencia en Avalanche Fuji", "<p><strong>No verificable</strong> · El expediente aún no tiene un manifiesto.</p>");
+      return {uxState: "pendiente",
+        explanation: "Aún no hay manifiesto profesional. Sin él no puedes contrastar integridad documental.",
+        nextStep: "Registrar la revisión y el manifiesto en el expediente.",
+        summaryRows: [], technicalHtml: ""};
     }
-    return section("Evidencia en Avalanche Fuji", `
-      <p>Contrasta la huella del manifiesto original o de una copia con el recibo confirmado.</p>
-      <div class="rowflex wrap gap">${button("Descargar manifiesto", "download-manifest")}${button("Verificar original", "verify-original")}</div>
+    const auditRows = [["Huella del manifiesto (SHA-256)", `<code>${escape(review.manifest_sha256)}</code>`]];
+    if (!verification) {
+      return {uxState: "disponible",
+        explanation: "Manifiesto registrado en el expediente. La huella digital está disponible para comparar copias; aún no hay comprobación contra la red.",
+        nextStep: "Descargar el manifiesto o verificar una copia cuando corresponda.",
+        auditRows, summaryRows: [["Integridad", "Huella calculada · solo expediente"]], technicalHtml: ""};
+    }
+    if (verification.status === "match" && !unbound) {
+      return {uxState: "verificado",
+        explanation: "Integridad comprobada: la huella coincide con un registro confirmado en la red de pruebas.",
+        auditRows: [...auditRows, ["Resultado", "Coincide con registro Fuji"]],
+        summaryRows: [["Integridad", "Comprobada en red de pruebas"]],
+        technicalHtml: verificationTechnical(verification)};
+    }
+    if (verification.status === "match" && unbound) {
+      return {uxState: "disponible",
+        explanation: "Integridad del archivo comprobada en la red de pruebas, sin vinculación institucional del expediente completo.",
+        nextStep: "Completar vinculación institucional cuando esté habilitada.",
+        auditRows: [...auditRows, ["Recibo en red", "Coincide · expediente no vinculado"]],
+        summaryRows: [["Integridad", "Archivo comprobado · caso pendiente de anclaje"]],
+        technicalHtml: verificationTechnical(verification)};
+    }
+    return {uxState: verification.status === "mismatch" ? "desconocido" : "pendiente",
+      explanation: verificationNote(verification) || "La comprobación en la red no pudo completarse o no coincide.",
+      nextStep: "Revisar la copia del manifiesto o reintentar la lectura.",
+      auditRows, summaryRows: [["Integridad", "Pendiente o no verificable"]],
+      technicalHtml: verificationTechnical(verification)};
+  }
+
+  function infrastructureView(trace, {publicFuji = null} = {}) {
+    if (isAnvilLabTrace(trace)) {
+      return {uxState: "disponible",
+        explanation: "Lectura del laboratorio Anvil. Es un ensayo sintético: no uses estos datos como evidencia Fuji de demo ni como vínculo de FJ-0001.",
+        summaryRows: [["Entorno", "Anvil LAB"]], technicalHtml: trace ? verificationTechnical({rpcProfileId: trace.rpcProfileId, chainId: trace.chainId}) : ""};
+    }
+    const observed = publicFuji?.status === "observed" || (trace && trace.status !== "not_verifiable");
+    const smoke = trace?.documents?.smoke || publicFuji?.verification || {};
+    if (!observed) {
+      return {uxState: "desconocido",
+        explanation: "No pudimos confirmar ahora la lectura de contratos en Fuji. El expediente local sigue operativo.",
+        nextStep: "Actualizar la lectura de infraestructura o reintentar más tarde."};
+    }
+    if (smoke.verification === "mismatch" || smoke.status === "mismatch") {
+      return {uxState: "desconocido", explanation: "La lectura de infraestructura no coincide con lo esperado. Requiere revisión técnica."};
+    }
+    const smokeOk = smoke.confirmed || smoke.status === "match";
+    return {uxState: smokeOk ? "disponible" : "pendiente",
+      explanation: smokeOk
+        ? "La red de pruebas Fuji responde. La disponibilidad de infraestructura no acredita documentos ni decisiones de FJ-0001."
+        : "La red de pruebas Fuji está parcialmente disponible; la lectura de contratos sigue pendiente.",
+      auditRows: [
+        ["Red", `Avalanche Fuji · pruebas (${escape(trace?.chainId || publicFuji?.chainId || 43113)})`],
+        ["Verificación de despliegue", smokeOk ? "Disponible" : "Pendiente"],
+      ],
+      summaryRows: [
+        ["Red de pruebas", smokeOk ? "Disponible" : "Pendiente"],
+      ],
+      technicalHtml: trace ? verificationTechnical(smoke, [
+        trace.blockNumber ? `<dt>Bloque observado</dt><dd>${escape(trace.blockNumber)}</dd>` : "",
+      ].join("")) : "",
+      explorerHref: fujiExplorerHref(smoke)};
+  }
+
+  function caseBindingView(trace) {
+    if (!trace) {
+      return {uxState: "desconocido", explanation: "No hay lectura institucional para este expediente en esta sesión."};
+    }
+    if (trace.status === "not_verifiable") {
+      return {uxState: "desconocido",
+        explanation: verificationNotes[trace.reason] || "La vinculación on-chain no pudo consultarse."};
+    }
+    if (isAnvilLabTrace(trace)) {
+      return {uxState: "pendiente",
+        explanation: "FJ-0001 aún no está integrado como caso institucional en el ensayo Anvil LAB.",
+        nextStep: "Completar integración pendiente; hasta entonces opera como piloto local."};
+    }
+    if (isCaseUnbound(trace)) {
+      return {uxState: "pendiente",
+        explanation: trace.note || "El expediente FJ-0001 aún no está anclado al caso institucional en la red.",
+        nextStep: "No interpretar infraestructura disponible ni huellas locales como vinculación efectiva del caso.",
+        summaryRows: [["Vinculación", "Pendiente de anclaje institucional"]],
+        auditRows: [["Lectura on-chain", stageLabel(trace.case)]]};
+    }
+    if (trace.case?.confirmed) {
+      return {uxState: "verificado",
+        explanation: "El caso institucional aparece confirmado en la red para este expediente.",
+        summaryRows: [["Vinculación", "Confirmada en red de pruebas"]],
+        auditRows: [["Caso on-chain", stageLabel(trace.case)]],
+        technicalHtml: verificationTechnical({chainId: trace.chainId, rpcProfileId: trace.rpcProfileId})};
+    }
+    return {uxState: "desconocido",
+      explanation: "Hay lectura parcial, pero no es posible afirmar vinculación completa del expediente.",
+      summaryRows: [["Vinculación", "Parcial o desconocida"]],
+      auditRows: [["Caso on-chain", stageLabel(trace.case)]]};
+  }
+
+  function handoffView(trace, receipt) {
+    if (!receipt || receipt.status !== "received") {
+      return {uxState: "pendiente",
+        explanation: "Todavía no hay recepción documental registrada para contrastar entrega y acuse.",
+        nextStep: "Completar aprobación, recepción y registro del documento."};
+    }
+    const {document: source, verification: result} = receipt;
+    const unbound = isCaseUnbound(trace);
+    const auditRows = [
+      ["Documento recibido", `Versión ${escape(source.version)}`],
+      ["Huella SHA-256", `<code>${escape(source.sha256)}</code>`],
+    ];
+    const operationalRows = (local, chain) => [
+      ["Recepción en expediente", local],
+      ["Entrega en red de pruebas", chain],
+    ];
+    if (result?.status === "match" && !unbound) {
+      return {uxState: "verificado",
+        explanation: "Recepción registrada en el expediente y entrega confirmada en la red de pruebas.",
+        auditRows,
+        summaryRows: operationalRows("Registrada", "Confirmada"),
+        technicalHtml: verificationTechnical(result),
+        explorerHref: fujiExplorerHref(result)};
+    }
+    if (result?.status === "match" && unbound) {
+      return {uxState: "disponible",
+        explanation: "Recepción local registrada; la red confirma el archivo recibido, pero el expediente FJ-0001 sigue sin anclaje institucional.",
+        nextStep: "No confundir acuse del archivo con vínculo institucional del caso.",
+        auditRows,
+        summaryRows: operationalRows("Registrada", "Archivo confirmado · caso sin anclar"),
+        technicalHtml: verificationTechnical(result),
+        explorerHref: fujiExplorerHref(result)};
+    }
+    return {uxState: result ? "desconocido" : "pendiente",
+      explanation: verificationNote(result) || "Recepción local disponible; falta confirmar registro en la red.",
+      nextStep: "Comprobar registro del documento en la red cuando la recepción esté lista.",
+      auditRows,
+      summaryRows: operationalRows("Registrada", result ? "Desconocido" : "Pendiente"),
+      technicalHtml: verificationTechnical(result)};
+  }
+
+  function blockchainCertificationSummary(trace, review, verification, receipt) {
+    const unbound = isCaseUnbound(trace);
+    const anvil = isAnvilLabTrace(trace);
+    const hasManifest = Boolean(review?.manifest_sha256);
+    const receivedLocal = dossier?.receptionStatus === "received";
+    const integrity = documentIntegrityView(review, verification);
+    const binding = caseBindingView(trace);
+    const handoff = handoffView(trace, receipt);
+    if (anvil) {
+      return {uxState: "pendiente",
+        explanation: "Ensayo de laboratorio (Anvil): opera como piloto local; no usar como certificación Fuji de demo.",
+        nextStep: "Continuar flujo documental en la plataforma; integración institucional pendiente."};
+    }
+    if (!dossier?.document) {
+      return {uxState: "pendiente",
+        explanation: "Aún no hay documento asociado al expediente.",
+        nextStep: "Registrar la inscripción de prueba."};
+    }
+    if (integrity.uxState === "verificado" && handoff.uxState === "verificado" && binding.uxState === "verificado") {
+      return {uxState: "verificado",
+        explanation: "Documento, vinculación y recepción alineados según lecturas disponibles en la red de pruebas.",
+        nextStep: "Conservar evidencia de auditoría desplegable para revisión especializada."};
+    }
+    if (unbound) {
+      return {uxState: receivedLocal || hasManifest ? "disponible" : "pendiente",
+        explanation: "Documento y actividades disponibles en el expediente. La vinculación institucional on-chain de FJ-0001 permanece pendiente (mensaje único).",
+        nextStep: binding.nextStep || "No inferir éxito del caso por la sola disponibilidad de la red de pruebas."};
+    }
+    const states = [integrity.uxState, binding.uxState, handoff.uxState];
+    if (states.includes("desconocido")) {
+      return {uxState: "desconocido",
+        explanation: "Hay lecturas incompletas o contradictorias; revisa auditoría antes de decidir.",
+        nextStep: "Abrir detalles de auditoría y comprobar pendientes."};
+    }
+    return {uxState: "pendiente",
+      explanation: "Certificación parcial: faltan pasos documentales o registros en la red.",
+      nextStep: integrity.nextStep || handoff.nextStep || binding.nextStep || ""};
+  }
+
+  function renderBlockchainClarityOverview({trace, review, verification, receipt, publicFuji = null,
+    includeInfrastructure = true, operational = false} = {}) {
+    const wrap = view => renderBlockchainDimension({...view, operational});
+    const dims = [
+      wrap({dimension: "integrity", ...documentIntegrityView(review, verification)}),
+      wrap({dimension: "binding", ...caseBindingView(trace)}),
+      wrap({dimension: "handoff", ...handoffView(trace, receipt)}),
+      includeInfrastructure ? wrap({dimension: "infrastructure", ...infrastructureView(trace, {publicFuji})}) : "",
+    ].filter(Boolean);
+    return `<div class="blockchain-overview" aria-label="Detalle blockchain por dimensión">${dims.join("")}</div>`;
+  }
+
+  function renderWeb3TrustPanel({trace, review, verification, receipt, publicFuji = null, includeInfrastructure = true} = {}) {
+    const cert = blockchainCertificationSummary(trace, review, verification, receipt);
+    const infra = infrastructureView(trace, {publicFuji});
+    return `${pilotSyntheticNotice()}
+      ${renderBlockchainDimension({dimension: "certification", operational: true, ...cert})}
+      <details class="audit-disclosure blockchain-audit-bundle"><summary>Detalles de auditoría blockchain</summary>
+        ${renderBlockchainClarityOverview({trace, review, verification, receipt, publicFuji, includeInfrastructure: false, operational: true})}
+      </details>
+      ${includeInfrastructure ? `<details class="blockchain-infra-panel"><summary>Infraestructura de red (técnico)</summary>
+        ${renderBlockchainDimension({dimension: "infrastructure", operational: true, ...infra})}</details>` : ""}`;
+  }
+
+  function renderOrigin(result, options = {}) {
+    const trace = options.trace || dossier?.institutional;
+    return renderBlockchainDimension({
+      dimension: "integrity",
+      ...documentIntegrityView(dossier?.review, result),
+      explorerHref: fujiExplorerHref(result),
+    });
+  }
+
+  function renderReceptionManual() {
+    const {document: original, review, role} = dossier;
+    const hasReceipt = dossier.receptionStatus === "received";
+    if (!hasReceipt) {
+      return section("Recepción manual", `<p>La recepción del documento de prueba requiere una aprobación de la versión vigente.</p>
+        ${button("Registrar recepción", "recepcion", dossier.receptionStatus !== "pending_reception" || role !== "gestor")}`);
+    }
+    const receipt = receiptEvidence?.status === "received" ? receiptEvidence : null;
+    const handoff = handoffView(dossier?.institutional, receipt);
+    const onChainLabel = receipt?.verification?.status === "match" ? "Confirmada en red de pruebas"
+      : receipt?.verification ? "No verificada o pendiente" : "Sin consultar aún";
+    const fingerprint = original?.sha256 ? "Disponible para auditoría" : "No disponible";
+    const next = handoff.nextStep || (receipt ? "Revisar detalles de auditoría si hay dudas." : "Comprobar registro en la red.");
+    const receivedAt = review?.received_at
+      ? eventDate.format(new Date(review.received_at)) : "fecha no registrada";
+    return section("Recepción manual", `
+      <dl class="proof-list operational-summary">
+        <dt>Documento</dt><dd>Inscripción de prueba · Buin</dd>
+        <dt>Versión documental</dt><dd>${escape(original.version)}</dd>
+        <dt>Estado de recepción</dt><dd>Registrada en el expediente · ${escape(receivedAt)}</dd>
+        <dt>Huella digital</dt><dd>${fingerprint}</dd>
+        <dt>Registro en blockchain</dt><dd>${escape(onChainLabel)}</dd>
+        <dt>Próxima actividad</dt><dd>${escape(next)}</dd></dl>
+      <p class="reception-note">La recepción en el expediente no equivale por sí sola a entrega confirmada en la red.</p>
+      <div class="rowflex wrap gap">${button("Descargar original custodiado", "download")}
+        ${button("Comprobar registro en la red", "verify-reception")}</div>
+      <details class="audit-disclosure"><summary>Detalles de auditoría</summary>
+        ${original?.sha256 ? `<p>Huella del archivo custodiado</p><code>${escape(original.sha256)}</code>` : ""}
+        ${renderBlockchainDimension({dimension: "handoff", operational: true, ...handoff})}</details>`);
+  }
+
+  function renderProof(review, {trustPanel = true} = {}) {
+    const trace = dossier?.institutional;
+    const receipt = receiptEvidence?.status === "received" ? receiptEvidence : null;
+    const verifyTools = review?.manifest_sha256
+      ? `<div class="rowflex wrap gap">${button("Descargar manifiesto", "download-manifest")}${button("Verificar original", "verify-original")}</div>
       <form id="verify-form"><label class="field"><span>Copia del manifiesto</span><input type="file" name="candidate" accept=".json,application/json"></label>
-        <label class="field"><span>O ingresa una huella SHA-256</span><input name="digest" pattern="[0-9a-f]{64}" value="${escape(review.manifest_sha256)}"></label>
-        <button class="btn primary" ${busy ? "disabled" : ""}>Verificar copia</button></form>
-      ${verification ? `<p role="status"><strong>${escape(outcomes[verification.status])}</strong></p>
-        ${verificationNote(verification) ? `<p>${escape(verificationNote(verification))}</p>` : ""}
-        ${renderOrigin(verification)}` : ""}
-      <p>Comprobación de integridad documental para el piloto.</p>`);
+        <label class="field"><span>Huella SHA-256 (auditoría)</span><input name="digest" pattern="[0-9a-f]{64}" value="${escape(review.manifest_sha256)}"></label>
+        <button class="btn primary" ${busy ? "disabled" : ""}>Verificar copia en la red de pruebas</button></form>` : "";
+    const panel = trustPanel ? `<p>Resumen operativo por defecto; auditoría y blockchain técnica bajo demanda.</p>
+      ${renderWeb3TrustPanel({trace, review, verification, receipt})}` : "";
+    return section("Verificar evidencia", `${panel}${verifyTools}`);
   }
 
   function stageLabel(item) {
@@ -842,52 +1321,23 @@
 
   function renderInstitutional(trace, includeInfrastructure = true) {
     if (!trace) return "";
-    if (trace.status === "not_verifiable") {
-      const reason = escape(verificationNotes[trace.reason] || "No verificable por un error de infraestructura.");
-      return section("Trazabilidad blockchain del expediente", `<p><strong>No verificable</strong> · ${reason}</p>`)
-        + (includeInfrastructure ? section("Validación técnica de infraestructura institucional", `<p><strong>No verificable</strong> · ${reason}</p>`) : "");
-    }
-    const rows = [
-      ["Caso", stageLabel(trace.case)],
-      ["Transferencia", stageLabel(trace.handoff)],
-      ["Evidencia documental", stageLabel(trace.documents?.expediente)],
-      ["Decisión", stageLabel(trace.approval)],
-      ["Manifiesto", stageLabel(trace.manifest)],
+    const receipt = receiptEvidence?.status === "received" ? receiptEvidence : null;
+    const detailRows = [
+      ["Caso institucional", stageLabel(trace.case)],
+      ["Transferencia / entrega", stageLabel(trace.handoff)],
+      ["Documento en registro", stageLabel(trace.documents?.expediente)],
+      ["Decisión humana on-chain", stageLabel(trace.approval)],
+      ["Manifiesto on-chain", stageLabel(trace.manifest)],
+      ["Observación en red", `${freshnessLabel(trace)}${trace.observedAt ? " · " + trace.observedAt : ""}${trace.blockNumber ? " · bloque " + trace.blockNumber : ""}`],
     ];
-    const smoke = trace.documents?.smoke || {};
     const contracts = trace.contracts || {};
-    const roles = trace.participants?.roles || {};
-    const organizations = trace.participants?.organizations || {};
-    const contractLine = name => contracts[name]?.address
-      ? `<dt>${escape(name)}</dt><dd><code>${escape(contracts[name].address)}</code></dd>` : "";
-    const roleLine = name => {
-      const role = roles[name];
-      if (!role) return "";
-      return `<dt>Rol ${escape(name)}</dt><dd><code>${escape(role.account)}</code> · ${role.enabled ? "Habilitado on-chain" : "No habilitado"}</dd>`;
-    };
-    const orgLine = name => {
-      const organization = organizations[name];
-      if (!organization) return "";
-      return `<dt>Organización ${escape(name)}</dt><dd><code>${escape(organization.id)}</code> · ${organization.registered ? "Registrada on-chain" : "No registrada"}</dd>`;
-    };
-    return section("Trazabilidad blockchain del expediente", `
-      <p>${escape(trace.note || "Lectura institucional de solo lectura.")}</p>
-      <dl class="proof-list">${rows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}
-        <dt>Observación</dt><dd>${escape(freshnessLabel(trace))}${trace.observedAt ? " · " + escape(trace.observedAt) : ""}${trace.blockNumber ? " · bloque " + escape(trace.blockNumber) : ""}${trace.observationScope === "single-block" ? " · mismo bloque" : ""}</dd></dl>
-      <p>Los datos operativos del expediente no sustituyen una confirmación del contrato correspondiente.</p>`)
-      + (includeInfrastructure ? section("Validación técnica de infraestructura institucional", `
-      <p>El smoke confirma el despliegue y no constituye evidencia del expediente CN-00.</p>
-      <dl class="proof-list">
-        <dt>Participantes</dt><dd>${trace.participants?.admin ? "Confirmados on-chain" : "No disponible"}</dd>
-        ${["requester", "source", "recipient"].map(orgLine).join("")}
-        ${["requester", "source", "receiver", "reviewer", "verifier"].map(roleLine).join("")}
-        <dt>Estado de verificación</dt><dd>${smoke.confirmed ? "Coincide" : smoke.verification === "mismatch" ? "No coincide" : "Pendiente de registro"}</dd>
-        ${smoke.version ? `<dt>Versión del smoke</dt><dd>${escape(smoke.version)}</dd>` : ""}
-        ${smoke.txHash ? `<dt>Transacción del smoke</dt><dd><code>${escape(smoke.txHash)}</code></dd>` : ""}
-        <dt>Red</dt><dd>Avalanche Fuji C-Chain (${escape(trace.chainId)})</dd>
-        <dt>Despliegue</dt><dd>Despliegue institucional</dd>
-        <dt>Perfil de lectura</dt><dd><code>${escape(trace.rpcProfileId)}</code></dd>
-        ${["ParticipantRegistry", "HandoffRegistry", "DocumentRegistry", "CaseRegistry", "ApprovalRegistry", "ManifestRegistry"].map(contractLine).join("")}</dl>`) : "");
+    const contractLines = Object.entries(contracts).map(([name, address]) =>
+      `<dt>${escape(name)}</dt><dd><code>${escape(address)}</code></dd>`).join("");
+    return section("Registro digital del expediente", `
+      <p>Orientado a documentos y decisiones; la red de pruebas se consulta solo si la necesitas.</p>
+      ${renderWeb3TrustPanel({trace, review: dossier?.review, verification, receipt, includeInfrastructure})}
+      <details class="audit-disclosure"><summary>Lectura institucional (tabla técnica)</summary>
+      <dl class="proof-list">${detailRows.map(([label, value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join("")}${contractLines}</dl></details>`);
   }
 
   function renderEvidenceCitation(citation) {
@@ -943,8 +1393,10 @@
     const summary = siiEvidence?.status === "ok"
       ? `${currency.format(siiEvidence.amountClp)} CLP · ${siiEvidence.period || "Período fiscal sin informar"}`
       : messages[siiEvidence?.status] ?? messages.source_unavailable;
+    const pilotSiiReady = isPilotPrepared() && siiEvidence?.pilotPrepared;
     return section("Avalúo SII del expediente", `
-      ${button("Consultar avalúo del expediente", "consult-sii-evidence")}
+      ${pilotSiiReady ? `<p><span class="badge blue">Avalúo preparado del piloto</span> · no se repetirá la consulta SII.</p>`
+        : button("Consultar avalúo del expediente", "consult-sii-evidence")}
       ${siiEvidence ? `<div class="callout info" role="status">
         <p>${escape(summary)}</p>
         <p><a href="${officialPortals.sii.url}" rel="noreferrer">Fuente oficial · SII</a>
@@ -1294,12 +1746,12 @@
   }
 
   function publicPlanSource(tool, title, result, navigation) {
-    const status = workspaceLabels[tgrPhase(result, result?.status ?? navigation?.phase)] ?? "Consulta pendiente";
+    const status = workspaceLabels[result?.status ?? navigation?.phase] ?? "Consulta pendiente";
     const stages = navigation?.stages ?? [];
     return `<li><strong>${title}</strong><p>${escape(status)}</p>
       ${stages.length ? `<ul>${stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}
-      ${result && (stages.length || result.status === "manual_required")
-        ? button(`Ver ${hasBrowserImages(navigation) ? "recorrido" : "estado"} de ${tool.toUpperCase()}`, "browser-entry", false, tool) : ""}</li>`;
+      ${navigation && !navigation.running && stages.length
+        ? button(`Ver recorrido de ${tool.toUpperCase()}`, "public-browser-tool", false, tool) : ""}</li>`;
   }
 
   function updatePublicPlan() {
@@ -1313,7 +1765,7 @@
     const registry = publicRegistry
       ? `<strong>${publicRegistry.label}</strong>`
       : "<strong>Conservador de Bienes Raíces</strong>";
-    const registryDetail = tgrSearchPending(contribution) ? "Pendiente de que confirmes la búsqueda en TGR." : santiagoPortal(publicRegistry?.url)
+    const registryDetail = santiagoPortal(publicRegistry?.url)
       ? `<a href="${publicRegistry.url}" target="_blank" rel="noopener noreferrer">Revisar en el portal oficial</a>`
       : publicRegistry ? "Requiere un predio vinculado al expediente."
       : "Verifica qué conservador corresponde a la comuna.";
@@ -1331,9 +1783,10 @@
 
   function paintBrowserScene(canvas, title, label, image, elapsed = "") {
     const context = canvas.getContext("2d");
+    context.setTransform(2, 0, 0, 2, 0, 0);
     context.imageSmoothingQuality = "high";
     context.fillStyle = "#eff4f9";
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillRect(0, 0, 640, 410);
     context.fillStyle = "#12365a";
     context.fillRect(0, 0, 640, 54);
     context.fillStyle = "#fff";
@@ -1343,7 +1796,7 @@
     context.fillStyle = "#12365a";
     context.fillText(label, 20, 85, 600);
     if (image) {
-      const scale = Math.min(600 / image.width, 222 / image.height);
+      const scale = Math.min(600 / image.width, 290 / image.height);
       const width = image.width * scale;
       context.drawImage(image, (640 - width) / 2, 102, width, image.height * scale);
     }
@@ -2255,6 +2708,10 @@
   window.addEventListener("hashchange", () => {
     if (openWorkspaceLink()) return;
     selection();
+    if (!isPilotPrepared()) {
+      if (siiEvidence?.pilotPrepared) siiEvidence = null;
+      selectedPilotEvidenceId = "";
+    }
     propertiesRequested = scenario === "mis-propiedades" && Boolean(dossier) && busy;
     if (scenario === "mis-propiedades" && dossier && !busy) void perform(loadProperties);
     else if (scenario === "operaciones" && dossier && !busy) void perform(loadOperations);
