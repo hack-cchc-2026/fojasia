@@ -302,11 +302,13 @@ y **Formulario** permiten revisar las
 vistas disponibles a tu ritmo. El video excluye los valores de los
 formularios, el monto del avalúo y la conversación del expediente.
 
-En el expediente, **Plan y actividad** deja volver al recorrido de cada
-fuente después de terminar el plan. El agente deja cinco segundos entre
-las consultas del expediente y conserva las pantallas de cada intento
-durante cinco minutos. Si una fuente pide revisión antes de mostrar
-una pantalla, el video disponible muestra el estado de la consulta.
+El **Navegador del agente** agrega cada fuente debajo de la anterior.
+Cada entrada conserva sus pantallas, el resultado y el acceso al PDF
+cuando el expediente dispone del documento. **Plan y actividad** permite
+ir a la entrada de cada fuente. El agente deja cinco segundos entre las
+consultas del expediente y conserva las pantallas de cada intento durante
+cinco minutos. Si el portal pide revisión antes de mostrar una pantalla,
+la reproducción muestra el estado de la consulta.
 
 Para grabar un ensayo con datos sintéticos mediante Playwright y comparar la
 captura nativa con el video descargado desde el panel, ejecuta desde la raíz

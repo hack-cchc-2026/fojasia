@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from playwright.async_api import async_playwright
 
 from .api import create_app
-from .flows import CATALOG, SII_PREVIEW, TGR_PREVIEW, Result, intercept, lookup, portal_preview, wait_for_outcome
+from .flows import (CATALOG, SII_PREVIEW, TGR_PREVIEW, LookupStopped, Result, check_tgr_access,
+                    intercept, lookup, portal_preview, wait_for_outcome)
 
 PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
 TOKEN = "test-token"
@@ -123,6 +124,19 @@ class ContractTests(TestCase):
                 self.assertEqual(self.client.post(url, headers={"Authorization": ""}, json=request).status_code, 401)
                 self.assertEqual(self.client.post(url, json=request | {"mode": "live"}).status_code, 403)
             run.assert_not_awaited()
+
+    def test_sii_certificate_use_is_accepted_only_by_the_certificate_route(self):
+        use = {"institution": "REGISTRO CIVIL E IDENTIFICACION", "reason": "Verificacion"}
+        request = {"fields": PARCEL | {"certificate_use": use}}
+        with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
+            run.return_value = Result(institution="sii", operation="assessment", flow_version="3",
+                                      mode="fixture", status="ok", observed_at=datetime.now(UTC),
+                                      source_url=CATALOG[("sii", "assessment")].url, amount_clp=12_345_678)
+            self.assertEqual(self.client.post(self.sii, json=request).status_code, 422)
+            self.assertEqual(self.client.post(self.sii + "/progress", json=request).status_code, 422)
+            self.assertEqual(self.client.post(self.sii + "/certificate-progress", json=request).status_code, 200)
+            run.assert_awaited_once()
+            self.assertEqual(run.await_args.args[1].certificate_use.model_dump(), use)
 
 
 class PortalNetworkScopeTests(IsolatedAsyncioTestCase):
@@ -262,4 +276,22 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
             result = await self.run_flow("tgr", "contribution-debt", region=13, **PARCEL)
         self.assertEqual(requests, [("GET", CATALOG["tgr", "contribution-debt"].url)])
         self.assertEqual(result.status, "manual_required")
+        self.assertEqual(result.review_reason, "access_verification")
         self.assertIsNone(result.certificate_available)
+
+    async def test_tgr_recognizes_a_visible_denial_alongside_the_browser_notice(self):
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            try:
+                page = await browser.new_page()
+                await page.set_content('<p>Internet Explorer 8 es incompatible con esta página.</p>'
+                                       '<p id="response" hidden>La solicitud fue denegada<br>'
+                                       'por controles de seguridad.</p>')
+                await check_tgr_access(page)
+                await page.locator("#response").evaluate("element => { element.hidden = false; }")
+                with self.assertRaises(LookupStopped) as stopped:
+                    await check_tgr_access(page)
+                self.assertEqual(stopped.exception.status, "manual_required")
+                self.assertEqual(stopped.exception.review_reason, "request_denied")
+            finally:
+                await browser.close()

@@ -115,6 +115,26 @@ class CaseAgentTests(unittest.TestCase):
             self.assertIsNone(authorized_case_assessment(config, *scope))
         self.assertIsNone(authorized_case_assessment(json.dumps([grant, grant]), organization, case, actor))
 
+    def test_certificate_use_is_forwarded_only_to_the_certificate_endpoint(self):
+        organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)
+        parcel = {"commune": "Paine", "block": 123, "lot": 45}
+        certificate_use = {"institution": "REGISTRO CIVIL E IDENTIFICACION", "reason": "Verificacion"}
+        grant = parcel | {"organization_id": str(organization), "case_id": str(case), "actor_id": str(actor),
+                          "certificate_use": certificate_use}
+        fields = authorized_case_assessment(json.dumps([grant]), organization, case, actor)
+        connection = Mock()
+        connection.getresponse.return_value = Mock(status=503)
+        for certificate, endpoint, expected in (
+            (False, "progress", parcel),
+            (True, "certificate-progress", parcel | {"certificate_use": certificate_use}),
+        ):
+            with self.subTest(certificate=certificate):
+                assessment_with_progress("service-token", fields, Mock(), certificate=certificate,
+                                         connect=lambda: connection)
+                _, url, body, _ = connection.request.call_args.args
+                self.assertEqual(url, f"/v1/lookups/sii/assessment/{endpoint}")
+                self.assertEqual(json.loads(body)["fields"], expected)
+
     def test_assessment_progress_uses_previous_reader_only_if_stream_route_is_missing(self):
         first, second = Mock(), Mock()
         first.getresponse.return_value = Mock(status=404)

@@ -406,7 +406,16 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(requests, [("sii", {"role": "137-902", "commune": "Paine"})])
         self.page.clock.run_for(1)
         expect(center.get_by_text("TGR presentó el certificado.", exact=False)).to_be_visible()
-        expect(center.get_by_role("button", name="Reproducir recorrido")).to_be_enabled()
+        player = center.locator("#conversation-interaction")
+        sii = player.locator('[data-browser-entry="sii"]')
+        tgr = player.locator('[data-browser-entry="tgr"]')
+        cbr = player.locator('[data-browser-entry="cbr"]')
+        expect(tgr.get_by_role("button", name="Reproducir recorrido")).to_be_enabled()
+        expect(sii.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        expect(cbr.get_by_text("Índice registral pendiente.", exact=False)).to_be_visible()
+        self.assertEqual(player.locator("[data-browser-entry]").evaluate_all(
+            "entries => entries.map(entry => entry.dataset.browserEntry)"
+        ), ["sii", "tgr", "cbr"])
         self.assertEqual(requests, [
             ("sii", {"role": "137-902", "commune": "Paine"}),
             ("tgr", {"role": "137-902", "commune": "Paine", "region": 13}),
@@ -415,9 +424,12 @@ class NavigationTest(unittest.TestCase):
     def test_guided_status_selects_the_cbr_by_commune(self):
         self.page.route("**/v1/cn-00/avaluo-publico",
                         lambda route: route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 100}))
+        self.page.clock.install(time=0)
+        self.page.clock.pause_at(1000)
         self.page.goto(self.base + "#agente")
         self.page.get_by_label("Rol predial").fill("456-78")
-        report = self.page.get_by_role("region", name="Estado de la propiedad")
+        cbr = self.page.locator('[data-browser-entry="cbr"]')
+        plan = self.page.get_by_role("complementary", name="Plan y actividad")
         for commune, region, label, url in (
             ("Providencia", "13", "CBR de Santiago · Índice de propiedad",
              "https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad"),
@@ -428,11 +440,15 @@ class NavigationTest(unittest.TestCase):
         ):
             self.select_commune(commune, region)
             self.page.get_by_role("button", name="Consultar con el agente").click()
-            expect(report.get_by_role("link", name=label)).to_have_attribute("href", url)
+            expect(plan.get_by_text("Comienza en 5 segundos", exact=True)).to_be_visible()
+            self.page.clock.run_for(5000)
+            expect(cbr.get_by_role("link", name=label)).to_have_attribute("href", url)
         self.select_commune("Rancagua", "06")
         self.page.get_by_role("button", name="Consultar con el agente").click()
-        expect(report.get_by_text("Verifica qué conservador corresponde a la comuna.")).to_be_visible()
-        expect(report.get_by_role("link", name="CBR de Santiago", exact=False)).to_have_count(0)
+        expect(plan.get_by_text("Comienza en 5 segundos", exact=True)).to_be_visible()
+        self.page.clock.run_for(5000)
+        expect(cbr.get_by_text("Verifica qué conservador corresponde a la comuna.")).to_be_visible()
+        expect(cbr.get_by_role("link", name="CBR de Santiago", exact=False)).to_have_count(0)
 
     def test_public_guided_status_shows_sii_and_tgr_review(self):
         requests = []
@@ -461,6 +477,9 @@ class NavigationTest(unittest.TestCase):
         expect(report.get_by_text("Estudio de títulos pendiente.")).to_be_visible()
         expect(report.get_by_text("Vigencia de dominio y gravámenes por verificar.")).to_be_visible()
         expect(report.get_by_text("Situación tributaria por confirmar con el certificado de TGR.")).to_be_visible()
+        player = center.locator("#conversation-interaction")
+        expect(player.get_by_text("Revisión asistida", exact=True)).to_be_visible(timeout=10_000)
+        expect(player.get_by_role("button", name="Reproducir estado")).to_be_enabled()
         plan = self.page.get_by_role("complementary", name="Plan y actividad")
         expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(1)
         self.assertEqual(requests, [{"role": "456-78", "commune": "Paine"}])
@@ -535,17 +554,18 @@ class NavigationTest(unittest.TestCase):
                 self.select_commune("Paine")
                 self.page.get_by_role("button", name="Consultar con el agente").click()
                 center = self.page.get_by_role("region", name="Interacción del agente")
-                expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
-                video = center.locator("video")
+                sii = center.locator('[data-browser-entry="sii"]')
+                expect(sii.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
+                video = sii.locator("video")
                 expect(video).to_be_visible()
                 video.evaluate("element => { window.vidPrueba = element; }")
                 self.page.wait_for_function("() => window.vidPrueba.currentTime > 0")
                 self.assertEqual(video.evaluate("element => [element.videoWidth, element.videoHeight]"), [640, 340])
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
                 release_form.set()
-                expect(center.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
+                expect(sii.get_by_label("Vista sanitizada de Formulario abierto")).to_be_visible()
                 self.assertTrue(video.evaluate("element => element === window.vidPrueba && !element.paused"))
-                expect(center.get_by_role("status").get_by_text("Esperando respuesta")).to_be_visible()
+                expect(sii.get_by_role("status").get_by_text("Esperando respuesta")).to_be_visible()
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
                 release_result.set()
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
@@ -553,18 +573,18 @@ class NavigationTest(unittest.TestCase):
                 expect(video).to_have_count(0)
                 self.page.wait_for_function("() => window.vidPrueba.srcObject.getVideoTracks()[0].readyState === 'ended'")
                 self.page.get_by_role("button", name="Ver recorrido de SII").click()
-                center.get_by_role("button", name="Portal", exact=True).click()
-                expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
-                self.assertEqual(center.locator("canvas").evaluate("element => [element.width, element.height]"), [920, 444])
-                center.get_by_role("button", name="Reproducir recorrido").click()
-                replay = center.get_by_label("Repetición del recorrido de Playwright")
+                sii.get_by_role("button", name="Portal", exact=True).click()
+                expect(sii.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
+                self.assertEqual(sii.locator("canvas").evaluate("element => [element.width, element.height]"), [920, 444])
+                sii.get_by_role("button", name="Reproducir recorrido").click()
+                replay = sii.get_by_label("Repetición del recorrido de Playwright")
                 expect(replay).to_be_visible()
                 expect(replay).to_have_attribute("width", "640")
                 expect(replay).to_have_attribute("height", "340")
-                expect(center.get_by_role("status").get_by_text("Lectura confirmada")).to_be_visible(timeout=12000)
-                expect(center.locator(".agent-browser-screen")).not_to_have_attribute("aria-busy", "true")
+                expect(sii.get_by_role("status").get_by_text("Lectura confirmada")).to_be_visible(timeout=12000)
+                expect(sii.locator(".agent-browser-screen")).not_to_have_attribute("aria-busy", "true")
                 with self.page.expect_download() as recording:
-                    center.get_by_role("button", name="Guardar video").click()
+                    sii.get_by_role("button", name="Guardar video").click()
                 download = recording.value
                 self.assertEqual(download.suggested_filename, "recorrido-sii.webm")
                 payload = download.path().read_bytes()
@@ -730,17 +750,34 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(set(sent[0]), {"role", "commune", "requestId"})
         sii.update(status="ok", phase=None, result={"status": "ok", "amountClp": 12_345_678})
         checks[0].update(status="ok", detail="Avalúo informado.")
-        advance(1)
-        expect(center.get_by_text("TGR · Consultar certificado", exact=True)).to_be_visible()
+        tgr.update(status="running", phase="between_sources", mode="fixture", attempt=tgr["id"],
+                   events=[{"stage": "between_sources"}])
+        checks[1]["status"] = "running"
+        state["revision"] += 1
+        expect(right.get_by_role("paragraph").filter(has_text="Pausa de 5 segundos antes de la consulta")).to_be_visible()
+        expect(center.get_by_text("SII · Consultar avalúo fiscal", exact=True)).to_be_visible()
         expect(center.get_by_role("link", name="Obtener el PDF en el SII")).to_be_visible()
         sii["certificateReady"] = True
-        tgr.update(status="ok", phase=None, result={"status": "ok", "certificateAvailable": True})
+        state["revision"] += 1
+        download_sii = center.get_by_role("button", name="Descargar certificado de avalúo SII")
+        expect(download_sii).to_be_enabled()
+        with self.page.expect_download() as event:
+            download_sii.click()
+        self.assertEqual(event.value.path().read_bytes(), (ASSETS / "copia-sintetica.pdf").read_bytes())
+        advance(1)
+        expect(center.get_by_text("TGR · Consultar certificado", exact=True)).to_be_visible()
+        expect(download_sii).to_be_enabled()
+        tgr_entry = center.locator(f'[data-browser-entry="{tgr["id"]}"]')
+        self.assertLess(download_sii.bounding_box()["y"], tgr_entry.bounding_box()["y"])
+        tgr.update(status="ok", phase=None, certificateReady=True,
+                   result={"status": "ok", "certificateAvailable": True})
         checks[1].update(status="ok", detail="Certificado disponible.")
         advance(2)
         expect(center.get_by_text("CBR de Buin · Consultar índice de propiedad", exact=True)).to_be_visible()
+        expect(tgr_entry.get_by_role("button", name="Descargar certificado TGR")).to_be_enabled()
         cbr.update(status="manual_required", phase=None, result={"status": "manual_required"})
         checks[2].update(status="manual_required", detail="El índice pide revisión asistida.")
-        state.update(revision=4)
+        state["revision"] += 1
         expect(center.get_by_text("Estado de la propiedad", exact=True)).to_be_visible()
         expect(center.get_by_text("PAINE · Rol 123-45", exact=True)).to_be_visible()
         expect(center.get_by_text("El índice pide revisión asistida.")).to_be_visible()
@@ -748,9 +785,10 @@ class NavigationTest(unittest.TestCase):
         expect(right.get_by_text("Plan 1 · 2 de 3 completados")).to_be_visible()
         for tool, title in (("SII", "SII · Consultar avalúo fiscal"), ("TGR", "TGR · Consultar certificado"),
                             ("CBR", "CBR de Buin · Consultar índice de propiedad")):
+            entry = center.get_by_role("region", name=title, exact=True)
             right.get_by_role("button", name=f"Ver recorrido de {tool}").click()
-            expect(center.get_by_text(title, exact=True)).to_be_visible()
-            expect(center.get_by_role("button", name="Guardar video")).to_be_enabled()
+            expect(entry.get_by_role("heading", name=title, exact=True)).to_be_focused()
+            expect(entry.get_by_role("button", name="Guardar video")).to_be_enabled()
         portals = center.get_by_role("navigation", name="Portales oficiales")
         expect(portals.get_by_role("link")).to_have_count(4)
         expect(portals.get_by_role("link", name="CBR de Santiago · Índice de propiedad")).to_be_visible()
