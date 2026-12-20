@@ -1302,7 +1302,13 @@
     const next = handoff.nextStep || (receipt ? "Revisar detalles de auditoría si hay dudas." : "Comprobar registro en la red.");
     const receivedAt = review?.received_at
       ? eventDate.format(new Date(review.received_at)) : "fecha no registrada";
+    const receiptStatus = !receiptEvidence ? ""
+      : receiptEvidence.status !== "received"
+        ? `<p role="status">La versión vigente requiere una recepción y aprobación asociadas.</p>`
+        : `<p role="status"><strong>${escape(outcomes[receiptEvidence.verification.status])}</strong> · Documento versión ${escape(receiptEvidence.document.version)}</p>
+        ${verificationNote(receiptEvidence.verification) ? `<p>${escape(verificationNote(receiptEvidence.verification))}</p>` : ""}`;
     return section("Recepción manual", `
+      ${receiptStatus}
       <dl class="proof-list operational-summary">
         <dt>Documento</dt><dd>Inscripción de prueba · Buin</dd>
         <dt>Versión documental</dt><dd>${escape(original.version)}</dd>

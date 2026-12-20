@@ -103,7 +103,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -q   # RC @ 910e424
 
 **Rollback:**
 
-1. Restaurar estáticos del commit producción confirmado (`54ae816` o el hash acordado).
+1. Restaurar estáticos del commit producción confirmado (`c038e1f`).
 2. Invalidar caché CDN/edge si aplica (`Cache-Control: no-cache` en estáticos).
 3. Verificar ausencia de tarjeta P03 y reaparición del layout previo en Cero Reparo.
 
