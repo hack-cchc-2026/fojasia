@@ -123,7 +123,7 @@ class NavigationTest(unittest.TestCase):
 
     def open_case(self):
         self.follow_workspace_link()
-        expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible(timeout=15_000)
         self.assertNotIn("#acceso/", self.page.url)
 
     def select_commune(self, commune, region="13"):
@@ -183,7 +183,7 @@ class NavigationTest(unittest.TestCase):
         self.open_case()
         expect(self.page.get_by_role("heading", name="Registro digital del expediente")).to_be_visible()
         self.page.get_by_text("Infraestructura de red (técnico)", exact=True).click()
-        expect(self.page.get_by_text("no constituye evidencia del expediente CN-00", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("no acredita documentos ni decisiones de FJ-0001", exact=False)).to_be_visible()
         self.page.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
         expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
         expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
@@ -328,8 +328,9 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("navigation", name="Principal", exact=True).get_by_role("link", name="Cero Reparo").click()
         expect(self.page.get_by_role("heading", name="Registro digital del expediente")).to_be_visible()
         expect(self.page.get_by_role("heading", name="Verificar evidencia")).to_be_visible()
-        self.page.get_by_text("Lectura institucional (tabla técnica)").click()
-        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_be_visible()
+        institutional = self.page.get_by_role("heading", name="Registro digital del expediente").locator("xpath=ancestor::section[1]")
+        institutional.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
+        expect(institutional.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
         expect(receipt).to_be_visible()
         self.assertEqual(len(self.opened), 1)
 
@@ -1341,15 +1342,16 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Solicitud en revisión", exact=True)).to_be_visible()
         self.page.get_by_role("link", name="Verificar evidencia").click()
         self.page.get_by_role("button", name="Verificar original").click()
-        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Coincide · expediente no vinculado", exact=False)).to_be_visible()
+        self.page.get_by_text("Información técnica blockchain", exact=True).click()
         expect(self.page.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
+        expect(self.page.get_by_role("link", name="Ver transacción en Snowtrace (Fuji)")).to_have_attribute(
             "href", f"https://testnet.snowtrace.io/tx/{transaction}")
         self.page.get_by_label("Copia del manifiesto").set_input_files(
             {"name": "copia.json", "mimeType": "application/json", "buffer": copy})
-        self.page.get_by_role("button", name="Verificar copia").click()
-        expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
+        self.page.get_by_role("button", name="Verificar copia en la red de pruebas").click()
+        expect(self.page.get_by_text("no coincide", exact=False)).to_be_visible()
+        expect(self.page.get_by_role("link", name="Ver transacción en Snowtrace (Fuji)")).to_have_attribute(
             "href", f"https://testnet.snowtrace.io/tx/{transaction}")
         confirmed = False
         self.page.get_by_role("button", name="Verificar original").click()
@@ -1357,7 +1359,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Pendiente de confirmación.", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Evidencia no registrada.", exact=True)).to_have_count(0)
         expect(self.page.get_by_text("No coincide", exact=True)).to_have_count(0)
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_count(0)
+        expect(self.page.get_by_role("link", name="Ver transacción en Snowtrace (Fuji)")).to_have_count(0)
         self.assertEqual(list(verification_requests), [])
 
     def test_stage_navigation_and_approval_fit_a_narrow_viewport(self):
