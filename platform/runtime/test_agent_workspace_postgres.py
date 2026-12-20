@@ -160,8 +160,8 @@ class WorkspacePostgresTest(TestCase):
         with patch.dict(environ, {"FOJASIA_LOOKUP_FIXTURE": "0"}), patch.object(
             server, "authorized_case_assessment", return_value=parcel
         ), patch.object(server, "assessment_with_progress", return_value=reader), patch.object(
-            server, "cbr_with_progress"
-        ) as buin, TestClient(server.create_demo_app()) as client:
+            server, "record_source_observation", return_value=1
+        ), patch.object(server, "cbr_with_progress") as buin, TestClient(server.create_demo_app()) as client:
             body = {"role": "9001-42", "commune": "Providencia", "requestId": str(uuid4())}
             def config(name):
                 if name == "sii-assessment-token":
