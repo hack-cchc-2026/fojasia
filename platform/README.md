@@ -185,8 +185,9 @@ asistido. [Validación en #93](https://github.com/hack-cchc-2026/fojasia/issues/
 [jurisdicción]: https://www.conservador.cl/informacion/acerca/jurisdiccion
 
 **Consultar status** reutiliza la región, comuna y rol para consultar TGR
-después del avalúo del SII. Agente muestra el recorrido y la disponibilidad
-del certificado, o deriva al portal oficial cuando TGR pide verificación.
+cinco segundos después de mostrar el resultado del SII. Agente muestra el
+recorrido y la disponibilidad del certificado, o deriva al portal oficial
+cuando TGR pide verificación.
 El resultado público contiene el estado de la consulta y la referencia a
 la fuente. El certificado del expediente se obtiene por su canal autorizado.
 
@@ -294,9 +295,10 @@ caché muestra el resultado sin abrir una nueva navegación.
 Tras una consulta nueva, **Reproducir recorrido** resume las etapas
 observadas en el panel central. **Guardar video** exporta ese resumen desde
 el navegador. Se incluyen las vistas reconstruidas, cuando existen, y
-los estados de las demás etapas. Las vistas del lector tienen 920 × 444 píxeles,
-el video tiene 1280 × 820 píxeles y la repetición muestra cada etapa durante
-1,6 segundos. Los botones **Portal** y **Formulario** permiten revisar las
+los estados de las demás etapas. Las vistas del lector tienen 920 × 444
+píxeles. El video en vivo y el exportado tienen 640 × 340 píxeles. La
+repetición muestra cada etapa durante 1,6 segundos. Los botones **Portal**
+y **Formulario** permiten revisar las
 vistas disponibles a tu ritmo. El video excluye los valores de los
 formularios, el monto del avalúo y la conversación del expediente.
 
