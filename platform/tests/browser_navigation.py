@@ -1160,9 +1160,10 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_role("navigation", name="Etapas del expediente").get_by_role("link", name="Recepción", exact=True).click()
         expect(self.page.get_by_role("heading", name="Recepción manual")).to_be_visible(timeout=10_000)
         self.page.get_by_role("button", name="Comprobar registro en la red").click()
-        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible(timeout=10_000)
+        expect(self.page.get_by_text("Confirmada en red de pruebas", exact=False)).to_be_visible(timeout=10_000)
         expect(self.page.get_by_text("Versión documental", exact=False)).to_be_visible()
         self.page.get_by_text("Detalles de auditoría", exact=True).click()
+        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Pruebas · fuji-c-chain", exact=False)).to_be_visible()
         expect(self.page.get_by_text("Despliegue histórico", exact=True)).to_be_visible()
         transaction = self.page.get_by_role("link", name="Ver transacción en Snowtrace (Fuji)")
@@ -1349,7 +1350,7 @@ class NavigationTest(unittest.TestCase):
         with self.page.expect_response("**/v1/cn-00/verify"):
             self.page.get_by_role("button", name="Verificar original").click()
         expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible(timeout=10_000)
-        self.page.get_by_text("Información técnica blockchain", exact=True).click()
+        self.page.get_by_text("Detalles de auditoría blockchain", exact=True).click()
         expect(self.page.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
         expect(self.page.get_by_role("link", name="Ver transacción en Snowtrace (Fuji)")).to_have_attribute(
             "href", f"https://testnet.snowtrace.io/tx/{transaction}")
