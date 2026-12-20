@@ -42,10 +42,17 @@ class WorkspacePostgresTest(TestCase):
             self.assertEqual(follow_up.status_code, 200, follow_up.text)
             self.assertEqual(follow_up.json()["messages"][-1]["initialAssessment"], summary)
             self.assertEqual(follow_up.json()["steps"], complete["steps"])
-            self.assertEqual(client.get(route, headers=outsider).json()["messages"], [])
+            outside = client.get(route, headers=outsider).json()
+            self.assertEqual(outside["messages"], [])
+            self.assertEqual(outside["browserJourneys"], {})
             sii, tgr, cbr = complete["steps"]
-            self.assertLessEqual(sii["events"][-1]["at"], tgr["startedAt"])
-            self.assertLessEqual(tgr["events"][-1]["at"], cbr["startedAt"])
+            for prior, following in ((sii, tgr), (tgr, cbr)):
+                self.assertEqual(following["events"][0]["stage"], "between_sources")
+                self.assertEqual(following["events"][1]["stage"], "starting")
+                elapsed = (datetime.fromisoformat(following["events"][1]["at"])
+                           - datetime.fromisoformat(prior["events"][-1]["at"]))
+                self.assertGreaterEqual(elapsed.total_seconds(), 5)
+            self.assertEqual(set(complete["browserJourneys"]), {step["attempt"] for step in (sii, tgr, cbr)})
             self.assertTrue(sii["certificateReady"])
             assessment_path = f"{route}/pasos/{sii['id']}/certificado"
             assessment = client.get(assessment_path, headers=headers)

@@ -552,6 +552,7 @@ class NavigationTest(unittest.TestCase):
                 expect(self.page.get_by_label("Rol predial")).to_have_value("123-45")
                 expect(video).to_have_count(0)
                 self.page.wait_for_function("() => window.vidPrueba.srcObject.getVideoTracks()[0].readyState === 'ended'")
+                self.page.get_by_role("button", name="Ver recorrido de SII").click()
                 center.get_by_role("button", name="Portal", exact=True).click()
                 expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
                 self.assertEqual(center.locator("canvas").evaluate("element => [element.width, element.height]"), [920, 444])
@@ -565,7 +566,7 @@ class NavigationTest(unittest.TestCase):
                 with self.page.expect_download() as recording:
                     center.get_by_role("button", name="Guardar video").click()
                 download = recording.value
-                self.assertEqual(download.suggested_filename, "recorrido-fojasia.webm")
+                self.assertEqual(download.suggested_filename, "recorrido-sii.webm")
                 payload = download.path().read_bytes()
                 self.assertTrue(payload.startswith(b"\x1a\x45\xdf\xa3"))
                 self.assertGreater(len(payload), 1024)
@@ -664,7 +665,8 @@ class NavigationTest(unittest.TestCase):
 
     def test_guided_workspace_switches_the_central_preview_through_all_three_sources(self):
         self.case["conversationalWorkspace"] = True
-        state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None, "diagnosis": None}
+        state = {"revision": 0, "planVersion": 0, "messages": [], "steps": [], "preview": None,
+                 "diagnosis": None, "browserJourneys": {}}
         sent = []
         sii = {"id": "00000000-0000-4000-8000-000000000055", "tool": "sii", "title": "Consultar avalúo fiscal",
                "institution": "SII", "status": "planned", "phase": None, "result": None, "events": []}
@@ -677,9 +679,11 @@ class NavigationTest(unittest.TestCase):
 
         def advance(index):
             item = (sii, tgr, cbr)[index]
-            item.update(status="running", phase="portal", mode="fixture", attempt=item["id"])
+            item.update(status="running", phase="portal", mode="fixture", attempt=item["id"],
+                        events=[{"stage": "portal"}])
             checks[index]["status"] = "running"
-            state.update(revision=state["revision"] + 1, browserFrames={"portal": PREVIEW})
+            state["browserJourneys"][item["attempt"]] = {"portal": PREVIEW}
+            state["revision"] += 1
 
         def diagnose(route):
             self.assertEqual(route.request.headers.get("authorization"), "Bearer local-browser-fixture")
@@ -742,6 +746,11 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_text("El índice pide revisión asistida.")).to_be_visible()
         expect(center.get_by_text("Deuda de contribuciones por verificar", exact=False)).to_be_visible()
         expect(right.get_by_text("Plan 1 · 2 de 3 completados")).to_be_visible()
+        for tool, title in (("SII", "SII · Consultar avalúo fiscal"), ("TGR", "TGR · Consultar certificado"),
+                            ("CBR", "CBR de Buin · Consultar índice de propiedad")):
+            right.get_by_role("button", name=f"Ver recorrido de {tool}").click()
+            expect(center.get_by_text(title, exact=True)).to_be_visible()
+            expect(center.get_by_role("button", name="Guardar video")).to_be_enabled()
         portals = center.get_by_role("navigation", name="Portales oficiales")
         expect(portals.get_by_role("link")).to_have_count(4)
         expect(portals.get_by_role("link", name="CBR de Santiago · Índice de propiedad")).to_be_visible()

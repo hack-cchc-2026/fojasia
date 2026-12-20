@@ -43,6 +43,7 @@ REVIEW_PORTALS = {"tgr": TGR_URL, "sii": SII_URL, "cbr": CBR_URL}
 INITIAL_TOOLS = ("sii", "tgr", "cbr")
 REVIEW_WINDOW = timedelta(minutes=15)
 STEP_WINDOW = timedelta(seconds=95)
+BROWSER_PREVIEW_WINDOW = timedelta(minutes=5)
 RESULT_STATUS = {"ok", "not_found", "manual_required", "source_unavailable", "layout_changed", "permission_required"}
 PHASES = ("portal", "form", "waiting")
 READ_INTENT = re.compile(r"\b(?:consult\w*|verific\w*|revis\w*|obt[eé]n\w*|busc\w*|solicit\w*|descarg\w*|saca\w*)\b", re.I)
@@ -204,9 +205,14 @@ class Workspace:
                      key=lambda step: step["startedAt"], default=None)
         active = latest if latest and latest["status"] == "running" else None
         with self.preview_lock:
-            value = self.previews.get(latest["attempt"]) if latest else None
-            frames = dict(value[1]) if value and value[0] > now() else {}
             instant = now()
+            journeys = {}
+            for step in state["steps"]:
+                attempt = step.get("attempt")
+                stored = self.previews.get((scope, attempt))
+                if stored and stored[0] > instant:
+                    journeys[attempt] = dict(stored[1])
+            frames = journeys.get(latest["attempt"], {}) if latest else {}
             ready = {step.get("attempt") for step in state["steps"] if step["tool"] in ("sii", "tgr")
                      and step["status"] == "ok" and self.certificates.get((scope, step.get("attempt")), (instant,))[0] > instant}
         for step in state["steps"]:
@@ -217,7 +223,7 @@ class Workspace:
         preview = frames.get(active["phase"]) if active else None
         parcel = state.get("diagnosisParcel")
         return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {
-            "preview": preview, "browserFrames": frames,
+            "preview": preview, "browserFrames": frames, "browserJourneys": journeys,
             "diagnosis": {"parcel": parcel, "checks": property_checks(state)} if parcel else None,
         }
 
@@ -284,10 +290,10 @@ class Workspace:
 
         return self.change(scope, update)
 
-    def begin(self, step, mode):
+    def begin(self, step, mode, *, phase="starting"):
         step.update(attempt=str(uuid4()), startedAt=now().isoformat(), mode=mode, status="running",
-                    phase="starting", result=None)
-        self.event(step, "starting")
+                    phase=phase, result=None)
+        self.event(step, phase)
         return step["tool"], step["attempt"]
 
     def step_action(self, scope, step_id, action, mode, request_id, *, review_attempt=None, can_review):
@@ -336,14 +342,15 @@ class Workspace:
         step["events"] = (step["events"] + [event])[-20:]
 
     def progress(self, scope, attempt, stage, preview):
-        if stage not in PHASES:
+        if stage not in ("starting", *PHASES):
             return
         with self.preview_lock:
             instant = now()
             self.previews = {key: value for key, value in self.previews.items() if value[0] > instant}
             if preview:
-                _, frames = self.previews.get(attempt, (None, {}))
-                self.previews[attempt] = (instant + STEP_WINDOW, frames | {stage: preview})
+                key = (scope, attempt)
+                _, frames = self.previews.get(key, (None, {}))
+                self.previews[key] = (instant + BROWSER_PREVIEW_WINDOW, frames | {stage: preview})
 
         def update(state):
             for step in state["steps"]:
@@ -401,7 +408,7 @@ class Workspace:
                         queued = next((item for item in state["steps"] if item["id"] == step_id
                                        and item["status"] in {"planned", "permission_required", "source_unavailable", "layout_changed"}), None)
                         if queued:
-                            return self.begin(queued, step["mode"]), remaining[index + 1:]
+                            return self.begin(queued, step["mode"], phase="between_sources"), remaining[index + 1:]
                     if state.pop("initialAssessmentPending", False):
                         add_property_status(state)
                     return None
