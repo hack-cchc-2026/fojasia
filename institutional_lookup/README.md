@@ -146,6 +146,11 @@ la verificación solicitada, agregar al permiso del expediente:
 La consulta de avalúo usa solo comuna y rol. Los campos de uso se envían
 al SII al descargar desde un expediente autorizado.
 
+Para la consulta pública, la API solicita `view_only` en el lector.
+Playwright selecciona el predio exacto y captura el PDF devuelto por el
+control oficial **Ver certificado / antecedentes**. El monto se devuelve
+aunque la vista no entregue un PDF válido.
+
 La ruta privada `/v1/lookups/tgr/contribution-debt/certificate-progress`
 puede devolver el PDF del formulario como parte del evento final. La API
 del expediente comprueba el vínculo antes de permitir la descarga temporal.

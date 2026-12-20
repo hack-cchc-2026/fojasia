@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from playwright.async_api import async_playwright
 
 from .api import create_app
-from .flows import (CATALOG, SII_PREVIEW, TGR_PREVIEW, LookupStopped, Result, check_tgr_access,
+from .flows import (CATALOG, SII_PREVIEW, SII_SIMPLE_PDF_URL, TGR_PREVIEW, LookupStopped, Result, SiiCertificateForm, check_tgr_access,
                     intercept, lookup, portal_preview, wait_for_outcome)
 
 PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
@@ -191,6 +191,30 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
             with self.subTest(year=year):
                 result = await self.run_flow("cbr-buin", "property-index", foja=9001, number=42, year=year)
                 self.assertEqual(result.status, status)
+
+    async def test_sii_public_view_returns_the_simple_pdf_without_using_the_download_form(self):
+        key = ("sii", "assessment")
+        for lot in (42, 45):
+            with self.subTest(lot=lot):
+                documents, requests = [], []
+
+                async def progress(stage, preview):
+                    pass
+
+                async def record(route, flow, mode):
+                    if route.request.method == "POST":
+                        requests.append(route.request.url)
+                    await intercept(route, flow, mode)
+
+                form = SiiCertificateForm.model_validate(PARCEL | {"lot": lot, "view_only": True})
+                with patch("institutional_lookup.flows.intercept", record):
+                    result = await lookup(key, form, "fixture", progress=progress, receive_certificate=documents.append)
+                self.assertEqual((result.status, result.amount_clp), ("ok", 12_345_678))
+                self.assertEqual(requests, [SII_SIMPLE_PDF_URL])
+                if lot == 42:
+                    self.assertEqual(documents, [b64decode(Path(__file__).with_name("fixtures").joinpath("sii-simple-pdf.b64").read_bytes())])
+                else:
+                    self.assertEqual(documents, [])
 
     async def test_tgr_confirms_the_pdf_marker_without_exporting_the_payload(self):
         found = await self.run_flow("tgr", "contribution-debt", region=13, **PARCEL)
