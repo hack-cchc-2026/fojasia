@@ -660,6 +660,21 @@ minutos en memoria. La descarga comprueba de nuevo el vínculo y se sirve
 como adjunto privado. Si el portal exige verificación, el plan muestra
 **Revisión asistida** y enlaza la fuente oficial.
 
+LangGraph decide el siguiente paso según lo observado por el lector. Si
+TGR muestra el certificado y ofrece una copia por correo, el panel central
+muestra **Abrir TGR para solicitar la copia** cuando el lector carece del PDF.
+El operador controla el destinatario y el envío en TGR. La vista y el
+historial muestran el estado de la lectura y el próximo paso. Las capturas
+del recorrido usan vistas sanitizadas.
+
+Para reproducir los casos de PDF, visor con opción de correo, rol ausente
+y verificación requerida, ejecuta el lector con portales ficticios:
+
+```sh
+FIA054_BROWSER_TESTS=1 python -B -m unittest -v institutional_lookup.test_lookup
+PYTHONPATH=platform python -B -m unittest -v runtime.test_case_agent
+```
+
 El operador puede vincular al expediente el recibo sanitizado de FIA-054.
 El registro guarda hora, versión del flujo y estado. Una respuesta
 confirmada permite citar la disponibilidad del certificado.

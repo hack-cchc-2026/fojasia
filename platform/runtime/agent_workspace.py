@@ -451,7 +451,7 @@ class Workspace:
                         status = "source_unavailable"
                     safe = {key: result[key] for key in (
                         "observedAt", "sourceUrl", "flowVersion", "amountClp", "period", "certificateAvailable", "evidenceVersion",
-                        "reviewReason",
+                        "reviewReason", "certificateEmailOffered", "nextAction",
                     ) if key in result}
                     step.update(status=status, phase=None, result=safe | {"status": status})
                     self.event(step, status)
@@ -466,6 +466,12 @@ class Workspace:
                     if tgr_search_pending(step):
                         add_message(state, "agent", "TGR · Esperando que presiones Buscar en el portal oficial.")
                         return None
+                    if step["tool"] == "tgr" and status == "ok":
+                        outcome = {
+                            "download_pdf": "FojasIA recibió una copia temporal. Puedes descargarla desde el panel central.",
+                            "use_official_email": "El certificado está visible en TGR. Puedes pedir una copia por correo en el portal oficial.",
+                            "view_official_certificate": "El certificado está visible en TGR. Abre el portal oficial para revisarlo.",
+                        }.get(safe.get("nextAction"), outcome)
                     add_message(state, "agent", f"{step['institution']} · {outcome}")
                     for index, step_id in enumerate(remaining):
                         queued = next((item for item in state["steps"] if item["id"] == step_id

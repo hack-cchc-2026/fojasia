@@ -873,7 +873,9 @@ class NavigationTest(unittest.TestCase):
             requests.append(route.request.post_data_json)
             if len(requests) == 1:
                 step.pop("review")
-                step.update(status="ok", result={"status": "ok"}, events=[{"stage": "review_confirmed"}])
+                step.update(status="ok", result={"status": "ok", "certificateAvailable": True,
+                                                 "certificateEmailOffered": True, "nextAction": "use_official_email"},
+                            events=[{"stage": "review_confirmed"}])
                 state.update(revision=2)
             route.fulfill(json=state)
 
@@ -891,13 +893,33 @@ class NavigationTest(unittest.TestCase):
         self.page.reload()
         plan.get_by_role("button", name="Confirmar revisión y volver a consultar").click()
         expect(plan.get_by_text("Revisión confirmada por la cuenta")).to_be_visible()
+        center = self.page.get_by_role("region", name="Interacción del agente")
+        expect(center.get_by_text("Certificado visible en TGR.", exact=False)).to_be_visible()
+        expect(center.get_by_role("link", name="Abrir TGR para solicitar la copia")).to_have_attribute(
+            "href", review["sourceUrl"])
+        expect(center.get_by_role("button", name="Descargar certificado TGR")).to_have_count(0)
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0].keys(), {"action", "attemptId", "requestId"})
         self.assertEqual((requests[0]["action"], requests[0]["attemptId"]), ("confirm_review", attempt))
 
+        step.update(certificateReady=True)
+        step["result"]["nextAction"] = "download_pdf"
+        state.update(revision=3)
+        self.page.reload()
+        expect(center.get_by_text("PDF recibido", exact=False)).to_be_visible()
+        expect(center.get_by_role("button", name="Descargar certificado TGR")).to_be_visible()
+        expect(center.get_by_role("link", name="Abrir TGR para solicitar la copia")).to_have_count(0)
+
+        step.pop("certificateReady")
+        state.update(revision=4)
+        self.page.reload()
+        expect(center.get_by_text("La copia temporal venció o ya no está disponible.")).to_be_visible()
+        expect(center.get_by_role("button", name="Obtener nueva copia TGR")).to_be_visible()
+        expect(center.get_by_role("link", name="Abrir TGR para solicitar la copia")).to_have_count(0)
+
         review.update(expired=True, nextStep="Inicia una nueva consulta desde FojasIA.")
         step.update(status="manual_required", review=review, events=[{"stage": "manual_required"}])
-        state.update(revision=3)
+        state.update(revision=5)
         self.page.reload()
         expect(plan.get_by_text("La confirmación anterior venció.")).to_be_visible()
         expect(plan.get_by_role("button", name="Confirmar revisión y volver a consultar")).to_have_count(0)

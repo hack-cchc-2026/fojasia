@@ -13,7 +13,7 @@ from institutional_lookup.api import create_app
 from . import browser_lookup
 from .browser_lookup import (AssessmentQuery, PublicParcelCache, assessment_with_progress, authorized_case_assessment, authorized_parcel,
                              authorized_tgr_parcel, fixture_lookup, live_assessment,
-                             live_tgr_certificate, public_parcel)
+                             live_tgr_certificate, public_parcel, tgr_with_progress)
 from .case_agent import build_agent
 from .tgr_evidence import OFFICIAL_URL
 from .test_workflow_plan import CASE, DOCUMENT, HIT, NOW
@@ -197,6 +197,9 @@ class CaseAgentTests(unittest.TestCase):
         for changes, expected, available in (
             ({}, "ok", True),
             ({"status": "manual_required", "certificate_available": None}, "manual_required", None),
+            ({"status": "manual_required", "certificate_available": None, "certificate_email_offered": True},
+             "source_unavailable", None),
+            ({"certificate_email_offered": "true"}, "source_unavailable", None),
             ({"certificate_available": None}, "source_unavailable", None),
             ({"mode": "fixture"}, "source_unavailable", None),
             ({"source_url": "https://example.invalid"}, "source_unavailable", None),
@@ -208,10 +211,32 @@ class CaseAgentTests(unittest.TestCase):
                 self.assertIs(result["certificateAvailable"], available)
                 self.assertEqual(result["sourceUrl"], OFFICIAL_URL)
                 self.assertNotIn("commune", result)
+                if expected == "manual_required":
+                    self.assertEqual(result["nextAction"], "review_official_portal")
         method, path, body, headers = connection.request.call_args.args
         self.assertEqual((method, path), ("POST", "/v1/lookups/tgr/contribution-debt"))
         self.assertEqual(json.loads(body), {"mode": "live", "fields": parcel})
         self.assertEqual(headers["Authorization"], "Bearer service-token")
+        retrieve.assert_not_called()
+
+    def test_tgr_graph_routes_a_real_fixture_pdf_and_the_official_email_option(self):
+        parcel = {"region": 13, "commune": "El Bosque", "block": 9001, "lot": 42}
+        retrieve = Mock()
+        with lookup_service() as connect:
+            def read(fields, progress):
+                return tgr_with_progress("a" * 40, fields, progress, mode="fixture",
+                                         connect=connect, certificate=True)
+
+            agent = build_agent(retrieve, Mock(), read_tgr=read)
+            for lot, action in ((42, "download_pdf"), (44, "use_official_email"), (43, None)):
+                with self.subTest(lot=lot):
+                    progress = Mock()
+                    result = agent("tgr", case=CASE, parcel=parcel | {"lot": lot}, progress=progress)
+                    self.assertEqual(result.get("nextAction"), action)
+                    self.assertEqual("certificate" in result, lot == 42)
+                    self.assertEqual(result.get("certificateEmailOffered"), lot == 44)
+                    self.assertEqual([event.args[0] for event in progress.call_args_list],
+                                     ["portal", "form", "waiting"])
         retrieve.assert_not_called()
 
     def test_proposal_skips_retrieval_without_a_document_and_leaves_approval_to_backend(self):

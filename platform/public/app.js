@@ -1033,17 +1033,35 @@
     const result = step.result;
     const handoff = santiagoPortal(result?.sourceUrl);
     if (handoff) return `<p><a href="${handoff.url}" target="_blank" rel="noopener noreferrer">${handoff.label}</a></p>`;
-    return `${result?.certificateAvailable === true && result.documentOrigin !== "user_upload" ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
-      ${step.tool === "tgr" && step.certificateReady ? `<div class="rowflex wrap gap">
-        ${button("Abrir PDF de TGR", "conversation-open-certificate", false, step.id)}
-        ${button("Descargar certificado TGR", "conversation-certificate", false, step.id)}
-        </div>` : ""}
-      ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady && result.documentOrigin !== "user_upload"
-        ? button("Obtener nueva copia TGR", "conversation-execute", false, step.id) : ""}
+    return `${step.tool === "tgr" && step.status === "ok" ? renderTgrDelivery(step) : ""}
       ${step.tool === "cbr" && step.status === "ok" ? "<p>El índice confirmó una coincidencia para la inscripción autorizada.</p>" : ""}
       ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
       ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
       ${detail || workspaceNext[step.status] ? `<p>${escape(detail || workspaceNext[step.status])}</p>` : ""}`;
+  }
+
+  function renderTgrDelivery(step) {
+    const result = step.result;
+    if (step.certificateReady) {
+      return `${result.documentOrigin === "user_upload" ? "" : "<p>PDF recibido · Copia temporal disponible.</p>"}
+        <div class="rowflex wrap gap">
+          ${button("Abrir PDF de TGR", "conversation-open-certificate", false, step.id)}
+          ${button("Descargar certificado TGR", "conversation-certificate", false, step.id)}
+        </div>`;
+    }
+    if (result.documentOrigin === "user_upload") return "";
+    const pdfExpired = result.nextAction === "download_pdf";
+    const emailOffered = !pdfExpired && (result.nextAction === "use_official_email" || result.certificateEmailOffered === true);
+    if (emailOffered || result.nextAction === "view_official_certificate") {
+      const detail = emailOffered ? "El portal ofrece enviarte una copia por correo." : "Puedes revisar el documento en el portal oficial.";
+      const label = emailOffered ? "Abrir TGR para solicitar la copia" : "Abrir certificado en TGR";
+      return `<p>Certificado visible en TGR. ${detail}</p>
+        <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    }
+    const detail = pdfExpired ? "La copia temporal venció o ya no está disponible."
+      : result.certificateAvailable === true ? "El portal confirmó la disponibilidad del certificado." : "";
+    return `${detail ? `<p>${detail}</p>` : ""}
+      ${button("Obtener nueva copia TGR", "conversation-execute", false, step.id)}`;
   }
 
   function tgrSearchPending(result) {

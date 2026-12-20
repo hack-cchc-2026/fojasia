@@ -14,12 +14,28 @@ document.querySelector('#region').onchange = () => {
 };
 document.querySelector('#buscar').onclick = () => {
   const result = document.querySelector('#results');
+  const lot = document.querySelector('#subRol').value;
   if (document.querySelector('#comuna').value === '999' &&
       document.querySelector('#rol').value === '9001' &&
-      document.querySelector('#subRol').value === '42') {
+      ['42', '44', '45'].includes(lot)) {
     // PDF sintético para verificar la descarga privada del recorrido.
     const marker = document.createElement('object');
     marker.data = 'data:application/pdf;base64,JVBERi0xLjQKJSBGT0pBU0lBLVNZTlRIRVRJQwoxIDAgb2JqCjw8IC9UeXBlIC9DYXRhbG9nIC9QYWdlcyAyIDAgUiA+PgplbmRvYmoKMiAwIG9iago8PCAvVHlwZSAvUGFnZXMgL0tpZHMgWzMgMCBSXSAvQ291bnQgMSA+PgplbmRvYmoKMyAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDUgMCBSID4+ID4+IC9Db250ZW50cyA0IDAgUiA+PgplbmRvYmoKNCAwIG9iago8PCAvTGVuZ3RoIDY4ID4+CnN0cmVhbQpCVCAvRjEgMTIgVGYgNTAgNzMwIFRkIChGT0pBU0lBIFNZTlRIRVRJQyBQUkUgLSBOTyBSRUFMIERBVEEpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAyOSAwMDAwMCBuIAowMDAwMDAwMDc4IDAwMDAwIG4gCjAwMDAwMDAxMzUgMDAwMDAgbiAKMDAwMDAwMDI2MSAwMDAwMCBuIAowMDAwMDAwMzc4IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDQ4CiUlRU9GCg==';
+    if (lot !== '42') {
+      result.innerHTML = '<form method="post"><label>Para recibir copia de este certificado por e-mail ' +
+        '<input type="email" name="recipient" placeholder="E-mail de destino"></label>' +
+        '<button type="submit">Enviar</button></form>';
+      marker.type = 'application/pdf';
+      if (lot === '44') {
+        const data = Uint8Array.from(atob(marker.data.split(',')[1]), value => value.charCodeAt(0));
+        marker.data = URL.createObjectURL(new Blob([data], {type: marker.type}));
+      } else {
+        marker.data = 'https://example.invalid/otro-documento.pdf';
+        const message = document.createElement('p');
+        message.textContent = 'No se encontró el rol';
+        result.append(message);
+      }
+    }
     result.append(marker);
   } else {
     result.textContent = 'No se encontró el rol';
