@@ -230,6 +230,7 @@
   let publicRegistry = null;
   let assessment = null;
   let assessmentNavigation = null;
+  let assessmentPdf = null;
   let contributionNavigation = null;
   let contribution = null;
   let publicBrowserTool = "sii";
@@ -326,6 +327,7 @@
   }
 
   const institutionalTimeout = 75_000;
+  const siiToTgrDelay = 5_000;
 
   async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true, accept = "application/json"} = {}) {
     const headers = {Accept: accept};
@@ -523,7 +525,7 @@
 
   function consultPropertyStatus(parcel, region) {
     Object.assign(publicParcel, parcel);
-    assessmentQuery = parcel;
+    assessmentQuery = {...parcel, region};
     publicRegistry = propertyRegistry(region, parcel.commune);
     assessment = null;
     assessmentNavigation = null;
@@ -534,7 +536,7 @@
     void perform(async () => {
       if (showingCaseConversation()) {
         if (diagnosisRequest?.role !== parcel.role || diagnosisRequest?.commune !== parcel.commune) {
-          diagnosisRequest = {...parcel, requestId: crypto.randomUUID()};
+          diagnosisRequest = {...parcel, requestId: crypto.randomUUID(), assistTgr: true};
         }
         try {
           conversationState = await (await api(route + "/conversacion/diagnostico", {
@@ -558,17 +560,21 @@
       } finally {
         assessmentNavigation.running = false;
       }
-      contributionNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+      contributionNavigation = {phase: "after_assessment", frames: {}, stages: [], running: false};
+      updateBrowserPane();
+      await new Promise(resolve => setTimeout(resolve, siiToTgrDelay));
+      Object.assign(contributionNavigation, {phase: "starting", running: true});
       publicBrowserTool = "tgr";
       updateBrowserPane();
       try {
-        contribution = await consultPublicSource("/contribuciones-publicas",
-          {...parcel, region: Number(region)}, contributionNavigation);
+        const result = await consultPublicSource("/contribuciones-publicas",
+          {...parcel, region: Number(region), prepareOnly: true}, contributionNavigation);
+        const reviewReason = result.reviewReason === "awaiting_search" ? "awaiting_search" : "open_portal";
+        contribution = {...result, status: "manual_required", reviewReason, certificateAvailable: null};
       } catch {
-        contribution = {status: "source_unavailable"};
+        contribution = {status: "manual_required", reviewReason: "open_portal"};
       } finally {
         contributionNavigation.running = false;
-        if (!contributionNavigation.stages.length) publicBrowserTool = "sii";
       }
     });
   }
