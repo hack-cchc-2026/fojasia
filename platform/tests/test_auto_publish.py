@@ -28,6 +28,7 @@ PULL = {
 ASSETS = {name: b"fixture" for name in deploy.ASSETS}
 ASSETS["index.html"] = deploy.MARKER
 ASSETS["logo.webp"] = b"RIFF\x04\x00\x00\x00WEBP"
+ASSETS["favicon.png"] = b"\x89PNG\r\n\x1a\n"
 ASSETS["copia-sintetica.pdf"] = b"%PDF-fixture"
 ASSETS["portada-predial.jpg"] = b"\xff\xd8\xff-fixture"
 ASSETS["video-proceso.mp4"] = b"\x00\x00\x00\x20ftypisom"
@@ -70,6 +71,7 @@ class PublishTest(unittest.TestCase):
         self.assertIn("PR #42", html)
         self.assertEqual((self.current / "portada-predial.jpg").read_bytes(), ASSETS["portada-predial.jpg"])
         self.assertEqual((self.current / "logo.webp").read_bytes(), ASSETS["logo.webp"])
+        self.assertEqual((self.current / "favicon.png").read_bytes(), ASSETS["favicon.png"])
         self.assertNotIn("Vista local", html)
         deploy.publish_latest(self.frontend)
         self.assertEqual(self.fetch.call_count, len(deploy.ASSETS))
@@ -112,7 +114,8 @@ class PublishTest(unittest.TestCase):
         self.https.assert_not_called()
 
     def test_invalid_image_cannot_replace_the_current_release(self):
-        for asset, error in (("portada-predial.jpg", "JPEG inválida"), ("logo.webp", "WebP inválido")):
+        for asset, error in (("portada-predial.jpg", "JPEG inválida"), ("logo.webp", "WebP inválido"),
+                             ("favicon.png", "PNG inválido")):
             with self.subTest(asset=asset), patch.dict(ASSETS, {asset: b"invalid image"}):
                 with self.assertRaisesRegex(ValueError, error):
                     deploy.publish_latest(self.frontend)
