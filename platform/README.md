@@ -162,6 +162,15 @@ que incluyen la vista de Agente en escritorio y móvil.
 [CI de main](https://github.com/hack-cchc-2026/fojasia/actions/runs/50541685021) ·
 [Evidencia de publicación y prueba HTTPS](https://github.com/hack-cchc-2026/fojasia/issues/210).
 
+El diagnóstico de Agente deriva al índice del [CBR de Santiago] para las
+comunas de su jurisdicción. En La Florida, ofrece primero el enlace de
+[jurisdicción] para verificar el límite de Diego Portales. Buin y Paine
+siguen con su conservador. En Santiago, la inscripción queda pendiente
+de revisión en el portal oficial.
+
+[CBR de Santiago]: https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad
+[jurisdicción]: https://www.conservador.cl/informacion/acerca/jurisdiccion
+
 ## Ensayar el servicio integrado
 
 ```sh

@@ -369,6 +369,28 @@ class NavigationTest(unittest.TestCase):
             expect(self.page.get_by_text(expected, exact=False)).to_be_visible()
             expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
 
+    def test_guided_status_selects_the_cbr_by_commune(self):
+        self.page.route("**/v1/cn-00/avaluo-publico",
+                        lambda route: route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 100}))
+        self.page.goto(self.base + "#agente")
+        self.page.get_by_label("Rol predial").fill("456-78")
+        report = self.page.get_by_role("region", name="Estado de la propiedad")
+        for commune, region, label, url in (
+            ("Providencia", "13", "CBR de Santiago · Índice de propiedad",
+             "https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad"),
+            ("Paine", "13", "CBR Buin–Paine · Índice de propiedad",
+             "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"),
+            ("La Florida", "13", "CBR de Santiago · Verificar jurisdicción",
+             "https://www.conservador.cl/informacion/acerca/jurisdiccion"),
+        ):
+            self.select_commune(commune, region)
+            self.page.get_by_role("button", name="Consultar con el agente").click()
+            expect(report.get_by_role("link", name=label)).to_have_attribute("href", url)
+        self.select_commune("Rancagua", "06")
+        self.page.get_by_role("button", name="Consultar con el agente").click()
+        expect(report.get_by_text("Verifica qué conservador corresponde a la comuna.")).to_be_visible()
+        expect(report.get_by_role("link", name="CBR de Santiago", exact=False)).to_have_count(0)
+
     def test_public_guided_status_uses_only_sii_and_explains_pending_sources(self):
         requests = []
 
@@ -674,7 +696,9 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_text("El índice pide revisión asistida.")).to_be_visible()
         expect(center.get_by_text("Deuda de contribuciones por verificar", exact=False)).to_be_visible()
         expect(right.get_by_text("Plan 1 · 2 de 3 completados")).to_be_visible()
-        expect(center.get_by_role("navigation", name="Portales oficiales").get_by_role("link")).to_have_count(3)
+        portals = center.get_by_role("navigation", name="Portales oficiales")
+        expect(portals.get_by_role("link")).to_have_count(4)
+        expect(portals.get_by_role("link", name="CBR de Santiago · Índice de propiedad")).to_be_visible()
         self.page.reload()
         expect(center.get_by_role("region", name="Estado de la propiedad")).to_be_visible()
         with self.page.expect_download() as event:

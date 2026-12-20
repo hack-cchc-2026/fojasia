@@ -148,6 +148,37 @@ class WorkspacePostgresTest(TestCase):
             tgr.assert_not_called()
             cbr.assert_not_called()
 
+    def test_santiago_diagnosis_offers_the_registry_handoff(self):
+        route = "/v1/cn-00/conversacion"
+        headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}
+        load_secret = server.load_secret
+        parcel = {"commune": "PROVIDENCIA", "block": 9001, "lot": 42}
+        reader = {
+            "status": "ok", "mode": "live", "sourceUrl": agent_workspace.REVIEW_PORTALS["sii"],
+            "amountClp": 123, "flowVersion": "2", "observedAt": "2026-12-19T19:00:00+00:00",
+        }
+        with patch.dict(environ, {"FOJASIA_LOOKUP_FIXTURE": "0"}), patch.object(
+            server, "authorized_case_assessment", return_value=parcel
+        ), patch.object(server, "assessment_with_progress", return_value=reader), patch.object(
+            server, "record_source_observation", return_value=1
+        ), patch.object(server, "cbr_with_progress") as buin, TestClient(server.create_demo_app()) as client:
+            body = {"role": "9001-42", "commune": "Providencia", "requestId": str(uuid4())}
+            def config(name):
+                if name == "sii-assessment-token":
+                    return "fixture-reader-token"
+                return "[]" if name.endswith("-case-access.json") else load_secret(name)
+
+            with patch.object(server, "load_secret", side_effect=config):
+                response = client.post(f"{route}/diagnostico", headers=headers, json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            state = client.get(route, headers=headers).json()
+            step = next(item for item in state["steps"] if item["tool"] == "cbr")
+            self.assertEqual(step["institution"], "CBR de Santiago")
+            self.assertEqual(step["status"], "manual_required")
+            self.assertEqual(step["result"]["sourceUrl"], agent_workspace.SANTIAGO_CBR_URL)
+            self.assertNotIn("review", step)
+            buin.assert_not_called()
+
     def test_public_assessment_stream_preserves_cache_and_uses_only_the_requested_parcel(self):
         route = "/v1/cn-00/avaluo-publico"
         query = {"commune": "Comuna de prueba", "role": "123-45"}
