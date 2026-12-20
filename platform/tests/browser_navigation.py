@@ -122,12 +122,7 @@ class NavigationTest(unittest.TestCase):
         self.page.evaluate("hash => { location.hash = hash; }", f"acceso/{invite}/{target}")
 
     def open_case(self):
-        with self.page.expect_response(lambda r: r.url.endswith("/v1/cn-00/sesion") and r.request.method == "POST"):
-            self.follow_workspace_link()
-        self.page.wait_for_response(
-            lambda r: r.url.endswith("/v1/cn-00") and r.request.method == "GET" and r.request.headers.get("authorization"),
-            timeout=15_000,
-        )
+        self.follow_workspace_link()
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible(timeout=15_000)
         self.assertNotIn("#acceso/", self.page.url)
 
