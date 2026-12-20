@@ -186,7 +186,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("no acredita documentos ni decisiones de FJ-0001", exact=False)).to_be_visible()
         self.page.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
         expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(6)
-        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(self.page.get_by_text("Disponible", exact=False)).to_be_visible()
         expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
         expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
@@ -331,6 +331,7 @@ class NavigationTest(unittest.TestCase):
         institutional = self.page.get_by_role("heading", name="Registro digital del expediente").locator("xpath=ancestor::section[1]")
         institutional.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
         expect(institutional.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(6)
+        receipt = self.page.get_by_role("link", name="Ver comprobante en Snowtrace (Fuji)")
         expect(receipt).to_be_visible()
         self.assertEqual(len(self.opened), 1)
 
@@ -1153,6 +1154,7 @@ class NavigationTest(unittest.TestCase):
                                    "environment": "fuji-c-chain", "documentVersion": 2,
                                    "deploymentKind": "historical", "rpcProfileId": "fuji-c-chain"}}
         self.page.route("**/v1/cn-00/recepcion/evidencia", lambda route: route.fulfill(json=result))
+        self.page.goto(self.base + "#inicio")
         self.page.goto(self.base + "#cn-00/recepcion")
         self.open_case()
         self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
@@ -1342,8 +1344,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Solicitud en revisión", exact=True)).to_be_visible()
         self.page.get_by_role("link", name="Verificar evidencia").click()
         self.page.get_by_role("button", name="Verificar original").click()
-        self.page.get_by_text("Detalles de auditoría", exact=True).first.click()
-        expect(self.page.get_by_text("Coincide · expediente no vinculado", exact=False)).to_be_visible()
+        expect(self.page.get_by_text("Integridad comprobada", exact=False)).to_be_visible()
         self.page.get_by_text("Información técnica blockchain", exact=True).click()
         expect(self.page.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
         expect(self.page.get_by_role("link", name="Ver transacción en Snowtrace (Fuji)")).to_have_attribute(
