@@ -122,7 +122,12 @@ class NavigationTest(unittest.TestCase):
         self.page.evaluate("hash => { location.hash = hash; }", f"acceso/{invite}/{target}")
 
     def open_case(self):
-        self.follow_workspace_link()
+        with self.page.expect_response(lambda r: r.url.endswith("/v1/cn-00/sesion") and r.request.method == "POST"):
+            self.follow_workspace_link()
+        self.page.wait_for_response(
+            lambda r: r.url.endswith("/v1/cn-00") and r.request.method == "GET" and r.request.headers.get("authorization"),
+            timeout=15_000,
+        )
         expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible(timeout=15_000)
         self.assertNotIn("#acceso/", self.page.url)
 
@@ -185,7 +190,7 @@ class NavigationTest(unittest.TestCase):
         self.page.get_by_text("Infraestructura de red (técnico)", exact=True).click()
         expect(self.page.get_by_text("no acredita documentos ni decisiones de FJ-0001", exact=False)).to_be_visible()
         self.page.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
-        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
+        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(6)
         expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
@@ -330,7 +335,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="Verificar evidencia")).to_be_visible()
         institutional = self.page.get_by_role("heading", name="Registro digital del expediente").locator("xpath=ancestor::section[1]")
         institutional.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
-        expect(institutional.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
+        expect(institutional.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(6)
         expect(receipt).to_be_visible()
         self.assertEqual(len(self.opened), 1)
 
@@ -1342,6 +1347,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("Solicitud en revisión", exact=True)).to_be_visible()
         self.page.get_by_role("link", name="Verificar evidencia").click()
         self.page.get_by_role("button", name="Verificar original").click()
+        self.page.get_by_text("Detalles de auditoría", exact=True).first.click()
         expect(self.page.get_by_text("Coincide · expediente no vinculado", exact=False)).to_be_visible()
         self.page.get_by_text("Información técnica blockchain", exact=True).click()
         expect(self.page.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
