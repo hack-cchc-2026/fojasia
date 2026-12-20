@@ -22,7 +22,7 @@ FRONTEND = Path("/var/lib/fojasia/frontend")
 LOCK = Path("/run/lock/fojasia-frontend-publish.lock")
 ASSETS = (
     "index.html", "app.js", "delivery.js", "styles.css",
-    "logo.webp", "copia-sintetica.pdf", "portada-predial.jpg", "video-proceso.mp4",
+    "logo.webp", "favicon.png", "copia-sintetica.pdf", "portada-predial.jpg", "video-proceso.mp4",
 )
 LIMIT = 2 * 1024 * 1024
 MARKER = b"<!-- FOJASIA_RELEASE -->Vista local<!-- /FOJASIA_RELEASE -->"
@@ -92,6 +92,8 @@ def validate_assets(assets):
     logo = assets["logo.webp"]
     if not logo.startswith(b"RIFF") or logo[8:12] != b"WEBP":
         raise ValueError("Logo WebP inválido")
+    if not assets["favicon.png"].startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("Favicon PNG inválido")
     if not assets["portada-predial.jpg"].startswith(b"\xff\xd8\xff"):
         raise ValueError("Portada predial JPEG inválida")
     if assets["video-proceso.mp4"][4:8] != b"ftyp":
