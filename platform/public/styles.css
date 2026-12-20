@@ -87,6 +87,26 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .app-main form .btn{margin-top:.8rem}
 .app-main code{overflow-wrap:anywhere}
 .product-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,25%);align-items:start;gap:clamp(1rem,3vw,2rem)}
+.product-grid.product-grid-single{grid-template-columns:minmax(0,1fr)}
+.product-stack-full{max-width:52rem}
+.trust-card-horizontal .trust-card-row{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:1rem 1.25rem}
+.trust-card-horizontal h3{margin:.15rem 0 .45rem;color:var(--navy)}
+.trust-card-status{margin:.35rem 0;color:var(--fg)}
+.trust-card-disclaimer{margin:.55rem 0 0;color:var(--muted);font-size:.875rem;line-height:1.45}
+.trust-card-actions{align-items:center}
+.trust-technical-panel{margin-top:.85rem}
+.contract-explorer-block{margin:1rem 0 0;padding-top:.75rem;border-top:1px solid var(--border)}
+.contract-explorer-block h4{margin:0 0 .5rem;font-size:1rem}
+.contract-explorer-list{list-style:none;margin:0;padding:0;display:grid;gap:.85rem}
+.contract-explorer-item{margin:0;padding:.65rem .75rem;background:var(--surface-muted, #f4f7fb);border-radius:var(--r-md)}
+.contract-explorer-heading{margin:0 0 .35rem;font-size:.9rem}
+.contract-explorer-technical{font-weight:400;color:var(--text-muted, #5a6472)}
+.contract-explorer-address{margin:0 0 .5rem;font-size:.8rem;word-break:break-all}
+.contract-explorer-link{font-size:.85rem}
+.property-antecedents .property-antecedent-nodes{margin-top:.75rem}
+@media (min-width:761px){
+  .property-antecedents .property-antecedent-nodes{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+}
 .product-stack{display:grid;align-content:start;gap:1rem;min-width:0}
 .product-intro h2{color:var(--navy);font-size:clamp(1.8rem,4vw,3.25rem);font-weight:750;letter-spacing:-.045em;text-wrap:balance}
 .product-intro p{max-width:42rem;margin:.4rem 0 0;color:var(--muted)}
@@ -134,21 +154,13 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 .agent-browser{overflow:hidden;border:1px solid var(--border-strong);border-radius:var(--r-lg);background:var(--surface)}
 .agent-browser-toolbar{padding:.6rem .8rem;background:var(--surface-2);border-bottom:1px solid var(--border)}
 .agent-browser-toolbar p{margin:0}
-.agent-browser-toolbar h4{margin:0}
-.agent-browser-entry{border-top:1px solid var(--border);scroll-margin-top:9rem}
 .agent-browser-source{font-weight:700}
 .agent-browser-address{color:var(--muted);font-size:.75rem}
-.agent-browser-screen{background:var(--surface);padding:.7rem .85rem}
-.agent-browser-with-preview{min-height:clamp(13rem,28vw,24rem)}
+.agent-browser-screen{min-height:clamp(13rem,28vw,24rem);background:var(--surface);padding:.7rem .85rem}
 .agent-browser-status{margin:0 0 .55rem;font-size:.875rem;font-weight:650;color:var(--brand)}
-.agent-browser-placeholder{margin:.55rem 0;color:var(--muted)}
-.agent-browser-stages{margin:0 0 .65rem;padding-left:1.15rem;font-size:.875rem}
+.agent-browser-placeholder{margin:2.5rem auto;text-align:center;color:var(--muted);max-width:30ch}
 .agent-preview{display:block;width:100%;height:auto;border:1px solid var(--border);border-radius:var(--r-md)}
 .agent-browser-history{display:flex;flex-wrap:wrap;gap:.4rem;padding:.5rem .8rem;border-top:1px solid var(--border)}
-.agent-browser-result{padding:.6rem .85rem;border-top:1px solid var(--border);background:var(--brand-lighter)}
-.agent-browser-result p{margin:.25rem 0}
-.agent-browser-result .assessment-result{margin:0;padding:0}
-.agent-certificate-preview iframe{display:block;width:100%;height:clamp(20rem,55vh,38rem);margin:.6rem 0;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
 .agent-browser-history button{padding:.25rem .65rem;border:1px solid var(--border-strong);border-radius:var(--r-full);background:var(--surface);color:var(--fg);font-size:.82rem}
 .agent-browser-history button[aria-pressed="true"]{background:var(--brand);color:white}
 .agent-plan-progress{display:block;width:100%;height:.55rem;accent-color:var(--brand)}
@@ -310,4 +322,59 @@ details.log summary{cursor:pointer;font-weight:500;min-height:44px;display:flex;
   .toasts{left:1rem;right:1rem}.toast{min-width:0;max-width:none}
   nav.stepnav{padding-left:1rem;padding-right:1rem}
 }
+/* FIA234 — piloto CN-00: encabezado sticky más compacto sin perder QR/WhatsApp */
+html:has(#app > header nav.stepnav){scroll-padding-top:10.25rem}
+#app > header:has(.app-controls) .app-header{padding-block:.4rem}
+#app > header:has(nav.stepnav) .app-header{padding-block:.3rem;gap:.35rem .75rem;align-items:center}
+#app > header:has(nav.stepnav) h1{font-size:1.1rem}
+#app > header:has(nav.stepnav) .brand-link .sub{font-size:.6rem;letter-spacing:.22em}
+#app > header:has(nav.stepnav) .product-menu a{min-height:40px;padding:.28rem .6rem;font-size:.875rem}
+#app > header:has(nav.stepnav) .header-contact{align-self:center;gap:.4rem}
+/* ≥88px mantiene ~0,79× el QR nativo 111px (Model 2 / nivel Q) — escaneo cercano sin perder compactación */
+#app > header:has(nav.stepnav) .demo-qr canvas:not([hidden]){width:88px;height:88px}
+#app > header:has(nav.stepnav) .app-controls{padding-block:.3rem;gap:.5rem;align-items:center}
+#app > header:has(nav.stepnav) .scenario-control{flex-direction:row;align-items:center;gap:.45rem}
+#app > header:has(nav.stepnav) .scenario-control span{text-transform:none;letter-spacing:0;font-size:.8125rem;white-space:nowrap}
+#app > header:has(nav.stepnav) select.ctl{min-height:40px;min-width:8.75rem;padding:.35rem .65rem}
+#app > header:has(nav.stepnav) .app-controls .btn{min-height:40px;padding:.35rem .75rem;font-size:.875rem}
+#app > header:has(nav.stepnav) nav.stepnav{padding:.3rem 1rem;border-top-width:2px}
+#app > header:has(nav.stepnav) .stepper{gap:.35rem}
+#app > header:has(nav.stepnav) .stepper :is(button,a){min-height:40px;padding:.32rem .55rem;font-size:.8125rem;border-radius:var(--r-md)}
+#app > header:has(nav.stepnav) + main .page-title,#app > header:has(nav.stepnav) + main .case-banner{scroll-margin-top:10.25rem}
+@media (max-height:720px){
+  html:has(#app > header nav.stepnav){scroll-padding-top:8.75rem}
+  #app > header:has(nav.stepnav) + main .page-title,#app > header:has(nav.stepnav) + main .case-banner{scroll-margin-top:8.75rem}
+  #app > header:has(nav.stepnav) .demo-qr canvas:not([hidden]){width:74px;height:74px}
+  #app > header:has(nav.stepnav) .app-header{padding-block:.25rem}
+  #app > header:has(nav.stepnav) nav.stepnav{padding-block:.25rem}
+}
+@media (max-height:720px) and (min-width:641px){
+  #app > header:has(nav.stepnav) .stepper{display:flex;flex-wrap:nowrap}
+}
+.pilot-evidence-list{list-style:none;margin:0;padding:0;display:grid;gap:.75rem}
+.pilot-evidence-item{padding:.75rem 0;border-top:1px solid var(--border)}
+.pilot-evidence-item:first-child{border-top:0;padding-top:0}
+.pilot-evidence-inventory .proof-list{margin-top:.45rem}
+.pilot-evidence-inventory .btn{margin-top:.5rem}
+/* FIA207/FIA080 — resumen blockchain en lenguaje claro */
+.blockchain-overview{display:grid;gap:.65rem;margin-top:.5rem}
+.blockchain-dimension{padding:.85rem 1rem;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface-2)}
+.blockchain-title{margin:0;font-size:1rem;font-weight:700;color:var(--navy)}
+.blockchain-lead{margin:.45rem 0 .35rem;color:var(--muted);font-size:.875rem}
+.blockchain-next{margin:.2rem 0 .45rem;font-size:.875rem;color:var(--fg)}
+.blockchain-summary{margin:.35rem 0 0}
+.blockchain-technical{margin-top:.55rem;font-size:.875rem}
+.blockchain-technical summary{cursor:pointer;font-weight:600;color:var(--brand-hover)}
+.blockchain-dimension.ux-verificado{border-left:4px solid var(--success)}
+.blockchain-dimension.ux-disponible{border-left:4px solid var(--info)}
+.blockchain-dimension.ux-pendiente{border-left:4px solid var(--warning)}
+.blockchain-dimension.ux-desconocido,.blockchain-dimension.ux-no-habilitado{border-left:4px solid var(--border-strong)}
+.operational-summary dt{font-weight:600;color:var(--navy)}
+.audit-disclosure,.blockchain-infra-panel{margin:.65rem 0;font-size:.875rem}
+.audit-disclosure>summary,.blockchain-infra-panel>summary{cursor:pointer;font-weight:600;color:var(--brand-hover)}
+.blockchain-audit-bundle .blockchain-overview{margin-top:.5rem}
+.pilot-notice{margin:.35rem 0 .65rem;font-size:.875rem;color:var(--muted)}
+.reception-note{margin:.5rem 0;font-size:.875rem;color:var(--muted)}
+.inline-audit{display:inline;margin-left:.25rem}
+
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

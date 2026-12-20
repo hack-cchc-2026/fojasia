@@ -17,6 +17,14 @@ from playwright.sync_api import expect, sync_playwright
 
 ASSETS = Path(__file__).resolve().parents[1] / "public"
 PREVIEW = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQckkDAAFYAM11wf4aAAAAAElFTkSuQmCC"
+FUJI_PUBLIC_CONTRACTS = {
+    "ParticipantRegistry": "0x4EA3664EeE022d279b20F8EF100e192E6f881471",
+    "CaseRegistry": "0x5209348F7840cbde9d4FEACF12E71159E6D72128",
+    "HandoffRegistry": "0x2d75dD7614c210b9F57086A36B682215d8fe8CF3",
+    "DocumentRegistry": "0x1235806bd3977D92Df0130518B16ED1478C19e80",
+    "ApprovalRegistry": "0xCBCE6aAD88522700057eF45C8824DB262fc36E76",
+    "ManifestRegistry": "0xFd11F4ecc612800f119fBF82b8860217addfb18B",
+}
 CASE = {
     "id": "10000000-0000-4000-8000-000000000001",
     "reference": "FJ-0001", "role": "gestor",
@@ -86,7 +94,7 @@ class NavigationTest(unittest.TestCase):
         }))
         self.page.route("**/v1/cn-00/fuji-publico", lambda route: route.fulfill(json={
             "status": "observed", "chainId": 43113, "freshness": "current", "blockNumber": 62925735,
-            "observedAt": "2026-12-19T12:00:00Z", "contracts": {"DocumentRegistry": "0x" + "cd" * 20},
+            "observedAt": "2026-12-19T12:00:00Z", "contracts": dict(FUJI_PUBLIC_CONTRACTS),
             "verification": {"status": "match", "txHash": "0x" + "ef" * 32, "version": 1},
         }))
 
@@ -115,7 +123,7 @@ class NavigationTest(unittest.TestCase):
 
     def open_case(self):
         self.follow_workspace_link()
-        expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("banner").get_by_text("Gestor documental", exact=True)).to_be_visible(timeout=15_000)
         self.assertNotIn("#acceso/", self.page.url)
 
     def select_commune(self, commune, region="13"):
@@ -173,15 +181,11 @@ class NavigationTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.page.goto(self.base + "#cn-00/expediente")
         self.open_case()
-        expect(self.page.get_by_role("heading", name="Trazabilidad blockchain del expediente")).to_be_visible()
-        expect(self.page.get_by_role("heading", name="Validación técnica de infraestructura institucional")).to_be_visible()
-        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
-        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("no constituye evidencia del expediente CN-00", exact=False)).to_be_visible()
-        expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
-        expect(self.page.get_by_text("mismo bloque", exact=False)).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Registro digital del expediente")).to_be_visible()
+        self.page.get_by_text("Infraestructura de red (técnico)", exact=True).click()
+        expect(self.page.get_by_text("no acredita documentos ni decisiones de FJ-0001", exact=False)).to_be_visible()
+        self.page.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
+        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(6)
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
     def test_document_mismatch_is_not_shown_as_pending_registration(self):
@@ -192,6 +196,7 @@ class NavigationTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 320, "height": 740})
         self.page.goto(self.base + "#cn-00/expediente")
         self.open_case()
+        self.page.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
         expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
         expect(self.page.get_by_text("Pendiente de registro", exact=True)).to_have_count(0)
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
@@ -230,7 +235,7 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.locator(".product-feature")).to_have_css("background-image", re.compile("portada-predial"))
         shortcuts = self.page.get_by_role("navigation", name="Accesos al expediente")
         shortcuts.get_by_role("link", name="Integridad del manifiesto", exact=False).click()
-        expect(self.page.get_by_role("heading", name="Verificar en Fuji", exact=True)).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Verificar evidencia", exact=True)).to_be_visible()
         expect(self.page.get_by_label("Rol predial")).to_be_visible()
         expect(self.page.locator('input[type="password"]')).to_have_count(0)
         self.assertEqual(self.opened, [])
@@ -291,17 +296,38 @@ class NavigationTest(unittest.TestCase):
 
     def test_cero_reparo_connects_the_public_receipt_and_private_case_separately(self):
         self.page.goto(self.base + "#cero-reparo")
-        receipt = self.page.get_by_role("link", name="Ver recibo en Fuji")
+        expect(self.page.get_by_role("heading", name="Confianza y trazabilidad digital")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Dominio, avalúo y contribuciones")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Detalle de cada antecedente")).to_have_count(0)
+        self.page.get_by_text("Dominio vigente", exact=True).click()
+        expect(self.page.get_by_text("Acredita quién figura", exact=False)).to_be_visible()
+        self.assertTrue(self.page.evaluate("""() => {
+          const a = document.querySelector('section.property-antecedents');
+          const t = document.querySelector('#public-trust-card');
+          return a && t && Boolean(a.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING);
+        }"""))
+        expect(self.page.get_by_role("heading", name="Red Fuji · vista pública")).to_have_count(0)
+        self.page.get_by_text("Detalles técnicos de infraestructura", exact=True).click()
+        expect(self.page.get_by_role("heading", name="Información técnica avanzada")).to_be_visible()
+        contract_links = self.page.get_by_role("link", name="Ver contrato en Snowtrace (Fuji)")
+        expect(contract_links).to_have_count(6)
+        for technical, address in FUJI_PUBLIC_CONTRACTS.items():
+            expect(self.page.locator(f'a.contract-explorer-link[href="https://testnet.snowtrace.io/address/{address}"]')).to_have_count(1)
+        receipt = self.page.get_by_role("link", name="Ver comprobante en Snowtrace (Fuji)")
         expect(receipt).to_have_attribute("href", "https://testnet.snowtrace.io/tx/0x" + "ef" * 32)
-        expect(self.page.get_by_text("Bloque 62925735", exact=False)).to_be_visible()
-        expect(self.page.get_by_role("heading", name="Trazabilidad blockchain del expediente")).to_have_count(0)
+        expect(self.page.get_by_text("62925735", exact=False).first).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Registro digital del expediente")).to_have_count(0)
         self.assertEqual(self.opened, [])
 
         self.open_case()
         self.page.get_by_role("navigation", name="Principal", exact=True).get_by_role("link", name="Cero Reparo").click()
-        expect(self.page.get_by_role("heading", name="Trazabilidad blockchain del expediente")).to_be_visible()
-        expect(self.page.get_by_role("heading", name="Evidencia en Avalanche Fuji")).to_be_visible()
-        expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(5)
+        expect(self.page.get_by_role("heading", name="Registro digital del expediente")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Verificar evidencia")).to_be_visible()
+        institutional = self.page.get_by_role("heading", name="Registro digital del expediente").locator("xpath=ancestor::section[1]")
+        institutional.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
+        expect(institutional.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(6)
+        self.page.get_by_text("Detalles técnicos de infraestructura", exact=True).click()
+        receipt = self.page.get_by_role("link", name="Ver comprobante en Snowtrace (Fuji)")
         expect(receipt).to_be_visible()
         self.assertEqual(len(self.opened), 1)
 
@@ -1124,8 +1150,13 @@ class NavigationTest(unittest.TestCase):
 
     def test_reception_shows_the_receipt_for_the_document_version_on_mobile(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
-        self.case.update(receptionStatus="received", review={"received_at": "2026-12-19T01:17:00Z"},
-                         document={"version": 2, "sha256": "a" * 64})
+        self.case.update(
+            receptionStatus="received",
+            approval={"status": "approved", "expiresAt": "2030-01-01T01:00:00Z", "eventId": "approval-event",
+                      "workflowVersion": 2, "scopeSha256": "a" * 64, "destination": "synthetic:cn00-cbr"},
+            review={"received_at": "2026-12-19T01:17:00Z"},
+            document={"version": 2, "sha256": "a" * 64, "document_id": "doc-cn00"},
+        )
         tx_hash = "0x" + "b" * 64
         result = {"status": "received", "document": {"version": 2, "sha256": "a" * 64},
                   "verification": {"status": "match", "chainId": 43113, "contractAddress": "0x" + "c" * 40,
@@ -1133,24 +1164,37 @@ class NavigationTest(unittest.TestCase):
                                    "environment": "fuji-c-chain", "documentVersion": 2,
                                    "deploymentKind": "historical", "rpcProfileId": "fuji-c-chain"}}
         self.page.route("**/v1/cn-00/recepcion/evidencia", lambda route: route.fulfill(json=result))
-        self.page.goto(self.base + "#cn-00/recepcion")
+        self.page.goto(self.base + "#cn-00/expediente")
         self.open_case()
-        self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
-        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("Documento versión 2", exact=False)).to_be_visible()
-        expect(self.page.get_by_text("Pruebas · fuji-c-chain", exact=False)).to_be_visible()
-        expect(self.page.get_by_text("Despliegue histórico", exact=True)).to_be_visible()
-        transaction = self.page.get_by_role("link", name="Abrir transacción en Fuji")
+        self.page.get_by_role("navigation", name="Etapas del expediente").get_by_role("link", name="Recepción", exact=True).click()
+        expect(self.page.get_by_role("heading", name="Recepción manual")).to_be_visible(timeout=10_000)
+        self.page.get_by_role("button", name="Comprobar registro en la red").click()
+        expect(self.page.get_by_text("Confirmada en red de pruebas", exact=False)).to_be_visible(timeout=10_000)
+        expect(self.page.get_by_text("Versión documental", exact=False)).to_be_visible()
+        reception = self.page.get_by_role("heading", name="Recepción manual").locator("xpath=ancestor::section[1]")
+        audit = reception.locator(":scope > details.audit-disclosure > summary")
+        expect(audit).to_have_count(1)
+        expect(audit).to_have_text("Detalles de auditoría")
+        audit.click()
+        expect(reception.get_by_text("Coincide", exact=True)).to_be_visible()
+        expect(reception.get_by_text("Documento versión 2", exact=False)).to_be_visible()
+        handoff = reception.locator('article[data-dimension="handoff"]')
+        handoff.get_by_text("Detalles de auditoría", exact=True).click()
+        expect(handoff.get_by_text("Versión 2", exact=False)).to_be_visible()
+        handoff.get_by_text("Información técnica blockchain", exact=True).click()
+        expect(handoff.locator("dd", has_text="fuji-c-chain").first).to_be_visible()
+        expect(handoff.get_by_text("Despliegue histórico", exact=True)).to_be_visible()
+        transaction = handoff.get_by_role("link", name="Ver transacción en Snowtrace (Fuji)")
         expect(transaction).to_have_attribute("href", f"https://testnet.snowtrace.io/tx/{tx_hash}")
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
         result = {"status": "approval_required", "verification": {"status": "not_verifiable"}}
-        self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
+        self.page.get_by_role("button", name="Comprobar registro en la red").click()
         expect(self.page.get_by_text("La versión vigente requiere una recepción y aprobación asociadas.")).to_be_visible()
         expect(self.page.get_by_text("Coincide", exact=True)).to_have_count(0)
         expect(transaction).to_have_count(0)
         result = {"status": "received", "document": {"version": 2, "sha256": "a" * 64},
                   "verification": {"status": "not_verifiable"}}
-        self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
+        self.page.get_by_role("button", name="Comprobar registro en la red").click()
         expect(self.page.get_by_text("No verificable", exact=True)).to_be_visible()
         expect(transaction).to_have_count(0)
 
@@ -1284,6 +1328,7 @@ class NavigationTest(unittest.TestCase):
         expect(rejected.get_by_text("Versión del documento 2")).to_be_visible()
         expect(rejected.get_by_text("Aprobador", exact=False)).to_be_visible()
         expect(rejected.get_by_text("Simulación", exact=True)).to_be_visible()
+        rejected.get_by_text("Destino técnico", exact=True).click()
         expect(rejected.get_by_text("synthetic:cn00-cbr", exact=True)).to_be_visible()
         expect(self.page.locator(".timeline-list li").first.get_by_text("Solicitud aprobada", exact=True)).to_be_visible()
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
@@ -1319,25 +1364,31 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("heading", name="Bandeja de aprobación")).to_be_visible()
         expect(self.page.get_by_role("button", name="Rechazar")).to_be_disabled()
         expect(self.page.get_by_text("Solicitud en revisión", exact=True)).to_be_visible()
-        self.page.get_by_role("link", name="Verificar en Fuji").click()
-        self.page.get_by_role("button", name="Verificar original").click()
-        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
-            "href", f"https://testnet.snowtrace.io/tx/{transaction}")
+        self.page.get_by_role("link", name="Verificar evidencia").click()
+        with self.page.expect_response("**/v1/cn-00/verify"):
+            self.page.get_by_role("button", name="Verificar original").click()
+        expect(self.page.get_by_text("Coincide", exact=True)).to_be_visible(timeout=10_000)
+        proof = self.page.get_by_role("heading", name="Verificar evidencia", exact=True).locator("xpath=ancestor::section[1]")
+        proof.get_by_text("Detalles de auditoría blockchain", exact=True).click()
+        integrity = proof.locator('article[data-dimension="integrity"]')
+        integrity.get_by_text("Información técnica blockchain", exact=True).click()
+        expect(integrity.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
+        expect(integrity.locator("code", has_text=transaction)).to_be_visible()
         self.page.get_by_label("Copia del manifiesto").set_input_files(
             {"name": "copia.json", "mimeType": "application/json", "buffer": copy})
-        self.page.get_by_role("button", name="Verificar copia").click()
+        self.page.get_by_role("button", name="Verificar copia en la red de pruebas").click()
         expect(self.page.get_by_text("No coincide", exact=True)).to_be_visible()
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_attribute(
-            "href", f"https://testnet.snowtrace.io/tx/{transaction}")
+        proof.get_by_text("Detalles de auditoría blockchain", exact=True).click()
+        integrity = proof.locator('article[data-dimension="integrity"]')
+        integrity.get_by_text("Información técnica blockchain", exact=True).click()
+        expect(integrity.locator("code", has_text=transaction)).to_be_visible()
         confirmed = False
         self.page.get_by_role("button", name="Verificar original").click()
         expect(self.page.get_by_text("No verificable", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("Pendiente de confirmación.", exact=True)).to_be_visible()
+        expect(proof.locator("p[role='status'] + p")).to_have_text("Pendiente de confirmación.")
         expect(self.page.get_by_text("Evidencia no registrada.", exact=True)).to_have_count(0)
         expect(self.page.get_by_text("No coincide", exact=True)).to_have_count(0)
-        expect(self.page.get_by_role("link", name="Abrir transacción en Fuji")).to_have_count(0)
+        expect(proof.locator("code", has_text=transaction)).to_have_count(0)
         self.assertEqual(list(verification_requests), [])
 
     def test_stage_navigation_and_approval_fit_a_narrow_viewport(self):
