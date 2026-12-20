@@ -7,7 +7,7 @@ el acceso del usuario al expediente y al predio antes de solicitar una consulta 
 
 | Portal / operación | Campos de entrada | Evidencia devuelta |
 | --- | --- | --- |
-| `sii/assessment` | `commune`, `block`, `lot` | Avalúo fiscal vigente en CLP y período fiscal si el canal lo informa. El listado simple consultado deja `period` en `null`. |
+| `sii/assessment` | `commune`, `block`, `lot` | Avalúo fiscal vigente en CLP y período fiscal si el canal lo informa. La ruta privada `/v1/lookups/sii/assessment/certificate-progress` puede entregar el PDF simple cuando el portal permite descargarlo. |
 | `cbr-buin/property-index` | `foja`, `number`, `year` | Coincidencia exacta o ausencia explícita. Si aparece el control interactivo, devuelve `manual_required`. |
 | `tgr/contribution-debt` | `region`, `commune`, `block`, `lot` | Disponibilidad del certificado o revisión asistida si el portal exige verificar el acceso. Este flujo no extrae el monto de deuda ni determina si existen contribuciones impagas. |
 
@@ -18,7 +18,7 @@ queda sin confirmar. `source_unavailable` indica fallo del navegador o del canal
 El servicio no conserva los campos consultados, nombres, archivos ni sesiones.
 SERVIU sigue pendiente. El envío, la firma y el pago están fuera de estas operaciones de lectura.
 
-El flujo TGR v3 conserva el aviso de verificación que el portal entrega con
+El flujo TGR v4 conserva el aviso de verificación que el portal entrega con
 HTTP 202 antes del formulario. En ese caso finaliza con `manual_required`
 y deja `certificate_available` sin valor. El resultado se deriva al operador
 por el [canal oficial de TGR]. El certificado queda pendiente hasta obtener
@@ -59,6 +59,9 @@ curl -sS --fail-with-body http://127.0.0.1:8080/v1/lookups/sii/assessment \
 
 El resultado esperado incluye `mode=fixture`, `status=ok` y `amount_clp=12345678`.
 Cambiar el predio a `43` devuelve `not_found` con la misma versión del flujo.
+En `certificate-progress`, el fixture 9001-42 entrega un PDF sintético.
+El 9001-44 devuelve el avalúo cuando la descarga no se genera y el 9001-45
+devuelve el avalúo cuando el archivo carece de un formato PDF válido.
 
 ### Instalación privada para pruebas en Lima o Hetzner
 
@@ -129,9 +132,29 @@ docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.
 
 Para TGR se usa `tgr/contribution-debt` y sus campos de región, comuna y rol.
 La salida habitual contiene modo, estado, versión, fecha y procedencia.
+En SII, si se abre el formulario de descarga, el lector completa la
+institución y el motivo del permiso privado `sii-case-access.json`. Para
+la verificación solicitada, agregar al permiso del expediente:
+
+```json
+"certificate_use": {
+  "institution": "REGISTRO CIVIL E IDENTIFICACION",
+  "reason": "Verificacion"
+}
+```
+
+La consulta de avalúo usa solo comuna y rol. Los campos de uso se envían
+al SII al descargar desde un expediente autorizado.
+
 La ruta privada `/v1/lookups/tgr/contribution-debt/certificate-progress`
 puede devolver el PDF del formulario como parte del evento final. La API
 del expediente comprueba el vínculo antes de permitir la descarga temporal.
+El lector devuelve `manual_required` si TGR pide verificar el acceso o
+deniega la solicitud. El campo `review_reason` distingue esos casos sin
+guardar el texto del portal.
+Con `prepare_only: true` en los campos de TGR, el lector prepara el formulario
+y termina con `manual_required` y `review_reason: awaiting_search` antes de
+**Buscar**. La persona continúa en el portal oficial desde su navegador.
 Para el índice del CBR se usa `cbr-buin/property-index` con foja, número y
 año.
 
@@ -186,3 +209,18 @@ el backend del piloto corresponden a FIA-054.
 En la demo de **Mis propiedades**, usar el [adaptador simulado de FIA-052](../property_tracking/README.md)
 y la [escena de FIA-053](../web/property-demo/README.md). Su programación y deduplicación
 siguen operando sobre la misma fuente sintética.
+
+Los flujos de SII, TGR y CBR Buin esperan un segundo antes de cada acción
+visible del formulario. Las consultas esperan hasta 14 segundos por una
+acción de navegador y hasta 24 segundos por el resultado. Cada sesión del
+lector dispone de hasta 65 segundos. El lector conserva un solo turno
+simultáneo y el flujo verifica el resultado antes de avanzar a la siguiente
+fuente. Los controles interactivos de los portales se derivan a revisión
+asistida.
+
+El [PR #245](https://github.com/hack-cchc-2026/fojasia/pull/245) publicó estos
+límites en la API, el frontend y el lector en `4c892d8bb5cc04aaaca9a758d056d981563262dd`.
+Hetzner verificó las vistas de SII, TGR y CBR y la entrega privada del PDF
+con portales ficticios. El lector quedó saludable y en su red privada.
+[Validación en #157](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7877376847) ·
+[CD](https://github.com/hack-cchc-2026/fojasia/actions/runs/50558598649).

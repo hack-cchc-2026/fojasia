@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import (
     Error as BrowserError,
+    FrameLocator,
     Locator,
     Page,
     Route,
@@ -25,6 +26,7 @@ Progress = Callable[[str, str | None], Awaitable[None]]
 Certificate = Callable[[bytes], None]
 MAX_CERTIFICATE_BYTES = 512 * 1024
 Status = Literal["ok", "not_found", "manual_required", "source_unavailable", "layout_changed"]
+TgrReviewReason = Literal["access_verification", "request_denied", "awaiting_search"]
 Positive = Annotated[int, Field(strict=True, gt=0, le=999_999)]
 Commune = Annotated[
     str,
@@ -34,10 +36,14 @@ Commune = Annotated[
 PDF_FRAME = 'iframe[src*="CertDeudasRolCutAixWeb"]'
 CHALLENGE = 'iframe[title*="recaptcha challenge" i], iframe[src*="/recaptcha/api2/bframe"]'
 TGR_ACCESS_CHECK = re.compile(r"verify that you['’]re not a robot", re.IGNORECASE)
+TGR_DENIED = re.compile(r"\bla solicitud fue denegada por controles de seguridad\b")
 SII_HOST = "www2.sii.cl"
 CBR_HOST = "www.cbrbuin.cl"
 TGR_HOST = "tgr.gob.cl"
-TIMEOUT_MS = 9_000
+STEP_PAUSE_SECONDS = 1
+ACTION_TIMEOUT_MS = 14_000
+OUTCOME_TIMEOUT_MS = 24_000
+LOOKUP_TIMEOUT_SECONDS = 65
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
@@ -69,6 +75,15 @@ class SiiForm(Form):
     lot: Positive
 
 
+class SiiCertificateUse(Form):
+    institution: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=160)]
+    reason: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class SiiCertificateForm(SiiForm):
+    certificate_use: SiiCertificateUse | None = None
+
+
 class CbrForm(Form):
     foja: Positive
     number: Positive
@@ -77,6 +92,7 @@ class CbrForm(Form):
 
 class TgrForm(SiiForm):
     region: Annotated[int, Field(strict=True, ge=1, le=16)]
+    prepare_only: Annotated[bool, Field(strict=True)] = False
 
 
 class Result(Form):
@@ -91,11 +107,13 @@ class Result(Form):
     period: str | None = None
     certificate_available: bool | None = None
     certificate_email_offered: bool | None = None
+    review_reason: TgrReviewReason | None = None
 
 
 class LookupStopped(Exception):
-    def __init__(self, status: Status):
+    def __init__(self, status: Status, review_reason: TgrReviewReason | None = None):
         self.status = status
+        self.review_reason = review_reason
 
 
 def compact(text: str) -> str:
@@ -113,7 +131,7 @@ async def visible(locator: Locator) -> bool:
 
 
 async def wait_for_outcome(checks: Callable[[], Awaitable[dict | None]]) -> dict:
-    deadline = asyncio.get_running_loop().time() + TIMEOUT_MS / 1000
+    deadline = asyncio.get_running_loop().time() + OUTCOME_TIMEOUT_MS / 1000
     while asyncio.get_running_loop().time() < deadline:
         outcome = await checks()
         if outcome is not None:
@@ -122,30 +140,121 @@ async def wait_for_outcome(checks: Callable[[], Awaitable[dict | None]]) -> dict
     raise LookupStopped("layout_changed")
 
 
-async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) -> dict:
+async def download_sii_certificate(page: Page, table: Locator, row: Locator,
+                                   certificate_use: SiiCertificateUse | None = None) -> bytes | None:
+    control = row.locator('input[type="checkbox"]')
+    action = page.get_by_role("button", name=re.compile(r"^descargar certificado(?:\s*\/\s*antecedentes)?$", re.I))
+    selected = table.locator('tbody input[type="checkbox"]:checked')
+    downloaded_from_dialog = False
+
+    async def download_from(button: Locator):
+        await asyncio.sleep(STEP_PAUSE_SECONDS)
+        async with page.expect_download(timeout=6_000) as event:
+            await button.click(timeout=2_500)
+        return await event.value
+
+    try:
+        if await control.count() != 1 or not await visible(action) or await visible(page.locator(CHALLENGE)):
+            return None
+        if await selected.count() != int(await control.is_checked()):
+            return None
+        if not await control.is_checked():
+            marker = row.locator("label:has(input[type='checkbox']) .checkmark, .easy-checkbox").filter(visible=True)
+            trigger = marker if await marker.count() == 1 else control
+            await asyncio.sleep(STEP_PAUSE_SECONDS)
+            await trigger.click(timeout=2_500)
+        if not await control.is_checked() or await selected.count() != 1:
+            return None
+        try:
+            document = await download_from(action)
+        except BrowserTimeout:
+            dialog = page.get_by_role("dialog").filter(visible=True)
+            confirm = dialog.get_by_role("button", name="DESCARGAR", exact=True)
+            if certificate_use is None or not await visible(confirm) or await visible(page.locator(CHALLENGE)):
+                return None
+            institution = dialog.locator("select#tipoInstitucionD")
+            reason = dialog.locator("textarea#MotivoTxtD")
+            if not await visible(institution) or not await visible(reason):
+                return None
+            options = await institution.locator("option:enabled").evaluate_all(
+                "nodes => nodes.map(node => [node.label, node.value])"
+            )
+            matches = [value for label, value in options
+                       if value and compact(label) == compact(certificate_use.institution)]
+            if len(matches) != 1:
+                return None
+            await asyncio.sleep(STEP_PAUSE_SECONDS)
+            await institution.select_option(value=matches[0], timeout=2_500)
+            await asyncio.sleep(STEP_PAUSE_SECONDS)
+            await reason.fill(certificate_use.reason, timeout=2_500)
+            if await visible(page.locator(CHALLENGE)):
+                return None
+            document = await download_from(confirm)
+            downloaded_from_dialog = True
+        address = document.url.removeprefix("blob:")
+        if address.startswith("data:"):
+            origin = urlsplit(document.page.url)
+            media_type = address.split(",", 1)[0]
+            if (not downloaded_from_dialog or document.page != page
+                    or (origin.scheme, origin.hostname) != ("https", SII_HOST) or origin.port not in (None, 443)
+                    or media_type not in {"data:application/pdf;base64", "data:application/octet-stream;base64"}
+                    or not document.suggested_filename.lower().endswith(".pdf")):
+                return None
+        else:
+            url = urlsplit(address)
+            if (url.scheme, url.hostname) != ("https", SII_HOST) or url.port not in (None, 443):
+                return None
+        async with asyncio.timeout(6):
+            path = await document.path()
+        with path.open("rb") as file:
+            payload = file.read(MAX_CERTIFICATE_BYTES + 1)
+        if (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
+                and payload.rstrip().endswith(b"%%EOF")):
+            return payload
+    except (BrowserError, OSError, TimeoutError, ValueError):
+        pass
+    return None
+
+
+async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None,
+                   receive_certificate: Certificate | None = None) -> dict:
     close = page.get_by_text("CERRAR", exact=True)
     await page.locator("#comunaR").wait_for(state="visible")
     if await visible(close):
+        await asyncio.sleep(STEP_PAUSE_SECONDS)
         await close.first.click()
     if progress:
         await progress("form", await portal_preview(page, "form", SII_PREVIEW))
 
     commune = page.locator("#comunaR")
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await commune.fill("")
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await commune.press_sequentially(form.commune[:3].upper(), delay=100)
     choices = page.get_by_text(form.commune.upper(), exact=True)
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await choices.filter(visible=True).first.click()
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await page.locator("#rolR").fill(str(form.block))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await page.locator("#nroR").fill(str(form.lot))
 
-    certificate = page.get_by_role("row").filter(has_text="Certificado de Avalúo Fiscal Simple")
+    certificate = page.get_by_role("row").filter(
+        has=page.get_by_text("Certificado de Avalúo Fiscal Simple", exact=True)
+    )
     control = certificate.locator('input[type="checkbox"]')
     await control.wait_for(state="attached")
     if not await control.is_checked():
+        await asyncio.sleep(STEP_PAUSE_SECONDS)
         await certificate.locator(".easy-checkbox").click()
     if not await control.is_checked():
         raise LookupStopped("layout_changed")
+    if receive_certificate and await certificate.locator("xpath=ancestor::table[1]").locator(
+        'input[type="checkbox"]:checked'
+    ).count() != 1:
+        receive_certificate = None
 
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await page.locator("button#Rol").filter(visible=True).click()
     if progress:
         await progress("waiting", None)
@@ -159,6 +268,7 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) 
                        r"No hay datos disponibles en la tabla)\.?$", re.I)
         )):
             raise LookupStopped("not_found")
+        matches = []
         for current in await table.all():
             for row in await current.locator("tbody tr:visible").all():
                 cells = await row.locator("td").all_inner_texts()
@@ -169,7 +279,18 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) 
                         if not re.fullmatch(r"\$?\s*(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)", amount):
                             raise LookupStopped("layout_changed")
                         # The published listing does not identify a fiscal period.
-                        return {"amount_clp": int(re.sub(r"[^0-9]", "", amount))}
+                        observation = {"amount_clp": int(re.sub(r"[^0-9]", "", amount))}
+                        if receive_certificate is None:
+                            return observation
+                        matches.append((current, row, observation))
+        if matches:
+            result_table, row, observation = matches[0]
+            certificate_use = form.certificate_use if isinstance(form, SiiCertificateForm) else None
+            if len(matches) == 1:
+                document = await download_sii_certificate(page, result_table, row, certificate_use)
+                if document:
+                    receive_certificate(document)
+            return observation
         return None
 
     return await wait_for_outcome(result)
@@ -178,12 +299,17 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None) 
 async def read_cbr(page: Page, form: CbrForm, progress: Progress | None = None) -> dict:
     panel = page.locator("#foja-tab-pane")
     if not await visible(panel):
+        await asyncio.sleep(STEP_PAUSE_SECONDS)
         await page.get_by_role("tab", name=re.compile("foja", re.I)).click()
     if progress:
         await progress("form", await portal_preview(page, "form", CBR_PREVIEW))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await panel.locator('input[name="foja"], input[id="foja"]').fill(str(form.foja))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await panel.locator('input[name="numero"], input[id="numero"]').fill(str(form.number))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await panel.locator('input[name="anho"], input[id="anho"]').fill(str(form.year))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     if await visible(panel.locator(
         '.g-recaptcha, iframe[title*="reCAPTCHA" i], [aria-label="reCAPTCHA"]'
     )) or await panel.locator("[data-sitekey]").count() or await visible(page.locator(CHALLENGE)):
@@ -234,7 +360,8 @@ async def portal_preview(page: Page, stage: str, preview: Preview) -> str | None
             browser = page.context.browser
             if browser is None:
                 return None
-            isolated = await browser.new_context(viewport={"width": 460, "height": 222}, java_script_enabled=False)
+            isolated = await browser.new_context(viewport={"width": 460, "height": 222},
+                                                 device_scale_factor=2, java_script_enabled=False)
             try:
                 view = await isolated.new_page()
                 await view.set_content(f'''<!doctype html><html lang="es"><meta charset="utf-8">
@@ -253,12 +380,23 @@ async def portal_preview(page: Page, stage: str, preview: Preview) -> str | None
         return None
 
 
+async def check_tgr_access(source: Page | FrameLocator) -> None:
+    rendered = await source.locator("body").evaluate_all("(nodes) => nodes.map(node => node.innerText)")
+    if any(TGR_DENIED.search(compact(text)) for text in rendered):
+        raise LookupStopped("manual_required", "request_denied")
+    if await visible(source.locator(CHALLENGE)):
+        raise LookupStopped("manual_required", "access_verification")
+
+
 async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None,
                    receive_certificate: Certificate | None = None) -> dict:
     frame = page.frame_locator(PDF_FRAME)
+    await check_tgr_access(page)
+    await frame.locator("#region").wait_for(state="visible")
+    await check_tgr_access(frame)
     if progress:
-        await frame.locator("#region").wait_for(state="visible")
         await progress("form", await portal_preview(page, "form", TGR_PREVIEW))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await frame.locator("#region").select_option(value=str(form.region))
     commune_format = re.compile(rf"^\s*{re.escape(form.commune)}\s*\([0-9]+\)\s*$", re.I)
     options = frame.locator("#comuna option").filter(has_text=commune_format)
@@ -266,33 +404,41 @@ async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None,
     values = await options.evaluate_all("(nodes) => nodes.map(node => node.value)")
     if len(values) != 1:
         raise LookupStopped("layout_changed")
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await frame.locator("#comuna").select_option(value=values[0])
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await frame.locator("#rol").fill(str(form.block))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
     await frame.locator("#subRol").fill(str(form.lot))
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
+    await check_tgr_access(page)
+    await check_tgr_access(frame)
+    if form.prepare_only:
+        raise LookupStopped("manual_required", "awaiting_search")
     await frame.locator("#buscar").click()
     if progress:
         await progress("waiting", None)
 
     async def result() -> dict | None:
-        if await visible(page.locator(CHALLENGE)) or await visible(frame.locator(CHALLENGE)):
-            raise LookupStopped("manual_required")
+        await check_tgr_access(page)
+        await check_tgr_access(frame)
         certificate = await frame.locator("iframe, object, embed").evaluate_all(
             """(nodes, limit) => {
                 const prefix = 'data:application/pdf;base64,';
                 const values = nodes.map(node => node.getAttribute('src') || node.getAttribute('data') || '');
                 const pdf = values.find(value => value.startsWith(prefix + 'JVBERi0'));
                 if (!pdf) return false;
-                return pdf.length - prefix.length <= limit ? pdf.slice(prefix.length) : true;
-            }""", 4 * ((MAX_CERTIFICATE_BYTES + 2) // 3),
+                return limit && pdf.length - prefix.length <= limit ? pdf.slice(prefix.length) : true;
+            }""", 4 * ((MAX_CERTIFICATE_BYTES + 2) // 3) if receive_certificate else 0,
         )
-        if isinstance(certificate, str):
+        if isinstance(certificate, str) and receive_certificate:
             try:
                 payload = b64decode(certificate, validate=True)
             except ValueError:
                 payload = b""
             certificate = (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
                            and payload.rstrip().endswith(b"%%EOF"))
-            if certificate and receive_certificate:
+            if certificate:
                 receive_certificate(payload)
         email_offered = (
             await visible(frame.get_by_text(re.compile(r"^Para recibir copia de este certificado por e-?mail\b", re.I)))
@@ -300,7 +446,6 @@ async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None,
             and await visible(frame.get_by_role("button", name=re.compile(r"^enviar$", re.I)))
         )
         if not certificate and email_offered:
-            # Recognize the portal's visible viewer for a PDF created in this frame.
             viewers = frame.locator('object[type="application/pdf"][data], embed[type="application/pdf"][src]')
             certificate = await viewers.evaluate_all(
                 """nodes => nodes.some(node => {
@@ -333,7 +478,7 @@ class Flow:
 CATALOG = {
     ("sii", "assessment"): Flow(
         SiiForm, read_sii, f"https://{SII_HOST}/vicana/Menu/ConsultarAntecedentesSC",
-        "sii.html", frozenset({SII_HOST}), version="2", preview=SII_PREVIEW,
+        "sii.html", frozenset({SII_HOST}), version="3", preview=SII_PREVIEW,
     ),
     ("cbr-buin", "property-index"): Flow(
         CbrForm, read_cbr, f"https://{CBR_HOST}/solicitudes/indices/indices_propiedad.php",
@@ -341,7 +486,7 @@ CATALOG = {
     ),
     ("tgr", "contribution-debt"): Flow(
         TgrForm, read_tgr, f"https://{TGR_HOST}/tramites-tgr/certificado-de-deuda-de-contribuciones/",
-        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}), version="3", preview=TGR_PREVIEW,
+        "tgr.html", frozenset({TGR_HOST, "www.tesoreria.cl"}), version="4", preview=TGR_PREVIEW,
     ),
 }
 
@@ -373,22 +518,26 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                  progress: Progress | None = None, receive_certificate: Certificate | None = None) -> Result:
     flow = CATALOG[key]
     status: Status = "source_unavailable"
+    review_reason = None
     data = {}
     try:
-        async with asyncio.timeout(40):
+        async with asyncio.timeout(LOOKUP_TIMEOUT_SECONDS):
             async with async_playwright() as playwright:
                 browser = await playwright.chromium.launch(
                     chromium_sandbox=mode == "live" or sandbox_fixture, args=["--disable-extensions"]
                 )
                 try:
-                    context = await browser.new_context(accept_downloads=False, service_workers="block")
+                    context = await browser.new_context(
+                        accept_downloads=flow.read is read_sii and receive_certificate is not None,
+                        service_workers="block",
+                    )
 
                     async def handle(route: Route) -> None:
                         await intercept(route, flow, mode)
 
                     await context.route("**/*", handle)
                     page = await context.new_page()
-                    page.set_default_timeout(TIMEOUT_MS)
+                    page.set_default_timeout(ACTION_TIMEOUT_MS)
                     response = await page.goto(flow.url, wait_until="domcontentloaded")
                     final_url = urlsplit(page.url)
                     if (not response or not response.ok or final_url.scheme != "https"
@@ -397,7 +546,7 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                     if flow.read is read_tgr and response.status == 202:
                         messages = await page.locator("noscript").all_text_contents()
                         if any(TGR_ACCESS_CHECK.search(message) for message in messages):
-                            raise LookupStopped("manual_required")
+                            raise LookupStopped("manual_required", "access_verification")
                     try:
                         if progress and flow.preview:
                             expected_url = urlsplit(flow.url)
@@ -406,8 +555,8 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                             )
                             preview = await portal_preview(page, "portal", flow.preview) if expected_page else None
                             await progress("portal", preview)
-                            data = (await read_tgr(page, form, progress, receive_certificate)
-                                    if flow.read is read_tgr else await flow.read(page, form, progress))
+                            data = (await flow.read(page, form, progress, receive_certificate)
+                                    if flow.read in (read_tgr, read_sii) else await flow.read(page, form, progress))
                         else:
                             data = await flow.read(page, form)
                     except BrowserTimeout as exc:
@@ -417,11 +566,13 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
                     await browser.close()
     except LookupStopped as exc:
         status = exc.status
+        review_reason = exc.review_reason
     except (BrowserError, TimeoutError):
         # Playwright errors may contain the submitted fields.
         status = "source_unavailable"
     return Result(
         institution=key[0], operation=key[1], flow_version=flow.version,
         source_url=flow.url, mode=mode, status=status, observed_at=datetime.now(UTC),
+        review_reason=review_reason,
         **(data if status == "ok" else {}),
     )

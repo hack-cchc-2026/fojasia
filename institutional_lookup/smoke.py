@@ -15,7 +15,7 @@ def request(operation, fields, status=200, *, mode="fixture", authenticated=True
     body = json.dumps({"mode": mode, "fields": fields}).encode()
     endpoint = f"http://127.0.0.1:8080/v1/lookups/{operation}"
     try:
-        with urlopen(Request(endpoint, data=body, headers=headers), timeout=45) as response:
+        with urlopen(Request(endpoint, data=body, headers=headers), timeout=70) as response:
             assert response.status == status
             return json.load(response)
     except HTTPError as error:

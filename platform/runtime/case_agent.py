@@ -10,7 +10,7 @@ from langsmith import tracing_context
 from .workflow_plan import prepare_plan
 
 
-Task = Literal["proposal", "source", "assessment", "tgr", "cbr"]
+Task = Literal["proposal", "source", "assessment", "assessment_certificate", "tgr", "cbr"]
 
 
 class AgentState(TypedDict, total=False):
@@ -38,6 +38,8 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
     def assessment(state: AgentState):
         if read_assessment is None:
             raise ValueError("Consulta predial no configurada")
+        if state["task"] == "assessment_certificate":
+            return {"result": read_assessment(state["parcel"], state["progress"], certificate=True)}
         if "progress" in state:
             return {"result": read_assessment(state["parcel"], state["progress"])}
         return {"result": read_assessment(state["parcel"])}
@@ -69,6 +71,8 @@ def build_agent(retrieve: Callable, read_source: Callable, read_assessment: Call
         return {"result": read_cbr(state["parcel"], state.get("progress"))}
 
     def entry(state: AgentState):
+        if state["task"] == "assessment_certificate":
+            return "assessment"
         if state["task"] in ("source", "assessment", "tgr", "cbr"):
             return state["task"]
         return "retrieve" if state["document"] else "proposal"

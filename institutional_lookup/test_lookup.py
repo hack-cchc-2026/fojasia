@@ -1,7 +1,9 @@
 import json
 import os
+from base64 import b64decode
 from datetime import UTC, datetime
 from pathlib import Path
+from struct import unpack
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
@@ -11,10 +13,27 @@ from fastapi.testclient import TestClient
 from playwright.async_api import async_playwright
 
 from .api import create_app
-from .flows import CATALOG, SII_PREVIEW, TGR_PREVIEW, Result, intercept, lookup, portal_preview
+from .flows import (CATALOG, SII_PREVIEW, TGR_PREVIEW, LookupStopped, Result, check_tgr_access,
+                    intercept, lookup, portal_preview, wait_for_outcome)
 
 PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
 TOKEN = "test-token"
+
+
+class WaitTests(IsolatedAsyncioTestCase):
+    async def test_accepts_a_result_that_takes_more_than_nine_seconds(self):
+        elapsed = 0.0
+
+        async def sleep(interval):
+            nonlocal elapsed
+            elapsed += interval
+
+        async def check():
+            return {"amount_clp": 10} if elapsed >= 12 else None
+
+        clock = SimpleNamespace(get_running_loop=lambda: SimpleNamespace(time=lambda: elapsed), sleep=sleep)
+        with patch("institutional_lookup.flows.asyncio", clock):
+            self.assertEqual(await wait_for_outcome(check), {"amount_clp": 10})
 
 
 class ContractTests(TestCase):
@@ -97,6 +116,7 @@ class ContractTests(TestCase):
     def test_progress_endpoint_preserves_private_auth_and_mode_policy(self):
         with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
             for operation, fields in (("sii/assessment/progress", PARCEL),
+                                      ("sii/assessment/certificate-progress", PARCEL),
                                       ("tgr/contribution-debt/certificate-progress", PARCEL | {"region": 13}),
                                       ("cbr-buin/property-index/progress", {"foja": 1, "number": 2, "year": 2026})):
                 url = f"/v1/lookups/{operation}"
@@ -104,6 +124,19 @@ class ContractTests(TestCase):
                 self.assertEqual(self.client.post(url, headers={"Authorization": ""}, json=request).status_code, 401)
                 self.assertEqual(self.client.post(url, json=request | {"mode": "live"}).status_code, 403)
             run.assert_not_awaited()
+
+    def test_sii_certificate_use_is_accepted_only_by_the_certificate_route(self):
+        use = {"institution": "REGISTRO CIVIL E IDENTIFICACION", "reason": "Verificacion"}
+        request = {"fields": PARCEL | {"certificate_use": use}}
+        with patch("institutional_lookup.api.lookup", new_callable=AsyncMock) as run:
+            run.return_value = Result(institution="sii", operation="assessment", flow_version="3",
+                                      mode="fixture", status="ok", observed_at=datetime.now(UTC),
+                                      source_url=CATALOG[("sii", "assessment")].url, amount_clp=12_345_678)
+            self.assertEqual(self.client.post(self.sii, json=request).status_code, 422)
+            self.assertEqual(self.client.post(self.sii + "/progress", json=request).status_code, 422)
+            self.assertEqual(self.client.post(self.sii + "/certificate-progress", json=request).status_code, 200)
+            run.assert_awaited_once()
+            self.assertEqual(run.await_args.args[1].certificate_use.model_dump(), use)
 
 
 class PortalNetworkScopeTests(IsolatedAsyncioTestCase):
@@ -132,6 +165,26 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertEqual(missing.status, "not_found")
         self.assertIsNone(missing.amount_clp)
         self.assertEqual(found.flow_version, missing.flow_version)
+
+    async def test_sii_downloads_only_the_matching_simple_pdf_and_keeps_the_amount_on_failure(self):
+        key = ("sii", "assessment")
+
+        async def progress(stage, preview):
+            pass
+
+        for lot in (42, 44, 45):
+            with self.subTest(lot=lot):
+                documents = []
+                form = CATALOG[key].model.model_validate(PARCEL | {"lot": lot})
+                result = await lookup(key, form, "fixture", progress=progress, receive_certificate=documents.append)
+                self.assertEqual((result.status, result.amount_clp), ("ok", 12_345_678))
+                self.assertNotIn("certificate", result.model_dump(mode="json"))
+                if lot == 42:
+                    document, = documents
+                    self.assertTrue(document.startswith(b"%PDF-"))
+                    self.assertTrue(document.rstrip().endswith(b"%%EOF"))
+                else:
+                    self.assertEqual(documents, [])
 
     async def test_cbr_confirms_or_stops_before_submission_when_gated(self):
         for year, status in ((2021, "ok"), (2022, "manual_required"), (2023, "not_found")):
@@ -187,6 +240,20 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertTrue(all(method == "GET" for method, _ in requests))
         self.assertNotIn("JVBERi0", json.dumps(found.model_dump(mode="json")))
 
+    async def test_tgr_prepares_the_search_without_submitting_it(self):
+        key = ("tgr", "contribution-debt")
+        form = CATALOG[key].model.model_validate(PARCEL | {"region": 13, "prepare_only": True})
+        stages, documents = [], []
+
+        async def observe(stage, _image):
+            stages.append(stage)
+
+        result = await lookup(key, form, "fixture", progress=observe, receive_certificate=documents.append)
+        self.assertEqual((result.status, result.review_reason), ("manual_required", "awaiting_search"))
+        self.assertEqual(stages, ["portal", "form"])
+        self.assertIsNone(result.certificate_available)
+        self.assertEqual(documents, [])
+
     async def test_each_portal_emits_its_own_page_and_form_before_returning_the_result(self):
         portal_images = []
         for key, fields in ((('sii', 'assessment'), PARCEL), (('tgr', 'contribution-debt'), PARCEL | {'region': 13}),
@@ -200,8 +267,11 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
                 result = await lookup(key, CATALOG[key].model.model_validate(fields), "fixture", progress=observe)
                 self.assertEqual((result.institution, result.status), (key[0], "ok"))
                 self.assertEqual([step for step, _ in milestones], ["portal", "form", "waiting"])
-                self.assertTrue(milestones[0][1].startswith("iVBOR"))
-                self.assertTrue(milestones[1][1].startswith("iVBOR"))
+                for _, encoded in milestones[:2]:
+                    png = b64decode(encoded, validate=True)
+                    self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                    self.assertEqual(unpack(">II", png[16:24]), (920, 444))
+                    self.assertLessEqual(len(png), 48 * 1024)
                 self.assertNotEqual(milestones[0][1], milestones[1][1])
                 self.assertIsNone(milestones[2][1])
                 portal_images.append(milestones[0][1])
@@ -245,4 +315,22 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
             result = await self.run_flow("tgr", "contribution-debt", region=13, **PARCEL)
         self.assertEqual(requests, [("GET", CATALOG["tgr", "contribution-debt"].url)])
         self.assertEqual(result.status, "manual_required")
+        self.assertEqual(result.review_reason, "access_verification")
         self.assertIsNone(result.certificate_available)
+
+    async def test_tgr_recognizes_a_visible_denial_alongside_the_browser_notice(self):
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            try:
+                page = await browser.new_page()
+                await page.set_content('<p>Internet Explorer 8 es incompatible con esta página.</p>'
+                                       '<p id="response" hidden>La solicitud fue denegada<br>'
+                                       'por controles de seguridad.</p>')
+                await check_tgr_access(page)
+                await page.locator("#response").evaluate("element => { element.hidden = false; }")
+                with self.assertRaises(LookupStopped) as stopped:
+                    await check_tgr_access(page)
+                self.assertEqual(stopped.exception.status, "manual_required")
+                self.assertEqual(stopped.exception.review_reason, "request_denied")
+            finally:
+                await browser.close()

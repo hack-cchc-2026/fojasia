@@ -7,7 +7,97 @@
   const parcelRolePattern = "[0-9]{2,12}|[0-9]{1,6}-[0-9]{1,6}";
   const pilotParcel = {commune: "Buin", block: 123, lot: 45};
   const pilotRole = `${pilotParcel.block}-${pilotParcel.lot}`;
+  // Códigos Únicos Territoriales de SUBDERE · CUT_2018_v04.xls.
+  // https://www.subdere.gov.cl/sites/default/files/documentos/CUT_2018_v04.xls
+  const territorialRegions = [
+    {code: "15", name: "Arica y Parinacota", communes: [
+      "Arica", "Camarones", "General Lagos", "Putre",
+    ]},
+    {code: "01", name: "Tarapacá", communes: [
+      "Alto Hospicio", "Camiña", "Colchane", "Huara", "Iquique", "Pica", "Pozo Almonte",
+    ]},
+    {code: "02", name: "Antofagasta", communes: [
+      "Antofagasta", "Calama", "María Elena", "Mejillones", "Ollagüe", "San Pedro de Atacama", "Sierra Gorda",
+      "Taltal", "Tocopilla",
+    ]},
+    {code: "03", name: "Atacama", communes: [
+      "Alto del Carmen", "Caldera", "Chañaral", "Copiapó", "Diego de Almagro", "Freirina", "Huasco",
+      "Tierra Amarilla", "Vallenar",
+    ]},
+    {code: "04", name: "Coquimbo", communes: [
+      "Andacollo", "Canela", "Combarbalá", "Coquimbo", "Illapel", "La Higuera", "La Serena", "Los Vilos",
+      "Monte Patria", "Ovalle", "Paiguano", "Punitaqui", "Río Hurtado", "Salamanca", "Vicuña",
+    ]},
+    {code: "05", name: "Valparaíso", communes: [
+      "Algarrobo", "Cabildo", "Calera", "Calle Larga", "Cartagena", "Casablanca", "Catemu", "Concón",
+      "El Quisco", "El Tabo", "Hijuelas", "Isla de Pascua", "Juan Fernández", "La Cruz", "La Ligua",
+      "Limache", "Llaillay", "Los Andes", "Nogales", "Olmué", "Panquehue", "Papudo", "Petorca", "Puchuncaví",
+      "Putaendo", "Quillota", "Quilpué", "Quintero", "Rinconada", "San Antonio", "San Esteban", "San Felipe",
+      "Santa María", "Santo Domingo", "Valparaíso", "Villa Alemana", "Viña del Mar", "Zapallar",
+    ]},
+    {code: "13", name: "Metropolitana de Santiago", communes: [
+      "Alhué", "Buin", "Calera de Tango", "Cerrillos", "Cerro Navia", "Colina", "Conchalí", "Curacaví",
+      "El Bosque", "El Monte", "Estación Central", "Huechuraba", "Independencia", "Isla de Maipo",
+      "La Cisterna", "La Florida", "La Granja", "La Pintana", "La Reina", "Lampa", "Las Condes",
+      "Lo Barnechea", "Lo Espejo", "Lo Prado", "Macul", "Maipú", "María Pinto", "Melipilla", "Ñuñoa",
+      "Padre Hurtado", "Paine", "Pedro Aguirre Cerda", "Peñaflor", "Peñalolén", "Pirque", "Providencia",
+      "Pudahuel", "Puente Alto", "Quilicura", "Quinta Normal", "Recoleta", "Renca", "San Bernardo",
+      "San Joaquín", "San José de Maipo", "San Miguel", "San Pedro", "San Ramón", "Santiago", "Talagante",
+      "Tiltil", "Vitacura",
+    ]},
+    {code: "06", name: "Libertador General Bernardo O'Higgins", communes: [
+      "Chépica", "Chimbarongo", "Codegua", "Coinco", "Coltauco", "Doñihue", "Graneros", "La Estrella",
+      "Las Cabras", "Litueche", "Lolol", "Machalí", "Malloa", "Marchihue", "Mostazal", "Nancagua", "Navidad",
+      "Olivar", "Palmilla", "Paredones", "Peralillo", "Peumo", "Pichidegua", "Pichilemu", "Placilla",
+      "Pumanque", "Quinta de Tilcoco", "Rancagua", "Rengo", "Requínoa", "San Fernando", "San Vicente",
+      "Santa Cruz",
+    ]},
+    {code: "07", name: "Maule", communes: [
+      "Cauquenes", "Chanco", "Colbún", "Constitución", "Curepto", "Curicó", "Empedrado", "Hualañé",
+      "Licantén", "Linares", "Longaví", "Maule", "Molina", "Parral", "Pelarco", "Pelluhue", "Pencahue",
+      "Rauco", "Retiro", "Río Claro", "Romeral", "Sagrada Familia", "San Clemente", "San Javier",
+      "San Rafael", "Talca", "Teno", "Vichuquén", "Villa Alegre", "Yerbas Buenas",
+    ]},
+    {code: "16", name: "Ñuble", communes: [
+      "Bulnes", "Chillán", "Chillán Viejo", "Cobquecura", "Coelemu", "Coihueco", "El Carmen", "Ninhue",
+      "Ñiquén", "Pemuco", "Pinto", "Portezuelo", "Quillón", "Quirihue", "Ranquil", "San Carlos", "San Fabián",
+      "San Ignacio", "San Nicolás", "Treguaco", "Yungay",
+    ]},
+    {code: "08", name: "Biobío", communes: [
+      "Alto Biobío", "Antuco", "Arauco", "Cabrero", "Cañete", "Chiguayante", "Concepción", "Contulmo",
+      "Coronel", "Curanilahue", "Florida", "Hualpén", "Hualqui", "Laja", "Lebu", "Los Alamos", "Los Angeles",
+      "Lota", "Mulchén", "Nacimiento", "Negrete", "Penco", "Quilaco", "Quilleco", "San Pedro de la Paz",
+      "San Rosendo", "Santa Bárbara", "Santa Juana", "Talcahuano", "Tirúa", "Tomé", "Tucapel", "Yumbel",
+    ]},
+    {code: "09", name: "La Araucanía", communes: [
+      "Angol", "Carahue", "Cholchol", "Collipulli", "Cunco", "Curacautín", "Curarrehue", "Ercilla", "Freire",
+      "Galvarino", "Gorbea", "Lautaro", "Loncoche", "Lonquimay", "Los Sauces", "Lumaco", "Melipeuco",
+      "Nueva Imperial", "Padre Las Casas", "Perquenco", "Pitrufquén", "Pucón", "Purén", "Renaico", "Saavedra",
+      "Temuco", "Teodoro Schmidt", "Toltén", "Traiguén", "Victoria", "Vilcún", "Villarrica",
+    ]},
+    {code: "14", name: "Los Ríos", communes: [
+      "Corral", "Futrono", "La Unión", "Lago Ranco", "Lanco", "Los Lagos", "Máfil", "Mariquina", "Paillaco",
+      "Panguipulli", "Río Bueno", "Valdivia",
+    ]},
+    {code: "10", name: "Los Lagos", communes: [
+      "Ancud", "Calbuco", "Castro", "Chaitén", "Chonchi", "Cochamó", "Curaco de Vélez", "Dalcahue", "Fresia",
+      "Frutillar", "Futaleufú", "Hualaihué", "Llanquihue", "Los Muermos", "Maullín", "Osorno", "Palena",
+      "Puerto Montt", "Puerto Octay", "Puerto Varas", "Puqueldón", "Purranque", "Puyehue", "Queilén",
+      "Quellón", "Quemchi", "Quinchao", "Río Negro", "San Juan de la Costa", "San Pablo",
+    ]},
+    {code: "11", name: "Aysén del General Carlos Ibáñez del Campo", communes: [
+      "Aysén", "Chile Chico", "Cisnes", "Cochrane", "Coyhaique", "Guaitecas", "Lago Verde", "O'Higgins",
+      "Río Ibáñez", "Tortel",
+    ]},
+    {code: "12", name: "Magallanes y de la Antártica Chilena", communes: [
+      "Antártica", "Cabo de Hornos", "Laguna Blanca", "Natales", "Porvenir", "Primavera", "Punta Arenas",
+      "Río Verde", "San Gregorio", "Timaukel", "Torres del Paine",
+    ]},
+  ];
   const publicDemoUrl = "https://fojasia.layontronic.com/";
+  const publicWhatsAppUrl = "https://wa.me/56978188928";
+  // WhatsApp glyph from Simple Icons v16.0.0 (CC0-1.0).
+  const whatsAppIconPath = "M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z";
   // QR Model 2, level Q, generated locally for publicDemoUrl.
   const publicDemoQr = [
     "11111110010010111010101111111",
@@ -44,8 +134,31 @@
   const officialPortals = {
     sii: {label: "SII · Avalúo fiscal", url: "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"},
     tgr: {label: "TGR · Certificado de contribuciones", url: "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"},
-    cbr: {label: "CBR de Buin · Índice de propiedad", url: "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"},
+    cbr: {label: "CBR Buin–Paine · Índice de propiedad", url: "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"},
+    cbrSantiago: {label: "CBR de Santiago · Índice de propiedad",
+      url: "https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad"},
   };
+  const santiagoJurisdiction = {label: "CBR de Santiago · Verificar jurisdicción",
+    url: "https://www.conservador.cl/informacion/acerca/jurisdiccion"};
+  const santiagoCommunes = new Set([
+    "CERRILLOS", "CERRO NAVIA", "COLINA", "CONCHALÍ", "ESTACIÓN CENTRAL", "HUECHURABA",
+    "INDEPENDENCIA", "LA REINA", "LAMPA", "LAS CONDES", "LO BARNECHEA", "LO PRADO",
+    "MACUL", "MAIPÚ", "ÑUÑOA", "PEÑALOLÉN", "PROVIDENCIA", "PUDAHUEL", "QUILICURA",
+    "QUINTA NORMAL", "RECOLETA", "RENCA", "SANTIAGO", "TIL-TIL", "TILTIL", "VITACURA",
+  ]);
+
+  function santiagoPortal(url) {
+    if (url === officialPortals.cbrSantiago.url) return officialPortals.cbrSantiago;
+    return url === santiagoJurisdiction.url ? santiagoJurisdiction : null;
+  }
+
+  function propertyRegistry(region, commune) {
+    const name = commune.toUpperCase();
+    if (region !== "13") return null;
+    if (name === "BUIN" || name === "PAINE") return officialPortals.cbr;
+    if (name === "LA FLORIDA") return santiagoJurisdiction;
+    return santiagoCommunes.has(name) ? officialPortals.cbrSantiago : null;
+  }
   const productMenu = [["agente", "Agente"], ["mis-propiedades", "Propiedades"], ["cero-reparo", "Cero Reparo"], ["llaves", "Llaves"]];
   const sampleDocuments = [
     ["Dominio vigente", "Conservador de Bienes Raíces", "Acredita quién figura como titular de la inscripción."],
@@ -100,17 +213,16 @@
   let credential = sessionStorage.getItem(workspaceSessionKey) || "";
   let caseRole = "";
   let assessmentQuery = null;
+  let publicRegistry = null;
   let assessment = null;
   let assessmentNavigation = null;
-  let pendingPublicTools = [];
-  let publicRequestedTool = null;
-  let browserSelection = null;
+  let assessmentPdf = null;
+  let contributionNavigation = null;
+  let contribution = null;
+  const browserSelections = new Map();
   let liveBrowser = null;
   let showPublicBrowser = false;
-  let publicDraft = "";
   let publicParcel = {};
-  let publicMessages = [];
-  let awaitingParcel = false;
   let publicFuji = null;
   let fujiLoading = false;
   let serviceStatus = "Comprobando conexión…";
@@ -128,8 +240,7 @@
   let siiEvidence = null;
   let conversationState = null;
   let conversationPoll = null;
-  let conversationDraft = "";
-  let conversationRequest = null;
+  let diagnosisRequest = null;
   let toolBlock = null;
   let proposalKey = null;
   let query = "";
@@ -163,13 +274,17 @@
       <a href="#cn-00">Volver a CN-00</a></section>`;
   }
 
+  const institutionalTimeout = 75_000;
+  const siiToTgrDelay = 5_000;
+
   async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true, accept = "application/json"} = {}) {
     const headers = {Accept: accept};
     if (authenticated && credential) headers.Authorization = "Bearer " + credential;
     if (key) headers["Idempotency-Key"] = key;
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const fileBody = body instanceof Blob;
+    if (body !== undefined) headers["Content-Type"] = fileBody ? "application/pdf" : "application/json";
     const response = await fetch(path, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers, body: fileBody || body === undefined ? body : JSON.stringify(body),
       cache: "no-store", credentials: "omit", redirect: "error",
       signal: AbortSignal.timeout(timeout),
     });
@@ -259,8 +374,6 @@
     ${feedback}${renderConversationPanels()}
     <div class="product-grid">
       <section class="product-stack" aria-label="Antecedentes y evidencia">
-        ${showingCaseConversation() ? section("Consultar avalúo fiscal", renderAssessmentForm() + renderAssessmentResult()) : ""}
-        ${dossier ? renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup() : ""}
         <nav aria-label="Accesos al expediente" class="entry-shortcuts">${shortcuts.map(([id, title, detail]) => `
           <a class="card" href="#cn-00/${id}"><strong>${title}</strong><span>${detail}</span></a>`).join("")}</nav>
       </section>
@@ -273,14 +386,27 @@
     </div>`;
   }
 
+  function renderAssessmentCommunes(region, selected) {
+    const communes = territorialRegions.find(item => item.code === region)?.communes ?? [];
+    return `<option value="">${communes.length ? "Selecciona la comuna" : "Selecciona primero la región"}</option>
+      ${communes.map(commune => `<option value="${escape(commune)}"${commune === selected ? " selected" : ""}>${escape(commune)}</option>`).join("")}`;
+  }
+
   function renderAssessmentForm() {
     return `
       <form id="assessment-form">
         <div class="rowflex wrap gap assessment-fields">
           <label class="field"><span>Rol predial</span><input name="role" type="text" value="${escape(publicParcel.role)}"
             autocomplete="off" required pattern="[0-9]{1,6}-[0-9]{1,6}" maxlength="13" aria-describedby="case-role-help"></label>
-          <label class="field"><span>Comuna</span><input name="commune" value="${escape(publicParcel.commune)}"
-            autocomplete="off" required minlength="3" maxlength="80"></label>
+          <div class="field"><label for="assessment-region"><span>Región</span></label>
+            <select id="assessment-region" name="region" required>
+              <option value="">Selecciona la región</option>
+              ${territorialRegions.map(({code, name}) => `<option value="${code}"${code === publicParcel.region ? " selected" : ""}>${escape(name)}</option>`).join("")}
+            </select></div>
+          <div class="field"><label for="assessment-commune"><span>Comuna</span></label>
+            <select id="assessment-commune" name="commune" required ${publicParcel.region ? "" : "disabled"}>
+              ${renderAssessmentCommunes(publicParcel.region, publicParcel.commune)}
+            </select></div>
         </div>
         <p id="case-role-help">Separa manzana y predio con un guion, por ejemplo, 123-45.</p>
         <button class="btn primary search-action" ${busy ? "disabled" : ""}>Consultar con el agente</button>
@@ -296,24 +422,23 @@
       source_unavailable: "El SII no respondió al agente. Puedes volver a intentar o abrir el portal oficial.",
       busy: "El agente está consultando al SII. Intenta nuevamente en unos segundos.",
     };
-    return `<div class="assessment-result" role="status">
+    return `<div class="assessment-result">
         ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
           : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
-        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">Fuente oficial · SII</a>
+        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">${assessment.status === "ok" ? "Obtener el PDF en el SII" : "Fuente oficial · SII"}</a>
           ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
         ${assessment.status === "ok" ? '<a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>' : ""}
       </div>`;
   }
 
-  async function consultAssessment() {
-    const response = await api(route + "/avaluo-publico", {
-      method: "POST", body: assessmentQuery, timeout: 48000, authenticated: false,
+  async function consultPublicSource(endpoint, body, navigation) {
+    const response = await api(route + endpoint, {
+      method: "POST", body, timeout: institutionalTimeout, authenticated: false,
       accept: "text/event-stream",
     });
     if (!response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
       const result = await response.json();
-      assessment = result.mode === "live" ? result : {status: "source_unavailable"};
-      return;
+      return result.mode === "live" ? result : {status: "source_unavailable"};
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
@@ -329,131 +454,75 @@
           buffer = buffer.slice(end + 2);
           count++;
           if (event.result) {
-            assessment = event.result.mode === "live" ? event.result : {status: "source_unavailable"};
-            return;
+            return event.result.mode === "live" ? event.result : {status: "source_unavailable"};
           }
           if (Object.hasOwn(browserStages, event.stage)) {
-            assessmentNavigation.phase = event.stage;
-            assessmentNavigation.stages.push(event.stage);
-            if (event.preview) assessmentNavigation.frames[event.stage] = event.preview;
+            navigation.phase = event.stage;
+            navigation.stages.push(event.stage);
+            if (event.preview) navigation.frames[event.stage] = event.preview;
             updateBrowserPane();
           }
         }
         if (buffer.length > 70_000) break;
       }
-      assessment = {status: "source_unavailable"};
+      return {status: "source_unavailable"};
     } finally {
       await reader.cancel().catch(() => {});
     }
   }
 
-  function addPublicMessage(kind, text, link = false, steps = [], workspaceLink = false) {
-    publicMessages = [...publicMessages, {kind, text, citations: [], link, steps, workspaceLink}].slice(-24);
-  }
-
-  function startPublicAssessment(parcel) {
-    publicParcel = {...parcel};
-    assessmentQuery = parcel;
+  function consultPropertyStatus(parcel, region) {
+    Object.assign(publicParcel, parcel);
+    assessmentQuery = {...parcel, region};
+    publicRegistry = propertyRegistry(region, parcel.commune);
     assessment = null;
-    publicRequestedTool = null;
-    awaitingParcel = false;
-    showPublicBrowser = true;
-    assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
-    browserSelection = null;
+    assessmentNavigation = null;
+    contributionNavigation = null;
+    contribution = null;
+    browserSelections.clear();
     void perform(async () => {
+      if (showingCaseConversation()) {
+        if (diagnosisRequest?.role !== parcel.role || diagnosisRequest?.commune !== parcel.commune) {
+          diagnosisRequest = {...parcel, requestId: crypto.randomUUID(), assistTgr: true};
+        }
+        try {
+          conversationState = await (await api(route + "/conversacion/diagnostico", {
+            method: "POST", body: diagnosisRequest,
+          })).json();
+          showPublicBrowser = false;
+          diagnosisRequest = null;
+          return;
+        } catch (error) {
+          if (error.code !== "workspace_diagnosis_forbidden") throw error;
+          diagnosisRequest = null;
+        }
+      }
+      showPublicBrowser = true;
+      assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+      render();
       try {
-        await consultAssessment();
-      } catch (error) {
-        addPublicMessage("agent", explain(error));
-        throw error;
+        assessment = await consultPublicSource("/avaluo-publico", parcel, assessmentNavigation);
+      } catch {
+        assessment = {status: "source_unavailable"};
       } finally {
         assessmentNavigation.running = false;
       }
-      if (assessment.status === "ok") {
-        addPublicMessage("agent", `El SII informó ${currency.format(assessment.amountClp)} CLP para el rol ${parcel.role} de ${parcel.commune}.`, true);
-      } else {
-        addPublicMessage("agent", "La consulta terminó. Revisa el estado y el próximo paso en el panel central.", true);
-      }
-    });
-  }
-
-  function askPublicGuidance(text, role, commune) {
-    const sameCommune = !commune || commune.toLocaleLowerCase("es-CL") === assessmentQuery?.commune.toLocaleLowerCase("es-CL");
-    const parcel = assessmentQuery && (!role || role === assessmentQuery.role) && sameCommune ? assessmentQuery : undefined;
-    void perform(async () => {
+      contributionNavigation = {phase: "after_assessment", frames: {}, stages: [], running: false};
+      updateBrowserPane();
+      await new Promise(resolve => setTimeout(resolve, siiToTgrDelay));
+      Object.assign(contributionNavigation, {phase: "starting", running: true});
+      updateBrowserPane();
       try {
-        const response = await api(route + "/orientacion-publica", {
-          method: "POST", body: {question: text, parcel}, authenticated: false,
-        });
-        const result = await response.json();
-        addPublicMessage("agent", result.answer, false, result.citations);
-      } catch (error) {
-        addPublicMessage("agent", explain(error));
+        const result = await consultPublicSource("/contribuciones-publicas",
+          {...parcel, region: Number(region), prepareOnly: true}, contributionNavigation);
+        const reviewReason = result.reviewReason === "awaiting_search" ? "awaiting_search" : "open_portal";
+        contribution = {...result, status: "manual_required", reviewReason, certificateAvailable: null};
+      } catch {
+        contribution = {status: "manual_required", reviewReason: "open_portal"};
+      } finally {
+        contributionNavigation.running = false;
       }
     });
-  }
-
-  function answerPublicMessage(text) {
-    publicDraft = "";
-    addPublicMessage("user", text);
-    const phrase = text.replace(/[¿?!.]+$/u, "").trim();
-    const role = phrase.match(/\b[0-9]{1,6}\s*-\s*[0-9]{1,6}\b/u)?.[0].replace(/\s+/g, "");
-    const communePattern = /^[\p{L} .'-]{3,80}$/u;
-    const commune = phrase.match(/\b(?:comuna\s+(?:de\s+)?|en\s+)([\p{L} .'-]{3,80})$/iu)?.[1].trim();
-    const asksLookup = role || /\b(?:aval[uú]o|cons[uú]lta[\p{L}]*|busc[\p{L}]*)\b/iu.test(phrase);
-    const asksSource = /\b(?:fuente|enlace|portal|de d[oó]nde)\b/iu.test(phrase);
-    const asksStrategy = /\b(?:compr(?:ar|a|aventa)|vender|reserv(?:ar|a)|ofert(?:ar|a)|dominio|(?:t[ií]tulos?|hipotecas?|grav[aá]menes|prohibiciones|contribuciones|deuda)|valor comercial|tasaci[oó]n)\b/iu.test(phrase);
-    const explanatory = /^\W*(?:c[oó]mo|qu[eé] (?:es|acredita|significa|documentos)|est[aá] disponible|d[oó]nde)\b/iu.test(phrase);
-    const request = /^\W*(?:y\s+(?:el|la)\s+|(?:el\s+)?certificado de contribuciones\b)/iu.test(phrase)
-      || /\b(?:consult\p{L}*|verific\p{L}*|revis\p{L}*|obt[eé]n\p{L}*|busc\p{L}*|solicit\p{L}*|descarg\p{L}*|saca\p{L}*)\b/iu.test(phrase);
-    const all = /\b(?:los tres tr[aá]mites|las tres consultas)\b/iu.test(phrase);
-    const privateTools = [
-      ["tgr", /\b(?:tgr|tesorer[ií]a|contribuciones)\b/iu],
-      ["cbr", /\b(?:cbr(?: de buin)?|conservador de buin|[íi]ndice de propiedad)\b/iu],
-    ].filter(([, pattern]) => all || pattern.test(phrase)).map(([tool]) => tool);
-    if (request && !explanatory && privateTools.length) {
-      pendingPublicTools = privateTools;
-      publicRequestedTool = privateTools[0];
-      const needed = privateTools.includes("cbr")
-        ? "Para el índice de Buin se requiere la foja, el número y el año de la inscripción vinculada al expediente."
-        : "Para el certificado de contribuciones necesito usar el predio autorizado del expediente.";
-      addPublicMessage("agent", `${needed} Abre tu enlace personal del área de trabajo para continuar la lectura.`, false, [], true);
-      if (all && publicParcel.role && publicParcel.commune) {
-        startPublicAssessment({role: publicParcel.role.trim(), commune: publicParcel.commune.trim()});
-      } else {
-        render();
-      }
-      return;
-    }
-    if (asksStrategy) {
-      askPublicGuidance(text, role, commune);
-      return;
-    }
-    if (asksSource && !role && !commune) {
-      addPublicMessage("agent", "La fuente de la consulta pública es el Servicio de Impuestos Internos.", true);
-    } else if (assessment?.status === "ok" && !role && !commune &&
-        /\b(?:cu[aá]nto|monto|valor|resultado)\b/iu.test(phrase)) {
-      addPublicMessage("agent", `La última lectura confirmada informó ${currency.format(assessment.amountClp)} CLP.`, true);
-    } else if (asksLookup || awaitingParcel) {
-      const communeReply = awaitingParcel && !role && !asksLookup && communePattern.test(phrase);
-      const sameRole = !role || role === publicParcel.role;
-      const parcel = {
-        role: role || (awaitingParcel || !commune ? publicParcel.role : undefined),
-        commune: commune || (communeReply ? phrase : (sameRole || awaitingParcel ? publicParcel.commune : undefined)),
-      };
-      const validRole = /^[0-9]{1,6}-[0-9]{1,6}$/.test(parcel.role ?? "") && parcel.role.split("-").every(part => Number(part) > 0);
-      if (validRole && communePattern.test(parcel.commune ?? "")) {
-        startPublicAssessment(parcel);
-        return;
-      }
-      publicParcel = parcel;
-      awaitingParcel = true;
-      addPublicMessage("agent", validRole ? "¿En qué comuna está el predio?" : "Indica el rol predial con guion y la comuna.");
-    } else {
-      askPublicGuidance(text, role, commune);
-      return;
-    }
-    render();
   }
 
   async function loadPublicFuji() {
@@ -506,7 +575,7 @@
           <a class="btn secondary" href="#cero-reparo">Ver el gemelo digital</a>
         </div>
       </div>
-      <video controls playsinline muted preload="metadata" poster="portada-predial.jpg" aria-label="Video del proceso de estudio de títulos">
+      <video autoplay loop controls playsinline muted preload="metadata" poster="portada-predial.jpg" aria-label="Video del proceso de estudio de títulos">
         <source src="video-proceso.mp4" type="video/mp4">
       </video>
     </section>`;
@@ -885,11 +954,15 @@
   const workspaceLabels = {
     planned: "Por ejecutar", running: "En curso", starting: "Iniciando consulta",
     portal: "Portal abierto", form: "Formulario abierto", waiting: "Esperando respuesta",
+    after_assessment: `Comienza en ${siiToTgrDelay / 1000} segundos`,
+    between_sources: "Pausa de 5 segundos antes de la consulta",
     ok: "Lectura confirmada", not_found: "Sin resultado", source_unavailable: "Fuente indisponible",
     manual_required: "Revisión asistida", layout_changed: "Respuesta sin confirmar",
     permission_required: "Falta un vínculo autorizado", rejected: "Descartado", not_applicable: "Ya no aplica",
     busy: "Lector ocupado", review_confirmed: "Revisión confirmada por la cuenta",
     review_expired: "Confirmación de revisión vencida",
+    awaiting_search: "Esperando que presiones Buscar", search_confirmed: "Búsqueda confirmada por la cuenta",
+    certificate_uploaded: "Certificado adjuntado",
   };
   const workspaceNext = {
     manual_required: "Continúa por el canal oficial con un operador autorizado. Puedes consultar de nuevo después de la revisión.",
@@ -900,9 +973,11 @@
   };
   const institutionalTitles = {
     tgr: "TGR · Consultar certificado de contribuciones",
-    cbr: "CBR de Buin · Consultar índice de propiedad",
   };
   const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
+  const browserPreviewSize = {width: 920, height: 444};
+  const browserVideoSize = {width: 640, height: 340};
+  const browserReplayHold = 1600;
   const canRecordBrowser = typeof MediaRecorder === "function" && typeof HTMLCanvasElement.prototype.captureStream === "function";
 
   function showingCaseConversation() {
@@ -916,17 +991,19 @@
   }
 
   function renderConversationPanels() {
-    const hasCase = showingCaseConversation();
     return `<div class="conversation-grid">
-        <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Conversación</h3>
-          <div id="conversation-messages" role="log" aria-label="Historial de conversación" aria-live="polite">${hasCase ? "" :
-            renderConversationMessages(publicMessages, "Pide un avalúo por rol y comuna o pregunta qué revisar antes de comprar.")}</div>
-          <form id="conversation-form" data-workspace="${hasCase}"><label class="field"><span>Mensaje al agente</span>
-            <textarea name="text" maxlength="256" required${hasCase ? "" : ' placeholder="Consulta el avalúo del rol 123-45 en Buin"'}>${escape(hasCase ? conversationDraft : publicDraft)}</textarea></label>
-            <button class="btn primary" ${busy ? "disabled" : ""}>Enviar mensaje</button></form>
-          ${hasCase ? "" : `<div class="conversation-assessment"><h4>Consultar avalúo fiscal</h4>${renderAssessmentForm()}</div>`}</section>
+        <section class="card" aria-labelledby="conversation-left"><h3 id="conversation-left">Consultar status</h3>
+          ${renderAssessmentForm()}</section>
         <section class="card agent-browser-panel" aria-labelledby="conversation-center"><h3 id="conversation-center">Interacción del agente</h3>
-          <div id="conversation-interaction"></div>
+          <section id="conversation-interaction" class="agent-browser" aria-labelledby="agent-browser-title">
+            <div class="agent-browser-toolbar"><h4 id="agent-browser-title">Navegador del agente</h4></div>
+            <div id="agent-browser-empty" class="agent-browser-screen">
+              <p class="agent-browser-status" role="status">Esperando una consulta</p>
+              <p class="agent-browser-placeholder">Las pantallas y los resultados aparecerán aquí.</p>
+            </div>
+            <div id="agent-browser-entries"></div>
+          </section>
+          <div id="property-status" aria-live="polite"></div>
           <nav class="conversation-portals" aria-labelledby="conversation-portals-title">
             <h4 id="conversation-portals-title">Portales oficiales</h4>
             <ul>${Object.values(officialPortals).map(({label, url}) =>
@@ -937,121 +1014,277 @@
       </div>`;
   }
 
-  function agentResult(step) {
-    if (!step) return "";
+  function renderCaseAssessment(step, active) {
+    if (!step.result) return "";
+    const result = agentResult(step);
+    if (step.status !== "ok") return result;
+    return `${result}${step.certificateReady
+      ? `<div class="agent-certificate-preview"></div><div class="rowflex wrap gap">
+        ${button("Abrir PDF del SII", "conversation-open-certificate", busy, step.id)}
+        ${button("Descargar certificado de avalúo SII", "conversation-certificate", busy, step.id)}
+        </div>`
+      : `<p>PDF del certificado pendiente.</p><div class="rowflex wrap gap">
+        ${button("Volver a buscar certificado SII", "conversation-execute", active, step.id)}
+        <a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Obtener el PDF en el SII</a></div>`}`;
+  }
+
+  function agentResult(step, detail) {
+    if (!step.result) return "";
     const result = step.result;
+    const handoff = santiagoPortal(result?.sourceUrl);
+    if (handoff) return `<p><a href="${handoff.url}" target="_blank" rel="noopener noreferrer">${handoff.label}</a></p>`;
     return `${step.tool === "tgr" && step.status === "ok" ? renderTgrDelivery(step) : ""}
       ${step.tool === "cbr" && step.status === "ok" ? "<p>El índice confirmó una coincidencia para la inscripción autorizada.</p>" : ""}
       ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
       ${result?.flowVersion ? `<p>Flujo ${escape(result.flowVersion)}${result.observedAt ? ` · ${escape(eventDate.format(new Date(result.observedAt)))}` : ""}</p>` : ""}
-      ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
+      ${detail || workspaceNext[step.status] ? `<p>${escape(detail || workspaceNext[step.status])}</p>` : ""}`;
   }
 
   function renderTgrDelivery(step) {
-    if (step.certificateReady) {
-      return `<p>PDF recibido · Copia temporal disponible.</p>
-        ${button("Descargar certificado TGR", "conversation-certificate", false, step.id)}`;
-    }
     const result = step.result;
-    if (result?.nextAction === "use_official_email" || result?.certificateEmailOffered === true) {
-      return `<p>Certificado visible en TGR. El portal ofrece enviarte una copia por correo.</p>
-        <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">Abrir TGR para solicitar la copia</a>`;
+    if (step.certificateReady) {
+      return `${result.documentOrigin === "user_upload" ? "" : "<p>PDF recibido · Copia temporal disponible.</p>"}
+        <div class="rowflex wrap gap">
+          ${button("Abrir PDF de TGR", "conversation-open-certificate", false, step.id)}
+          ${button("Descargar certificado TGR", "conversation-certificate", false, step.id)}
+        </div>`;
     }
-    const label = result?.nextAction === "download_pdf" ? "La copia temporal venció o ya no está disponible."
-      : "El portal confirmó la disponibilidad del certificado.";
-    return `<p>${label}</p>${button("Obtener nueva copia TGR", "conversation-execute", false, step.id)}`;
+    if (result.documentOrigin === "user_upload") return "";
+    const emailOffered = result.nextAction === "use_official_email" || result.certificateEmailOffered === true;
+    if (emailOffered || result.nextAction === "view_official_certificate") {
+      const detail = emailOffered ? "El portal ofrece enviarte una copia por correo." : "Puedes revisar el documento en el portal oficial.";
+      const label = emailOffered ? "Abrir TGR para solicitar la copia" : "Abrir certificado en TGR";
+      return `<p>Certificado visible en TGR. ${detail}</p>
+        <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    }
+    const detail = result.nextAction === "download_pdf" ? "La copia temporal venció o ya no está disponible."
+      : result.certificateAvailable === true ? "El portal confirmó la disponibilidad del certificado." : "";
+    return `${detail ? `<p>${detail}</p>` : ""}
+      ${button("Obtener nueva copia TGR", "conversation-execute", false, step.id)}`;
   }
 
-  function currentBrowser() {
-    if (!showingCaseConversation() || showPublicBrowser) {
-      if (publicRequestedTool) {
-        return {
-          portal: officialPortals[publicRequestedTool], title: institutionalTitles[publicRequestedTool], frames: {}, stages: [],
-          phase: "permission_required",
-          result: '<p>Continúa con el expediente autorizado. <a href="#area-de-trabajo">Área de trabajo</a></p>',
-        };
-      }
-      return {
-        run: assessmentQuery, frames: assessmentNavigation?.frames ?? {},
-        portal: assessmentNavigation ? officialPortals.sii : null,
-        title: assessmentNavigation ? "SII · Consultar avalúo fiscal" : "",
-        phase: assessment?.status ?? (assessmentNavigation ? assessmentNavigation.running ? assessmentNavigation.phase : "source_unavailable" : null),
-        stages: assessmentNavigation?.stages ?? [], finished: Boolean(assessment),
-        running: Boolean(assessmentNavigation?.running && !assessment),
-        result: renderAssessmentResult(),
-      };
-    }
+  function tgrSearchPending(result) {
+    return result?.status === "manual_required" && ["awaiting_search", "open_portal"].includes(result.reviewReason);
+  }
+
+  function tgrPhase(result, fallback) {
+    if (tgrSearchPending(result)) return "awaiting_search";
+    if (result?.documentOrigin === "user_upload") return "certificate_uploaded";
+    return result?.reviewReason === "search_confirmed" ? "search_confirmed" : fallback;
+  }
+
+  function renderTgrHandoff(parcel, confirmation, instruction = "En el portal oficial, ingresa estos datos y presiona Buscar. Luego vuelve aquí para confirmarlo.") {
+    const region = territorialRegions.find(item => item.code === parcel.region) ?? territorialRegions.find(item =>
+      item.communes.some(commune => commune.toLocaleUpperCase("es-CL") === parcel.commune.toLocaleUpperCase("es-CL")));
+    return `<p>${escape([region?.name, parcel.commune, `Rol ${parcel.role}`].filter(Boolean).join(" · "))}</p>
+      <p>${escape(instruction)}</p>
+      <div class="rowflex wrap gap">
+        <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">Abrir portal oficial de TGR</a>
+        ${confirmation}
+      </div>`;
+  }
+
+  function caseSourceResult(item, detail, active) {
+    const diagnosis = conversationState?.diagnosis;
+    if (item.tool !== "tgr" || !diagnosis?.assistTgr) return agentResult(item, detail);
+    const pending = tgrSearchPending(item.result) && item.review;
+    const confirmed = item.result?.reviewReason === "search_confirmed";
+    const expiredCopy = item.result?.documentOrigin === "user_upload" && !item.certificateReady;
+    if (!pending && !confirmed && !expiredCopy) return agentResult(item, detail);
+    const upload = `<form id="tgr-certificate-form" data-step="${escape(item.id)}" data-attempt="${escape(item.attempt)}">
+      <label class="field"><span>PDF del certificado de TGR</span>
+        <input name="certificate" type="file" accept=".pdf,application/pdf" required ${busy || active ? "disabled" : ""}>
+      </label>
+      <button class="btn primary" type="submit" ${busy || active ? "disabled" : ""}>Adjuntar certificado de TGR</button>
+    </form>`;
+    if (!pending) return `<p>${escape(expiredCopy ? "La copia temporal venció. Puedes adjuntar nuevamente el PDF." : detail)}</p>${upload}`;
+    const {attemptId, expired} = item.review;
+    const confirmation = expired ? button("Iniciar nueva consulta", "conversation-execute", active, item.id, attemptId)
+      : button("Ya presioné Buscar", "conversation-confirm_review", active, item.id, attemptId);
+    const {commune, block, lot, region} = diagnosis.parcel;
+    return renderTgrHandoff({commune, role: `${block}-${lot}`, region}, confirmation,
+                            "Pulsa Buscar en el portal oficial y descarga el certificado. Luego adjunta el PDF aquí.") + upload;
+  }
+
+  function hasBrowserTraversal(view) {
+    return view.stages.some(stage => Object.hasOwn(browserStages, stage));
+  }
+
+  function canReplayBrowser(view) {
+    return view.finished && (hasBrowserTraversal(view) || ["manual_required", "awaiting_search"].includes(view.phase));
+  }
+
+  function hasBrowserImages(view) {
+    return Object.keys(view.frames).length > 0;
+  }
+
+  function publicBrowserViews() {
+    return [
+      {tool: "sii", run: assessmentNavigation, title: "SII · Consultar avalúo fiscal",
+        portal: officialPortals.sii, outcome: assessment, result: renderAssessmentResult()},
+      {tool: "tgr", run: contributionNavigation, title: institutionalTitles.tgr,
+        portal: officialPortals.tgr, outcome: contribution, result: renderContributionResult()},
+    ].filter(view => view.run).map(view => ({
+      ...view, key: view.tool, frames: view.run.frames, stages: view.run.stages,
+      phase: tgrPhase(view.outcome, view.outcome?.status ?? view.run.phase),
+      finished: Boolean(view.outcome), running: view.run.running,
+    })).concat(contribution && !tgrSearchPending(contribution) ? [{
+      key: "cbr", tool: "cbr", title: publicRegistry?.label ?? "Conservador de Bienes Raíces",
+      portal: publicRegistry, phase: publicRegistry === officialPortals.cbr ? "permission_required" : "planned",
+      frames: {}, stages: [], result: publicRegistry === santiagoJurisdiction
+        ? "<p>La jurisdicción de La Florida depende de la ubicación respecto de Diego Portales.</p>"
+        : publicRegistry === officialPortals.cbrSantiago
+          ? "<p>Continúa en el índice oficial del Conservador de Santiago para verificar la inscripción.</p>"
+          : publicRegistry ? "<p>Índice registral pendiente. Requiere foja, número y año vinculados al expediente.</p>"
+            : "<p>Verifica qué conservador corresponde a la comuna.</p>",
+    }] : []);
+  }
+
+  function caseBrowserViews() {
     const tasks = conversationState?.steps ?? [];
-    const step = tasks.find(item => item.status === "running") ?? tasks.reduce((latest, item) => {
-      if (!item.result) return latest;
-      return (Date.parse(item.startedAt) || 0) >= (Date.parse(latest?.startedAt) || 0) ? item : latest;
-    }, null);
-    const frames = conversationState?.browserFrames ??
-      (step?.phase && conversationState.preview ? {[step.phase]: conversationState.preview} : {});
-    return {
-      run: step?.attempt ?? step?.id, frames,
-      portal: step ? officialPortals[step.tool] : null,
-      title: step ? `${step.institution} · ${step.title}` : "",
-      phase: step?.phase ?? step?.status, simulation: step?.mode === "fixture",
-      stages: step?.events.filter(event => !event.at || event.at >= step.startedAt).map(event => event.stage) ?? [],
-      finished: Boolean(step?.result), running: step?.status === "running",
-      result: agentResult(step),
-    };
+    const active = tasks.find(item => item.status === "running");
+    const journeys = conversationState?.browserJourneys;
+    const latest = active?.phase !== "between_sources" && active ? active : tasks.findLast(item => item.result);
+    const checks = conversationState?.diagnosis?.checks ?? [];
+    return tasks.filter(item => item.attempt || item.result || item.status === "running").map(item => ({
+      key: item.id, tool: item.tool, run: item.attempt ?? item.id,
+      title: `${item.institution} · ${item.title}`,
+      portal: item.institution === "Conservador de Bienes Raíces"
+        ? null : santiagoPortal(item.result?.sourceUrl) ?? officialPortals[item.tool],
+      phase: tgrPhase(item.result, item.phase ?? item.status), simulation: item.mode === "fixture",
+      certificateReady: item.certificateReady,
+      frames: journeys ? journeys[item.attempt] ?? {} : item === latest ? conversationState.browserFrames ??
+        (item.phase && conversationState.preview ? {[item.phase]: conversationState.preview} : {}) : {},
+      stages: item.events.filter(event => !event.at || event.at >= item.startedAt).map(event => event.stage),
+      finished: Boolean(item.result), running: item === active && item.phase !== "between_sources",
+      result: item.tool === "sii" ? renderCaseAssessment(item, Boolean(active))
+        : caseSourceResult(item, checks.find(check => check.tool === item.tool)?.detail, Boolean(active)),
+    }));
   }
 
   function updateBrowserPane() {
-    const pane = app.querySelector("#conversation-interaction");
+    const pane = app.querySelector("#agent-browser-entries");
     if (!pane) {
       stopLiveBrowser();
+      clearAssessmentPdf();
       return;
     }
-    const view = currentBrowser();
+    const caseVisible = showingCaseConversation() && !showPublicBrowser;
+    const views = caseVisible ? caseBrowserViews() : publicBrowserViews();
+    loadAssessmentPdf(caseVisible ? views.find(view => view.tool === "sii" && view.certificateReady) : null);
+    app.querySelector("#agent-browser-empty").hidden = views.length > 0;
+    const report = app.querySelector("#property-status");
+    const nextReport = renderPropertyStatus();
+    if (report.innerHTML !== nextReport) report.innerHTML = nextReport;
+    const active = caseVisible && conversationState?.steps.some(item => item.status === "running");
+    app.querySelector("#assessment-form button").disabled = busy || active || views.some(view => view.running);
+    const visibleRuns = new Set(views.map(view => view.run));
+    for (const run of browserSelections.keys()) {
+      if (!visibleRuns.has(run)) browserSelections.delete(run);
+    }
+    if (liveBrowser && !views.some(view => view.running && view.run === liveBrowser.run)) stopLiveBrowser();
+    const entries = new Map(Array.from(pane.children, entry => [entry.dataset.browserEntry, entry]));
+    views.forEach((view, index) => {
+      const entry = entries.get(view.key) ?? Object.assign(document.createElement("section"), {className: "agent-browser-entry"});
+      entry.dataset.browserEntry = view.key;
+      entry.setAttribute("aria-label", view.title);
+      if (pane.children[index] !== entry) pane.insertBefore(entry, pane.children[index] ?? null);
+      entries.delete(view.key);
+      updateBrowserEntry(entry, view);
+      if (view.tool === "sii") updateAssessmentPdf(entry);
+    });
+    for (const entry of entries.values()) entry.remove();
+    updatePublicPlan();
+  }
+
+  function clearAssessmentPdf() {
+    if (assessmentPdf?.url) URL.revokeObjectURL(assessmentPdf.url);
+    assessmentPdf = null;
+  }
+
+  function loadAssessmentPdf(view) {
+    if (view && assessmentPdf?.run === view.run && assessmentPdf.credential === credential) return;
+    clearAssessmentPdf();
+    if (!view || !credential || !navigator.pdfViewerEnabled) return;
+    const current = {run: view.run, credential};
+    assessmentPdf = current;
+    void readWorkspacePdf(view.key).then(pdf => {
+      if (assessmentPdf === current) current.url = URL.createObjectURL(pdf);
+    }).catch(() => {
+      current.failed = true;
+    }).finally(() => {
+      if (assessmentPdf === current) updateAssessmentPdf(app.querySelector(`[data-browser-entry="${CSS.escape(view.key)}"]`));
+    });
+  }
+
+  function updateAssessmentPdf(entry) {
+    const preview = entry?.querySelector(".agent-certificate-preview");
+    if (!preview) return;
+    if (!navigator.pdfViewerEnabled) {
+      preview.textContent = "Puedes abrir o descargar el PDF del SII con los botones de abajo.";
+      return;
+    }
+    if (!assessmentPdf) return;
+    const markup = assessmentPdf.url ? `<iframe title="Certificado de avalúo fiscal del SII" src="${escape(assessmentPdf.url)}"></iframe>`
+      : `<p role="status">${assessmentPdf.failed ? "La vista previa no está disponible. Prueba abrir o descargar el PDF." : "Cargando el PDF del SII…"}</p>`;
+    if (preview.dataset.markup !== markup) {
+      preview.innerHTML = markup;
+      preview.dataset.markup = markup;
+    }
+  }
+
+  function updateBrowserEntry(entry, view) {
     const stages = Object.keys(browserStages).filter(stage => view.frames[stage]);
-    const selected = browserSelection && browserSelection.run === view.run && stages.includes(browserSelection.stage)
-      ? browserSelection.stage : stages.at(-1);
-    const state = view.phase ? workspaceLabels[view.phase] ?? "Consulta en curso" : "Esperando una consulta";
-    const placeholder = !view.portal ? "Al ejecutar una consulta, las pantallas del portal aparecen aquí."
-      : "Esta consulta no entregó una vista del portal.";
-    if (view.running && pane.querySelector(".agent-live-screen") && liveBrowser?.run === view.run) {
-      updateLiveBrowser(pane, view, state, selected);
-      updatePublicPlan(view, state);
-      return;
-    }
-    if (!view.running) stopLiveBrowser();
-    const focusStage = pane.contains(document.activeElement) ? document.activeElement.dataset.operation : null;
-    pane.innerHTML = `<div class="agent-browser">
-      <div class="agent-browser-toolbar">
-        <p class="agent-browser-source">${escape(view.title || "Navegador del agente")}</p>
-        ${view.portal && !view.simulation ? `<p class="agent-browser-address">${escape(view.portal.url)}</p>` : ""}
+    const selection = browserSelections.get(view.run);
+    const selected = stages.includes(selection) ? selection : stages.at(-1);
+    const state = workspaceLabels[view.phase] ?? "Consulta en curso";
+    const visited = [...new Set(view.stages.filter(stage => Object.hasOwn(browserStages, stage)))];
+    const placeholder = view.phase === "manual_required" ? "La verificación del portal requiere intervención."
+      : view.finished ? "Esta consulta no entregó una vista del portal." : "";
+    const markup = `<div class="agent-browser-toolbar">
+        <h4 class="agent-browser-source" tabindex="-1">${escape(view.title)}</h4>
+        ${view.portal && !view.simulation ? `<a class="agent-browser-address" href="${escape(view.portal.url)}"
+          aria-label="${escape(view.portal.label)}" target="_blank" rel="noopener noreferrer">${escape(view.portal.url)}</a>` : ""}
       </div>
-      <div class="agent-browser-screen">
+      <div class="agent-browser-screen${view.running || selected ? " agent-browser-with-preview" : ""}">
         <p class="agent-browser-status" role="status">${escape(state)}${view.simulation ? " · Simulación · Portal de prueba" : ""}</p>
-        ${view.running ? '<div class="agent-live-screen"></div>' : selected ? `<canvas class="agent-preview" width="460" height="222"
-          aria-label="Vista sanitizada de ${escape(workspaceLabels[selected])}"></canvas>`
-          : `<p class="agent-browser-placeholder">${placeholder}</p>`}
+        ${visited.length ? `<ul class="agent-browser-stages" aria-label="Actividad del portal">
+          ${visited.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}
+        <div class="agent-browser-media">
+          ${view.running ? '<div class="agent-live-screen"></div>' : selected ? `<canvas class="agent-preview"
+            width="${browserPreviewSize.width}" height="${browserPreviewSize.height}"
+            aria-label="Vista sanitizada de ${escape(workspaceLabels[selected])}"></canvas>`
+            : placeholder ? `<p class="agent-browser-placeholder">${placeholder}</p>` : ""}
+        </div>
       </div>
       ${stages.length > 1 ? `<div class="agent-browser-history" role="group" aria-label="Pantallas recorridas">
         ${stages.map(stage => `<button type="button" data-action="browser-frame" data-operation="${stage}"
           aria-pressed="${stage === selected}">${browserStages[stage]}</button>`).join("")}</div>` : ""}
-      ${view.finished && view.stages.some(stage => Object.hasOwn(browserStages, stage)) ? `
-        <div class="agent-browser-history">
-          <button type="button" data-action="browser-replay">Reproducir recorrido</button>
-          ${canRecordBrowser ? '<button type="button" data-action="browser-record">Guardar video</button>' : ""}
-        </div>` : ""}
-      </div>${view.result}`;
-    updatePublicPlan(view, state);
-    if (view.running) {
-      updateLiveBrowser(pane, view, state, selected);
-      return;
+      ${canReplayBrowser(view) ? `<div class="agent-browser-history">
+        <button type="button" data-action="browser-replay">${hasBrowserImages(view) ? "Reproducir recorrido" : "Reproducir estado"}</button>
+        ${canRecordBrowser ? '<button type="button" data-action="browser-record">Guardar video</button>' : ""}
+      </div>` : ""}
+      ${view.result.trim() ? `<div class="agent-browser-result">${view.result}</div>` : ""}`;
+    entry.browserView = view;
+    const frame = view.frames[selected];
+    if (entry.browserMarkup !== markup || entry.browserRun !== view.run || entry.browserFrame !== frame) {
+      const previousFocus = entry.contains(document.activeElement) ? document.activeElement : null;
+      entry.innerHTML = markup;
+      entry.browserMarkup = markup;
+      entry.browserRun = view.run;
+      entry.browserFrame = frame;
+      if (previousFocus?.dataset.action === "browser-frame") {
+        entry.querySelector(`[data-operation="${previousFocus.dataset.operation}"]`)?.focus({preventScroll: true});
+      }
+      const canvas = entry.querySelector("canvas");
+      if (canvas && frame) {
+        void browserImage(frame).then(image => {
+          canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+          image.close();
+        }).catch(() => canvas.remove());
+      }
     }
-    if (focusStage) pane.querySelector(`[data-operation="${focusStage}"]`)?.focus({preventScroll: true});
-    const canvas = pane.querySelector("canvas");
-    if (canvas) {
-      void browserImage(view.frames[selected]).then(image => {
-        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-        image.close();
-      }).catch(() => canvas.remove());
-    }
+    if (view.running) updateLiveBrowser(entry, view, state, selected);
   }
 
   async function browserImage(encoded) {
@@ -1059,14 +1292,32 @@
     return createImageBitmap(new Blob([bytes], {type: "image/png"}));
   }
 
-  function updatePublicPlan(view, state) {
-    if (showingCaseConversation()) return;
-    const sii = assessmentNavigation ? `<li><strong>Avalúo fiscal · SII</strong>
-      <p>${escape(publicRequestedTool ? workspaceLabels[assessment?.status ?? assessmentNavigation.phase] : state)}</p>
-      ${assessmentNavigation.stages.length ? `<ul>${assessmentNavigation.stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}</li>` : "";
-    const pending = pendingPublicTools.map(tool => `<li><strong>${institutionalTitles[tool]}</strong><p>Pendiente de expediente autorizado</p></li>`).join("");
-    app.querySelector("#conversation-plan").innerHTML = sii || pending ? `<ol class="timeline-list">${sii}${pending}</ol>`
-      : "<p>Aquí verás el avance de la consulta. Usa tu enlace personal del equipo para continuar un expediente.</p>";
+  function publicPlanSource(tool, title, result, navigation) {
+    const status = workspaceLabels[tgrPhase(result, result?.status ?? navigation?.phase)] ?? "Consulta pendiente";
+    const stages = navigation?.stages ?? [];
+    return `<li><strong>${title}</strong><p>${escape(status)}</p>
+      ${stages.length ? `<ul>${stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}
+      ${result && (stages.length || result.status === "manual_required")
+        ? button(`Ver ${hasBrowserImages(navigation) ? "recorrido" : "estado"} de ${tool.toUpperCase()}`, "browser-entry", false, tool) : ""}</li>`;
+  }
+
+  function updatePublicPlan() {
+    if (showingCaseConversation() && !showPublicBrowser) return;
+    if (!assessmentNavigation) {
+      app.querySelector("#conversation-plan").textContent = "Aquí verás el avance de SII, TGR y CBR.";
+      return;
+    }
+    const sii = publicPlanSource("sii", "Avalúo fiscal · SII", assessment, assessmentNavigation);
+    const tgr = publicPlanSource("tgr", institutionalTitles.tgr, contribution, contributionNavigation);
+    const registry = publicRegistry
+      ? `<strong>${publicRegistry.label}</strong>`
+      : "<strong>Conservador de Bienes Raíces</strong>";
+    const registryDetail = tgrSearchPending(contribution) ? "Pendiente de que confirmes la búsqueda en TGR." : santiagoPortal(publicRegistry?.url)
+      ? `<a href="${publicRegistry.url}" target="_blank" rel="noopener noreferrer">Revisar en el portal oficial</a>`
+      : publicRegistry ? "Requiere un predio vinculado al expediente."
+      : "Verifica qué conservador corresponde a la comuna.";
+    app.querySelector("#conversation-plan").innerHTML = `<ol class="timeline-list">${sii}${tgr}
+      <li>${registry}<p>${registryDetail}</p></li></ol>`;
   }
 
   function stopLiveBrowser() {
@@ -1079,8 +1330,9 @@
 
   function paintBrowserScene(canvas, title, label, image, elapsed = "") {
     const context = canvas.getContext("2d");
+    context.imageSmoothingQuality = "high";
     context.fillStyle = "#eff4f9";
-    context.fillRect(0, 0, 640, 340);
+    context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = "#12365a";
     context.fillRect(0, 0, 640, 54);
     context.fillStyle = "#fff";
@@ -1091,7 +1343,8 @@
     context.fillText(label, 20, 85, 600);
     if (image) {
       const scale = Math.min(600 / image.width, 222 / image.height);
-      context.drawImage(image, 20, 102, image.width * scale, image.height * scale);
+      const width = image.width * scale;
+      context.drawImage(image, (640 - width) / 2, 102, width, image.height * scale);
     }
   }
 
@@ -1100,7 +1353,7 @@
     pane.querySelector(".agent-browser-status").textContent = state + (view.simulation ? " · Simulación · Portal de prueba" : "");
     if (!liveBrowser || liveBrowser.run !== view.run) {
       stopLiveBrowser();
-      const canvas = Object.assign(document.createElement("canvas"), {width: 640, height: 340, className: "agent-preview"});
+      const canvas = Object.assign(document.createElement("canvas"), browserVideoSize, {className: "agent-preview"});
       const stream = typeof canvas.captureStream === "function" ? canvas.captureStream(12) : null;
       const player = stream ? Object.assign(document.createElement("video"), {
         className: "agent-preview", autoplay: true, muted: true, playsInline: true, srcObject: stream,
@@ -1135,14 +1388,16 @@
     feed.draw();
   }
 
-  async function playBrowserReplay(recordVideo) {
-    const view = currentBrowser();
+  async function playBrowserReplay(entry, recordVideo) {
+    const view = entry?.browserView;
+    if (!view || !canReplayBrowser(view)) return;
     const visited = Object.keys(browserStages).filter(stage => view.stages.includes(stage));
-    const stages = ["starting", ...visited, view.phase];
-    const screen = app.querySelector(".agent-browser-screen");
+    const stages = visited.length ? ["starting", ...visited, view.phase] : [view.phase];
+    const screen = entry.querySelector(".agent-browser-screen");
     if (screen.getAttribute("aria-busy") === "true") return;
-    screen.innerHTML = `<p class="agent-browser-status" role="status"></p>
-      <canvas class="agent-preview" width="640" height="340" aria-label="Repetición del recorrido de Playwright"></canvas>`;
+    const media = screen.querySelector(".agent-browser-media");
+    media.innerHTML = `<canvas class="agent-preview" width="${browserVideoSize.width}" height="${browserVideoSize.height}"
+        aria-label="${hasBrowserImages(view) ? "Repetición del recorrido de Playwright" : "Repetición del estado de la consulta"}"></canvas>`;
     screen.setAttribute("aria-busy", "true");
     const status = screen.querySelector("[role=status]");
     const canvas = screen.querySelector("canvas");
@@ -1153,7 +1408,7 @@
     try {
       if (recordVideo) {
         stream = canvas.captureStream(12);
-        recorder = new MediaRecorder(stream);
+        recorder = new MediaRecorder(stream, {videoBitsPerSecond: 2_500_000});
         const chunks = [];
         recorder.addEventListener("dataavailable", event => {
           if (event.data.size) chunks.push(event.data);
@@ -1172,7 +1427,7 @@
         const label = workspaceLabels[stage] ?? "Consulta finalizada";
         status.textContent = label;
         paintBrowserScene(canvas, view.simulation ? `${view.title} · Simulación` : view.title, label, image);
-        await new Promise(resolve => setTimeout(resolve, 850));
+        await new Promise(resolve => setTimeout(resolve, browserReplayHold));
       }
     } catch {
       status.textContent = "No se pudo generar el video. Puedes volver a reproducir el recorrido.";
@@ -1185,26 +1440,60 @@
     }
     if (video && canvas.isConnected) {
       const clip = await video;
-      if (clip.size && canvas.isConnected) saveDownload(clip, `recorrido-fojasia.${clip.type.includes("mp4") ? "mp4" : "webm"}`);
+      const label = hasBrowserImages(view) ? "recorrido" : "estado";
+      if (clip.size && canvas.isConnected) saveDownload(clip, `${label}-${view.tool}.${clip.type.includes("mp4") ? "mp4" : "webm"}`);
     }
   }
 
-  function renderConversationMessages(messages, guidance) {
-    return messages.length ? `<ol class="conversation-messages">${messages.map(item =>
-      `<li data-kind="${item.kind === "user" ? "user" : "agent"}"><strong>${item.kind === "user" ? "Tú" : "Agente"}</strong><p>${escape(item.text)}</p>
-       ${item.link ? `<a href="${officialPortals.sii.url}" target="_blank" rel="noopener noreferrer">Abrir portal del SII</a>` : ""}
-       ${item.workspaceLink ? '<a href="#area-de-trabajo">Abrir área de trabajo</a>' : ""}
-       ${item.steps?.length ? `<ol class="conversation-strategy">${item.steps.map(step => {
-         const official = /^https:\/\/www\.(?:sii\.cl|chileatiende\.gob\.cl)\//.test(step.officialUrl);
-         return `<li><p>${escape(step.action)}</p>${official ? `<a href="${escape(step.officialUrl)}" target="_blank" rel="noopener noreferrer">${escape(step.source)}</a>` : ""}</li>`;
-       }).join("")}</ol>` : ""}
-       ${item.citations.length ? `<ul>${item.citations.map(renderEvidenceCitation).join("")}</ul>` : ""}</li>`).join("")}</ol>`
-      : `<p>${escape(guidance)}</p>`;
+  function renderContributionResult() {
+    if (!contribution) return "";
+    if (tgrSearchPending(contribution)) {
+      return renderTgrHandoff(assessmentQuery, button("Ya presioné Buscar", "public-confirm-tgr"));
+    }
+    if (contribution.reviewReason === "search_confirmed") {
+      return `<p>Confirmaste que pulsaste Buscar. El certificado de contribuciones sigue por verificar.</p>`;
+    }
+    const contributionDetails = {
+      ok: contribution?.certificateAvailable ? "TGR presentó el certificado. Ábrelo en la fuente oficial para verificar si hay deuda."
+        : "TGR respondió. La disponibilidad del certificado está pendiente de confirmación.",
+      manual_required: "TGR pidió una verificación interactiva. Continúa en el portal oficial.",
+      not_found: "TGR no encontró el rol con los datos de esta consulta.",
+      source_unavailable: "La consulta de TGR no estuvo disponible. Puedes continuar en la fuente oficial.",
+      layout_changed: "El agente no pudo confirmar la respuesta de TGR.",
+      busy: "El lector está ocupado. Puedes volver a consultar o abrir el portal oficial.",
+    };
+    return `<p>${escape(contributionDetails[contribution.status] ?? contributionDetails.source_unavailable)}</p>
+      <p><a href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">Continuar en TGR</a>
+      ${contribution.observedAt ? ` · ${escape(eventDate.format(new Date(contribution.observedAt)))}` : ""}</p>`;
+  }
+
+  function renderPropertyStatus() {
+    const diagnosis = showingCaseConversation() && !showPublicBrowser ? conversationState?.diagnosis : null;
+    if (!diagnosis && !assessment) return "";
+    if (diagnosis?.checks.some(check => check.status === "running")) return "";
+    const sii = diagnosis ? diagnosis.checks.find(check => check.tool === "sii") : assessment;
+    const tgr = diagnosis ? diagnosis.checks.find(check => check.tool === "tgr") : contribution;
+    const taxation = sii?.status === "not_found"
+      ? "Alerta predial. El SII no encontró el rol ingresado. Revisa el rol y la comuna."
+      : tgr?.status === "ok" ? "Deuda de contribuciones por verificar en el certificado de TGR."
+      : "Situación tributaria por confirmar con el certificado de TGR.";
+    const property = diagnosis ? `${diagnosis.parcel.commune} · Rol ${diagnosis.parcel.block}-${diagnosis.parcel.lot}`
+      : `${assessmentQuery.commune} · Rol ${assessmentQuery.role}`;
+    return `<section class="assessment-result" aria-label="Estado de la propiedad">
+      <h4>Estado de la propiedad</h4>
+      <p>${escape(property)}</p>
+      <dl class="property-status-details"><dt>Compra</dt><dd>Estudio de títulos pendiente.</dd>
+        <dt>Venta</dt><dd>Vigencia de dominio y gravámenes por verificar.</dd>
+        <dt>Situación tributaria</dt><dd>${taxation}</dd></dl>
+    </section>`;
   }
 
   function conversationStepControls(item, active) {
     const discard = button("Descartar paso", "conversation-reject", false, item.id, item.review?.attemptId);
     if (item.status === "manual_required") {
+      if (tgrSearchPending(item.result) || item.result?.reviewReason === "search_confirmed") return "";
+      const handoff = santiagoPortal(item.result?.sourceUrl);
+      if (handoff) return `<p><a href="${handoff.url}" target="_blank" rel="noopener noreferrer">${handoff.label}</a></p>`;
       const review = item.review;
       if (!review) return "";
       const portal = officialPortals[item.tool]?.url === review.sourceUrl
@@ -1224,25 +1513,28 @@
   }
 
   function updateConversationPanels() {
-    const left = app.querySelector("#conversation-messages");
-    if (!left) return;
+    const plan = app.querySelector("#conversation-plan");
+    if (!plan || showPublicBrowser) return;
     if (!conversationState) {
-      left.textContent = "Cargando conversación…";
+      plan.textContent = "Aquí verás el avance de SII, TGR y CBR.";
       return;
     }
-    const {messages, steps: tasks, planVersion} = conversationState;
-    left.innerHTML = renderConversationMessages(messages, "Pregunta sobre el expediente o pide una consulta de TGR o SII.");
+    const {steps: tasks, planVersion} = conversationState;
     const active = tasks.find(item => item.status === "running");
+    const awaitingTgr = tasks.some(item => tgrSearchPending(item.result));
     const applicable = tasks.filter(item => item.status !== "not_applicable");
     const completed = applicable.filter(item => item.status === "ok").length;
-    app.querySelector("#conversation-plan").innerHTML = tasks.length ? `
+    plan.innerHTML = tasks.length ? `
       <p>Plan ${escape(planVersion)} · ${completed} de ${applicable.length} completados</p>
       ${applicable.length ? `<progress class="agent-plan-progress" value="${completed}" max="${applicable.length}" aria-label="Lecturas completadas"></progress>` : ""}
       <ol class="timeline-list">${tasks.map(item => `<li><strong>${escape(item.title)}</strong>
-         <p>${escape(workspaceLabels[item.status])}</p>
+         <p>${escape(workspaceLabels[tgrPhase(item.result, item.phase === "between_sources" ? item.phase : item.status)])}</p>
          ${item.events.length ? `<ul>${item.events.map(event => `<li>${escape(workspaceLabels[event.stage])}</li>`).join("")}</ul>` : ""}
-         ${conversationStepControls(item, Boolean(active))}</li>`).join("")}</ol>`
-      : "<p>Las preguntas informativas aparecen en la conversación.</p>";
+         ${item.result && (conversationState.browserJourneys?.[item.attempt] || item.status === "manual_required")
+           ? button(`Ver ${conversationState.browserJourneys?.[item.attempt] ? "recorrido" : "estado"} de ${item.tool.toUpperCase()}`,
+             "browser-entry", false, item.id) : ""}
+         ${awaitingTgr && item.tool === "cbr" ? "" : conversationStepControls(item, Boolean(active))}</li>`).join("")}</ol>`
+      : "<p>Aquí verás el avance de SII, TGR y CBR.</p>";
   }
 
   async function loadConversation() {
@@ -1251,7 +1543,8 @@
     if (session === credential && showingCaseConversation() &&
         (!conversationState || result.revision >= conversationState.revision)) {
       const changed = result.revision !== conversationState?.revision || result.preview !== conversationState?.preview ||
-        result.steps.some((item, index) => item.review?.expired !== conversationState?.steps[index]?.review?.expired);
+        result.steps.some((item, index) => item.review?.expired !== conversationState?.steps[index]?.review?.expired ||
+          item.certificateReady !== conversationState?.steps[index]?.certificateReady);
       conversationState = result;
       return changed;
     }
@@ -1276,7 +1569,8 @@
           message = explain(error);
           render();
         } else {
-          const interaction = app.querySelector(".agent-browser-status");
+          const interaction = app.querySelector(".agent-live-screen")?.closest(".agent-browser-screen")
+            ?.querySelector(".agent-browser-status");
           if (interaction) interaction.textContent = "Reconectando con la consulta…";
         }
       }
@@ -1484,9 +1778,6 @@
   }
 
   function render() {
-    const previousComposer = document.activeElement?.matches("#conversation-form textarea") ? document.activeElement : null;
-    const previousMode = previousComposer?.form.dataset.workspace;
-    const selectionRange = previousComposer ? [previousComposer.selectionStart, previousComposer.selectionEnd] : null;
     const current = inDossier();
     const activeMenu = scenario === "consulta" ? "llaves" : productMenu.some(([id]) => id === scenario) ? scenario : "agente";
     const showScenarios = Object.hasOwn(scenarios, scenario) || scenario === "roadmap";
@@ -1496,7 +1787,7 @@
     app.innerHTML = `
       <header><div class="max pad app-header">
         <a class="brand-link" href="#inicio" aria-label="Inicio de FojasIA">
-          <div><h1>Data Bien Raíz</h1><div class="sub">Chile</div></div>
+          <h1><img class="brand-logo" src="logo.webp" alt="Data Bien Raíz Chile" width="480" height="162"></h1>
         </a>
         <nav class="product-menu" aria-label="Principal">${productMenu.map(([id, label]) =>
           `<a href="#${id}" ${activeMenu === id ? 'aria-current="page"' : ""}>${label}</a>`).join("")}</nav>
@@ -1505,7 +1796,13 @@
             : dossier ? `<span>${escape(roles[dossier.role])}</span><a class="btn secondary" href="#cn-00/expediente">Área de trabajo</a>${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}${button("Cerrar sesión", "logout")}`
             : `${participantOps ? `<a class="btn secondary" href="#operaciones" ${scenario === "operaciones" ? 'aria-current="page"' : ""}>Operaciones institucionales</a>` : ""}<a class="btn secondary" href="#area-de-trabajo">Área de trabajo</a>`}
         </div>
-        <a class="demo-qr" href="${publicDemoUrl}"><span>Escanea para acceder a FojasIA</span></a>
+        <div class="header-contact">
+          <a class="whatsapp-link" href="${publicWhatsAppUrl}" target="_blank" rel="noopener noreferrer"
+            aria-label="Contactar por WhatsApp" title="Contactar por WhatsApp">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="${whatsAppIconPath}"></path></svg>
+          </a>
+          <a class="demo-qr" href="${publicDemoUrl}" aria-label="Escanea para acceder a FojasIA"></a>
+        </div>
       </div>${showScenarios ? `<div class="max pad rowflex wrap gap app-controls">
           <label class="field scenario-control"><span>Escenario</span><select id="scenario" class="ctl">${Object.entries(scenarios).map(([id, label]) =>
             `<option value="${id}" ${scenario === id ? "selected" : ""}>${label}</option>`).join("")}
@@ -1530,25 +1827,13 @@
           : showScenarios ? renderRoadmap() : renderPublicConsultation()}
       </main>`;
     app.querySelector(".demo-qr").prepend(publicDemoCanvas);
-    if (showingCaseConversation()) {
-      updateConversationPanels();
-    } else {
-      const log = app.querySelector("#conversation-messages .conversation-messages");
-      const latest = log?.lastElementChild;
-      if (latest && log.scrollHeight > log.clientHeight) {
-        log.scrollTop = latest.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop;
-      }
-    }
+    if (showingCaseConversation()) updateConversationPanels();
     updateBrowserPane();
     scheduleConversationPoll();
-    const composer = app.querySelector("#conversation-form textarea");
-    if (composer && selectionRange && composer.form.dataset.workspace === previousMode) {
-      composer.focus({preventScroll: true});
-      composer.setSelectionRange(...selectionRange);
-    }
   }
 
   function resetWorkspace() {
+    clearAssessmentPdf();
     credential = "";
     sessionStorage.removeItem(workspaceSessionKey);
     dossier = null;
@@ -1559,11 +1844,10 @@
     sourcePreview = null;
     tgrPreview = null;
     siiEvidence = null;
-    conversationDraft = "";
-    conversationRequest = null;
+    diagnosisRequest = null;
     conversationState = null;
     showPublicBrowser = false;
-    browserSelection = null;
+    browserSelections.clear();
     clearTimeout(conversationPoll);
     toolBlock = null;
     proposalKey = null;
@@ -1574,6 +1858,9 @@
 
   function explain(error) {
     if (error.code === "workspace_certificate_unavailable") return "La copia temporal del certificado venció. Puedes obtener una nueva desde el plan.";
+    if (error.code === "invalid_tgr_pdf") return "Adjunta un PDF legible del certificado de TGR.";
+    if (error.code === "tgr_pdf_too_large") return "El certificado supera el límite de 512 KB.";
+    if (error.code === "tgr_pdf_parcel_unverified") return "El PDF no permite verificar la comuna y el rol consultados.";
     if (error.code === "workspace_review_expired") return "La confirmación venció. Puedes iniciar una nueva consulta desde el plan.";
     if (error.code === "workspace_review_changed") return "El intento cambió. Revisa el estado actualizado en el plan.";
     if (error.code === "workspace_review_required") return "Confirma la revisión del intento actual antes de consultar de nuevo.";
@@ -1619,6 +1906,13 @@
     saveDownload(await result.blob(), filename);
   }
 
+  async function readWorkspacePdf(stepId) {
+    const response = await api(`${route}/conversacion/pasos/${stepId}/certificado`);
+    const pdf = await response.blob();
+    if (pdf.type !== "application/pdf") throw new Error("Certificado PDF inválido");
+    return pdf;
+  }
+
   function saveDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     Object.assign(document.createElement("a"), {href: url, download: filename}).click();
@@ -1634,18 +1928,53 @@
     const target = event.target.closest("button");
     if (!target) return;
     const action = target.dataset.action;
+    if (action === "browser-entry") {
+      const entry = app.querySelector(`[data-browser-entry="${CSS.escape(target.dataset.operation)}"]`);
+      entry?.scrollIntoView({block: "start"});
+      entry?.querySelector(".agent-browser-source")?.focus({preventScroll: true});
+      return;
+    }
     if (action === "browser-frame") {
-      browserSelection = {run: currentBrowser().run, stage: target.dataset.operation};
-      updateBrowserPane();
+      const entry = target.closest("[data-browser-entry]");
+      if (entry?.browserView) {
+        browserSelections.set(entry.browserView.run, target.dataset.operation);
+        entry.browserMarkup = "";
+        updateBrowserEntry(entry, entry.browserView);
+      }
       return;
     }
     if (action === "browser-replay" || action === "browser-record") {
-      void playBrowserReplay(action === "browser-record");
+      void playBrowserReplay(target.closest("[data-browser-entry]"), action === "browser-record");
       return;
     }
     if (!action || busy) return;
-    if (action === "conversation-certificate") {
-      void perform(() => download(`${route}/conversacion/pasos/${target.dataset.operation}/certificado`, "certificado-contribuciones.pdf"));
+    if (action === "public-confirm-tgr" && tgrSearchPending(contribution)) {
+      contribution.reviewReason = "search_confirmed";
+      updateBrowserPane();
+      return;
+    }
+    if (action === "conversation-certificate" || action === "conversation-open-certificate") {
+      const stepId = target.dataset.operation;
+      const tool = conversationState?.steps.find(item => item.id === stepId)?.tool;
+      const filename = tool === "sii" ? "certificado-avaluo-fiscal.pdf" : "certificado-contribuciones.pdf";
+      const preview = action === "conversation-open-certificate" ? window.open("about:blank", "_blank") : null;
+      if (preview) preview.opener = null;
+      void perform(async () => {
+        try {
+          const pdf = await readWorkspacePdf(stepId);
+          if (!preview) {
+            saveDownload(pdf, filename);
+          } else if (!preview.closed) {
+            const url = URL.createObjectURL(pdf);
+            preview.location.replace(url);
+            setTimeout(() => URL.revokeObjectURL(url), 300_000);
+          }
+        } catch (error) {
+          preview?.close();
+          if (error.code === "workspace_certificate_unavailable") await loadConversation().catch(() => {});
+          throw error;
+        }
+      });
       return;
     }
     if (["conversation-execute", "conversation-reject", "conversation-confirm_review"].includes(action)) {
@@ -1788,12 +2117,12 @@
       }
       if (action === "consult-tgr") {
         tgrPreview = null;
-        tgrPreview = await (await api(route + "/fuentes/tgr", {method: "POST", timeout: 48000})).json();
+        tgrPreview = await (await api(route + "/fuentes/tgr", {method: "POST", timeout: institutionalTimeout})).json();
         return;
       }
       if (action === "consult-sii-evidence") {
         siiEvidence = null;
-        siiEvidence = await (await api(route + "/fuentes/sii", {method: "POST", timeout: 48000})).json();
+        siiEvidence = await (await api(route + "/fuentes/sii", {method: "POST", timeout: institutionalTimeout})).json();
         return;
       }
       if (action === "check-agent-block") {
@@ -1827,34 +2156,20 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
-    if (form.id === "conversation-form") {
-      const text = String(fields.get("text")).trim();
-      if (!text) return;
-      if (!showingCaseConversation()) {
-        answerPublicMessage(text);
-        return;
-      }
-      if (conversationRequest?.text !== text) conversationRequest = {text, id: crypto.randomUUID()};
-      const request = conversationRequest;
-      conversationDraft = "";
-      showPublicBrowser = false;
+    if (form.id === "tgr-certificate-form") {
+      const {step, attempt} = form.dataset;
+      const document = fields.get("certificate");
+      if (!document?.size) return;
       void perform(async () => {
-        try {
-          conversationState = await (await api(route + "/conversacion", {
-            method: "POST", body: {requestId: request.id, text: request.text, execute: true},
-          })).json();
-          conversationRequest = null;
-        } catch (error) {
-          conversationDraft ||= request.text;
-          throw error;
-        }
+        conversationState = await (await api(`${route}/conversacion/pasos/${step}/certificado?attempt_id=${attempt}`, {
+          method: "POST", body: document,
+        })).json();
       });
       return;
     }
     if (form.id === "assessment-form") {
       const parcel = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
-      addPublicMessage("user", `Consulta el avalúo del rol ${parcel.role} en ${parcel.commune}.`);
-      startPublicAssessment(parcel);
+      consultPropertyStatus(parcel, String(fields.get("region")));
       return;
     }
     if (form.id === "case-role-form") {
@@ -1892,14 +2207,20 @@
   });
 
   app.addEventListener("change", event => {
-    if (event.target.id === "scenario") location.hash = event.target.value;
+    const field = event.target;
+    if (field.id === "scenario") location.hash = field.value;
+    if (field.matches('#assessment-form select[name="region"]')) {
+      publicParcel.region = field.value;
+      publicParcel.commune = "";
+      const commune = field.form.elements.namedItem("commune");
+      commune.innerHTML = renderAssessmentCommunes(field.value);
+      commune.disabled = !field.value;
+    } else if (field.matches('#assessment-form select[name="commune"]')) {
+      publicParcel.commune = field.value;
+    }
   });
 
   app.addEventListener("input", event => {
-    if (event.target.matches("#conversation-form textarea")) {
-      if (showingCaseConversation()) conversationDraft = event.target.value;
-      else publicDraft = event.target.value;
-    }
     if (event.target.matches("#assessment-form input")) publicParcel[event.target.name] = event.target.value;
   });
 

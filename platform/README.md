@@ -24,17 +24,26 @@ evidencia sintética. El formulario SERVIU aparece pendiente en el checklist.
 La navegación pública sigue las referencias de `Data Bien Raiz - disenos`, en
 `02-diseno-de-producto/vistas`. **Agente** consulta el avalúo fiscal por rol
 predial (manzana y predio separados por un guion) y comuna.
-La portada presenta el video de `03-landing-hero` con reproducción a petición.
+La portada reproduce automáticamente y en bucle el video de `03-landing-hero`.
+El video arranca sin sonido y conserva los controles de reproducción.
 **Propiedades** muestra el predio de ejemplo. **Cero Reparo** presenta sus
 documentos y **Llaves** enlaza la vista móvil de solo consulta. Estas vistas
 pueden recorrerse sin iniciar sesión. La ficha pública usa el ejemplo de Buin,
 rol `123-45`. La emisión de llaves privadas está pendiente.
 
+El [PR #233](https://github.com/hack-cchc-2026/fojasia/pull/233) incorporó el
+bucle de la portada en `1b4dc248558f01e599319677a55c12845e9c0354`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50553704632)
+comprobó el arranque automático y el reinicio al final del video. La validación
+por HTTPS se registra en [#81](https://github.com/hack-cchc-2026/fojasia/issues/81).
+
 El [QR de la demo](https://github.com/hack-cchc-2026/fojasia/issues/176) está
 arriba a la derecha en el encabezado común, junto al acceso al área de
-trabajo. El patrón estático generado con Core Image codifica
+trabajo. El ícono de **WhatsApp** junto al QR abre el chat del contacto público.
+El patrón estático generado con Core Image codifica
 `https://fojasia.layontronic.com/` y lleva un margen blanco de cuatro módulos.
-El texto del QR enlaza al mismo destino. Para comprobar una captura de
+El QR enlaza al mismo destino y tiene un nombre accesible para lectores de pantalla.
+Para comprobar una captura de
 escritorio o móvil con el lector de macOS, ejecutar
 `swift platform/tests/decode_public_qr.swift captura.png`.
 
@@ -45,9 +54,41 @@ comprobó el QR en las vistas públicas, su permanencia al desplazar la portada
 en escritorio y el encabezado a 390 px. Apple Vision decodificó al destino
 exacto las capturas de escritorio y móvil obtenidas por HTTPS. El enlace
 abrió la portada con HTTP 200 y el expediente sin sesión devolvió HTTP 401.
+
+El [PR #236](https://github.com/hack-cchc-2026/fojasia/pull/236) incorporó
+el contacto público de WhatsApp a la derecha del encabezado en
+`914ae737e67b8d70696309ed3f1a84ffc33dd7ec`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50554612435)
+comprobó el destino, la posición junto al QR y el foco por teclado. La evidencia
+de publicación por HTTPS se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
+
+El [PR #238](https://github.com/hack-cchc-2026/fojasia/pull/238) retiró la leyenda
+visible bajo el QR en `4d42f8b21694893abd68ae47ecde2299d81c1fe0`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50555295986)
+verificó el encabezado, el destino del QR y el nombre accesible. La comprobación
+de Hetzner se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
 La API respondió en `0b9fa4af45b636b6628b40125b08aa3e498c62f3`.
 Pasaron 34 pruebas de navegación, incluida la activación del enlace por
 teclado en el [CI del PR](https://github.com/hack-cchc-2026/fojasia/actions/runs/50537970408).
+
+El [PR #240](https://github.com/hack-cchc-2026/fojasia/pull/240) actualizó el
+contacto de WhatsApp en `477f65ae875608999f9aa74cd59834f8c510c05b`.
+La verificación del enlace publicado se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
+
+El [PR #242](https://github.com/hack-cchc-2026/fojasia/pull/242) publicó el
+logo oficial de Data Bien Raíz Chile en el encabezado común. Hetzner sirve
+`logo.webp` como `image/webp` en la [revisión `4e8bf4beb43b353b0f3d490d93d4bb83d55ab34d`](https://github.com/hack-cchc-2026/fojasia/commit/4e8bf4beb43b353b0f3d490d93d4bb83d55ab34d).
+Caddy pasó la validación en Lima y el host. Chromium verificó el archivo
+original y su disposición junto a WhatsApp y el QR a 320, 390 y 1440 px.
+La API conservó su contenedor durante la actualización.
+[Validación en #81](https://github.com/hack-cchc-2026/fojasia/issues/81#issuecomment-7877181834) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50557324235).
+
+El [PR #244](https://github.com/hack-cchc-2026/fojasia/pull/244) publicó el
+favicon de techo azul y rojo en la revisión `f5aae94fe80d33d57139fd394f1142dfc92f77fa`.
+La portada declara el PNG de 64 × 64 px y Hetzner sirve los bytes originales
+con el tipo `image/png`. [Validación en #81](https://github.com/hack-cchc-2026/fojasia/issues/81#issuecomment-7877337882) ·
+[CD](https://github.com/hack-cchc-2026/fojasia/actions/runs/50558362592).
 
 **Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
@@ -126,6 +167,43 @@ La revisión `8a1a8f187bb6fbf09aba0c475d6acccfa418035e` pasó 35 pruebas de Chro
 que incluyen la vista de Agente en escritorio y móvil.
 [CI de main](https://github.com/hack-cchc-2026/fojasia/actions/runs/50541685021) ·
 [Evidencia de publicación y prueba HTTPS](https://github.com/hack-cchc-2026/fojasia/issues/210).
+
+El diagnóstico de Agente deriva al índice del [CBR de Santiago] para las
+comunas de su jurisdicción. En La Florida, ofrece primero el enlace de
+[jurisdicción] para verificar el límite de Diego Portales. Buin y Paine
+siguen con su conservador. En Santiago, la inscripción queda pendiente
+de revisión en el portal oficial.
+
+El [PR #246](https://github.com/hack-cchc-2026/fojasia/pull/246) quedó
+publicado en Hetzner con frontend y API en `b81dee63e6b8df46011d37368529ee0d10c7d055`.
+Chromium comprobó los enlaces para Providencia, Paine y La Florida con
+respuestas ficticias. Lima verificó el diagnóstico autorizado y su paso
+asistido. [Validación en #93](https://github.com/hack-cchc-2026/fojasia/issues/93#issuecomment-7877416818) ·
+[CD](https://github.com/hack-cchc-2026/fojasia/actions/runs/50558910910).
+
+[CBR de Santiago]: https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad
+[jurisdicción]: https://www.conservador.cl/informacion/acerca/jurisdiccion
+
+En **Consultar status**, el historial muestra el avalúo del SII y, cuando se
+obtiene el PDF de un expediente autorizado, lo abre dentro de la misma tarjeta.
+La tarjeta ofrece apertura en otra pestaña y descarga. Cinco segundos después
+del resultado del SII, aparece TGR debajo y reutiliza los antecedentes para
+preparar el formulario si el portal lo permite.
+
+TGR queda en **Esperando que presiones Buscar**. Abre el enlace oficial en
+otra pestaña, ingresa los antecedentes que aparecen en la tarjeta y pulsa
+**Buscar** allí. Al volver a FojasIA, **Ya presioné Buscar** registra tu
+confirmación y permite continuar con el CBR. El certificado de TGR y la
+situación tributaria quedan por verificar hasta contar con evidencia oficial.
+
+El [PR #248](https://github.com/hack-cchc-2026/fojasia/pull/248) quedó
+publicado en Hetzner en `b09d0aa0d6deed8c900da0c6beed149bee77c9b4`.
+Lima verificó el caso ficticio de certificado disponible con respuesta
+pública limitada al estado. Chromium confirmó en producción que el
+formulario reutiliza los tres campos y muestra «Revisión asistida» cuando
+TGR pide una verificación interactiva.
+[Validación en #93](https://github.com/hack-cchc-2026/fojasia/issues/93#issuecomment-7877572756) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50559955260).
 
 ## Ensayar el servicio integrado
 
@@ -222,8 +300,20 @@ caché muestra el resultado sin abrir una nueva navegación.
 Tras una consulta nueva, **Reproducir recorrido** resume las etapas
 observadas en el panel central. **Guardar video** exporta ese resumen desde
 el navegador. Se incluyen las vistas reconstruidas, cuando existen, y
-los estados de las demás etapas. El video excluye los valores de los
+los estados de las demás etapas. Las vistas del lector tienen 920 × 444
+píxeles. El video en vivo y el exportado tienen 640 × 340 píxeles. La
+repetición muestra cada etapa durante 1,6 segundos. Los botones **Portal**
+y **Formulario** permiten revisar las
+vistas disponibles a tu ritmo. El video excluye los valores de los
 formularios, el monto del avalúo y la conversación del expediente.
+
+El **Navegador del agente** agrega cada fuente debajo de la anterior.
+Cada entrada conserva sus pantallas, el resultado y el acceso al PDF
+cuando el expediente dispone del documento. **Plan y actividad** permite
+ir a la entrada de cada fuente. El agente deja cinco segundos entre las
+consultas del expediente y conserva las pantallas de cada intento durante
+cinco minutos. Si el portal pide revisión antes de mostrar una pantalla,
+la reproducción muestra el estado de la consulta.
 
 Para grabar un ensayo con datos sintéticos mediante Playwright y comparar la
 captura nativa con el video descargado desde el panel, ejecuta desde la raíz
@@ -252,6 +342,16 @@ el plan y el resultado de cada consulta. Las preguntas informativas
 consultan la evidencia autorizada del expediente y dejan el plan tal como está.
 Los enlaces directos al SII, TGR y CBR de Buin están en **Portales oficiales**,
 debajo del avance en **Interacción del agente**. Se abren en otra pestaña.
+
+En el diagnóstico asistido de un expediente con el predio autorizado para
+TGR, descarga el certificado desde el portal oficial y usa **Adjuntar
+certificado de TGR** en el paso debajo del SII. La API comprueba la comuna y
+el rol en el PDF y muestra **Abrir PDF de TGR** y **Descargar certificado TGR**.
+Se conserva una copia temporal de hasta 512 KiB durante cinco minutos, con
+acceso limitado a esa cuenta y expediente. El historial registra que la
+cuenta adjuntó el documento. Luego se inicia el paso del CBR si está
+pendiente y se aplican sus propios permisos de consulta. **Ya presioné
+Buscar** permite seguir cuando el portal no entrega el certificado.
 
 La vista de Playwright reconstruye el encabezado o los controles permitidos
 que se reconocen en cada página. Enmascara los campos antes de generar la
@@ -439,6 +539,42 @@ continúa en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178), junto
 con la evolución del asesor de CN-01. Las comprobaciones por portal quedan en
 [#93](https://github.com/hack-cchc-2026/fojasia/issues/93).
 
+### Antecedentes iniciales del predio
+
+En **Agente → Consultar status**, ingresa el rol, elige la región y selecciona
+una de sus comunas. Las opciones se basan en los [Códigos Únicos Territoriales de SUBDERE](https://www.subdere.gov.cl/documentacion/c%C3%B3digos-%C3%BAnicos-territoriales-actualizados-al-06-de-septiembre-2018).
+Al cambiar la región, vuelve a elegir la comuna. Pulsa **Consultar con el agente**.
+Un expediente vinculado inicia las lecturas de
+SII, TGR y del índice de propiedad del CBR Buin–Paine. El panel central
+muestra el avance y el resumen. La consulta pública muestra el avalúo del
+SII y mantiene las otras fuentes pendientes del vínculo autorizado.
+
+El resultado indica qué revisar para compra, venta y contribuciones. Cuando
+el SII informa que el rol no coincide, el panel señala una alerta de
+identificación predial. La deuda se verifica en el certificado de TGR. El
+índice registral usa foja, número y año. El estudio de títulos requiere
+comprobar dominio vigente y gravámenes con los documentos correspondientes.
+[Índice de Propiedad](https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php).
+
+El [PR #225](https://github.com/hack-cchc-2026/fojasia/pull/225) integró el
+resumen institucional en `e170244149da92c2dd291420cd466f93edac5194`.
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50547029218).
+El [PR #226](https://github.com/hack-cchc-2026/fojasia/pull/226) incorporó el
+formulario guiado en `d20dc569d132a4738075b4abce581ed0d6e0580f`. El
+[PR #228](https://github.com/hack-cchc-2026/fojasia/pull/228) sincronizó el
+ensayo de Chromium con la carga del área de trabajo. La revisión de publicación
+del formulario y la API es `ab00583dae7d28f60e8525a327340ef0b2c42692`.
+Pasaron 33 pruebas de Chromium y seis integraciones con PostgreSQL y Playwright
+en Lima. La evidencia de publicación y del ensayo por HTTPS se registra en
+[#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
+
+El [PR #231](https://github.com/hack-cchc-2026/fojasia/pull/231) incorporó los
+selectores de región y comuna en `cb5184dc9ad00ad7aa6cee771587313287c7a91f`.
+[Chromium](https://github.com/hack-cchc-2026/fojasia/actions/runs/50553020820)
+comprobó el catálogo completo, el filtrado, la persistencia de la selección y
+el envío de la comuna con tildes. La evidencia de publicación en escritorio y
+móvil se registra en [#178](https://github.com/hack-cchc-2026/fojasia/issues/178).
+
 ### Revisión asistida de portales · #201
 
 Cuando una lectura del expediente devuelve **Revisión asistida**, el plan
@@ -459,6 +595,11 @@ mantiene separada su sesión de la del operador. Si el portal vuelve a pedir
 verificación, el nuevo intento queda en revisión asistida. La confirmación
 registra la acción del operador y el resultado oficial depende de la lectura.
 
+En el diagnóstico guiado, la tarjeta de TGR usa **Ya presioné Buscar** para
+registrar el paso manual. El botón permite continuar con el CBR y mantiene
+pendiente la evidencia de TGR. La confirmación se vincula al intento visible
+del expediente y la pausa se conserva al recargar.
+
 Al recargar se conserva la pausa. Si venció, el plan ofrece **Iniciar nueva
 consulta**. **Descartar paso** registra el cierre de ese intento. Las
 pruebas con portales ficticios ejercitan la pausa, el aislamiento entre
@@ -475,6 +616,28 @@ sesión y el vencimiento de un intento ficticio para las tres fuentes.
 Pasaron 35 pruebas de Chromium y cinco integraciones con Playwright y
 PostgreSQL en Lima, además del smoke de CN-00.
 [Evidencia de #201](https://github.com/hack-cchc-2026/fojasia/issues/201#issuecomment-7874857174).
+
+### Certificado de avalúo fiscal simple del SII
+
+En **Agente**, la cuenta con acceso al expediente y al predio puede pedir
+el avalúo fiscal. LangGraph activa la modalidad privada de Playwright. El
+lector selecciona el certificado simple, comprueba la coincidencia de
+comuna y rol y sigue el control de descarga del SII. Si recibe el PDF,
+el panel central ofrece **Descargar certificado de avalúo SII**.
+
+La copia queda cinco minutos en memoria. La API vuelve a comprobar el
+vínculo entre la cuenta, el expediente y el predio antes de servirla. Si
+la descarga sigue pendiente, el panel conserva el monto confirmado y
+ofrece **Volver a buscar certificado SII** y **Obtener el PDF en el SII**.
+La consulta pública muestra el avalúo del listado y abre el portal oficial
+para obtener el PDF. [Guía del SII](https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf#page=3).
+
+El [PR #224](https://github.com/hack-cchc-2026/fojasia/pull/224) incorporó
+la descarga autorizada en `bd9d74bd75e68e7f7d0c9eba5f6b58869e35a0e6`.
+El [PR #229](https://github.com/hack-cchc-2026/fojasia/pull/229) publicó
+ambos cambios en `0b8347db170817ed0bae6f38188edf99fd44bcd4`. El lector privado
+de Hetzner confirmó con datos sintéticos la entrega de PDF de SII y TGR y
+las vistas de 920 × 444 píxeles en los tres portales. [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50550926292).
 
 ### Evidencia oficial de TGR para el RAG
 

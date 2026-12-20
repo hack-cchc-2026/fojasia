@@ -53,6 +53,8 @@ class DeliveryTest(unittest.TestCase):
         for name in cd.frontend.ASSETS:
             (assets / name).write_bytes(b"%PDF-fixture")
         (assets / "index.html").write_bytes(cd.frontend.MARKER)
+        (assets / "logo.webp").write_bytes(b"RIFF\x04\x00\x00\x00WEBP")
+        (assets / "favicon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
         (assets / "portada-predial.jpg").write_bytes(b"\xff\xd8\xff-fixture")
         (assets / "video-proceso.mp4").write_bytes(b"\x00\x00\x00\x20ftypisom")
 

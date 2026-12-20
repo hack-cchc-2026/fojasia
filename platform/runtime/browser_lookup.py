@@ -18,6 +18,8 @@ from .tgr_evidence import OFFICIAL_URL, OPERATION, TgrRead
 _FIXTURE = {"commune": "El Bosque", "block": 9001, "lot": 42}
 _CBR_FIXTURE = {"foja": 9001, "number": 42, "year": 2021}
 CBR_URL = "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"
+# Allow the reader's bounded 65-second browser session to return its result.
+LOOKUP_HTTP_TIMEOUT = 70
 MAX_CERTIFICATE_BYTES = 512 * 1024
 _Commune = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80,
                                              pattern=r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]+$")]
@@ -40,9 +42,16 @@ class AssessmentGrant(AssessmentParcel):
     actor_id: UUID
 
 
+class AssessmentCertificateUse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    institution: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=160)]
+    reason: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=300)]
+
+
 class CaseAssessmentGrant(AssessmentGrant):
     organization_id: UUID
     case_id: UUID
+    certificate_use: AssessmentCertificateUse | None = None
 
 
 class TgrGrant(CaseAssessmentGrant):
@@ -68,7 +77,9 @@ def find_case_grant(grants, organization_id: UUID, case_id: UUID, actor_id: UUID
 def authorized_case_assessment(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
     grants = TypeAdapter(list[CaseAssessmentGrant]).validate_json(grants_json)
     grant = find_case_grant(grants, organization_id, case_id, actor_id)
-    return grant.model_dump(include={"commune", "block", "lot"}) if grant else None
+    if grant is None:
+        return None
+    return grant.model_dump(include={"commune", "block", "lot", "certificate_use"}, exclude_none=True)
 
 
 def authorized_tgr_parcel(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
@@ -112,20 +123,32 @@ def public_parcel(query: AssessmentQuery):
     return {"commune": commune, "block": int(block), "lot": int(lot)}
 
 
-class PublicAssessmentCache:
-    def __init__(self, read, *, clock=monotonic):
+def matches_assessment_parcel(granted, requested):
+    if granted is None:
+        return False
+    query = AssessmentQuery(commune=granted["commune"], role=f"{granted['block']}-{granted['lot']}")
+    return public_parcel(query) == requested
+
+
+def matches_fixture_assessment(requested):
+    return matches_assessment_parcel(_FIXTURE, requested)
+
+
+class PublicParcelCache:
+    def __init__(self, read, *, source_url=SII_URL, clock=monotonic):
         self.read = read
         self.clock = clock
+        self.source_url = source_url
         self.slot = Lock()
         self.entries = {}
 
     def lookup(self, parcel, progress=None):
         if not self.slot.acquire(blocking=False):
-            return {"mode": "live", "status": "busy", "sourceUrl": SII_URL}
+            return {"mode": "live", "status": "busy", "sourceUrl": self.source_url}
         try:
             now = self.clock()
             self.entries = {key: value for key, value in self.entries.items() if value[0] > now}
-            key = (parcel["commune"], parcel["block"], parcel["lot"])
+            key = (parcel.get("region"), parcel["commune"], parcel["block"], parcel["lot"], parcel.get("prepare_only", False))
             if key in self.entries:
                 return self.entries[key][1]
             result = self.read(parcel, progress) if progress is not None else self.read(parcel)
@@ -137,7 +160,7 @@ class PublicAssessmentCache:
 
 
 def _connect():
-    return HTTPConnection("lookup", port=8080, timeout=15)
+    return HTTPConnection("lookup", port=8080, timeout=LOOKUP_HTTP_TIMEOUT)
 
 
 def assessment_base(mode):
@@ -175,10 +198,11 @@ def parse_assessment(result, mode):
 
 
 def _read_assessment(token: str, mode: str, fields: dict, connect):
+    parcel = {key: value for key, value in fields.items() if key != "certificate_use"}
     base = assessment_base(mode)
     connection = connect()
     try:
-        request = json.dumps({"mode": mode, "fields": fields})
+        request = json.dumps({"mode": mode, "fields": parcel})
         connection.request("POST", "/v1/lookups/sii/assessment", request, {
             "Authorization": "Bearer " + token,
             "Content-Type": "application/json",
@@ -204,7 +228,7 @@ def fixture_lookup(token: str, *, connect=_connect):
 
 
 def _connect_live():
-    return HTTPConnection("fojasia-institutional-lookup-1", port=8080, timeout=45)
+    return HTTPConnection("fojasia-institutional-lookup-1", port=8080, timeout=LOOKUP_HTTP_TIMEOUT)
 
 
 def live_assessment(token: str, fields: dict, *, connect=_connect_live):
@@ -230,10 +254,14 @@ def parse_tgr_certificate(result: dict, mode="live"):
     email_offered = result.get("certificate_email_offered")
     if email_offered is not None and (type(email_offered) is not bool or observed.status != "ok"):
         raise ValueError("invalid_tgr_delivery")
-    return {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": observed.status,
-            "observedAt": observed.observed_at.isoformat(), "flowVersion": observed.flow_version,
-            "certificateAvailable": result.get("certificate_available"),
-            "certificateEmailOffered": email_offered is True}
+    output = {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": observed.status,
+              "observedAt": observed.observed_at.isoformat(), "flowVersion": observed.flow_version,
+              "certificateAvailable": result.get("certificate_available"),
+              "certificateEmailOffered": email_offered is True}
+    reason = result.get("review_reason")
+    if observed.status == "manual_required" and reason in ("access_verification", "request_denied", "awaiting_search"):
+        output["reviewReason"] = reason
+    return output
 
 
 def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):
@@ -289,9 +317,13 @@ def _lookup_with_progress(operation, token, parcel, progress, *, mode, connect, 
                 if set(event) <= {"result", "certificate"} and isinstance(event.get("result"), dict):
                     outcome = parse_result(event["result"], mode)
                     encoded = event.get("certificate")
-                    if (certificate and outcome.get("status") == "ok" and outcome.get("certificateAvailable") is True
+                    if (certificate and outcome.get("status") == "ok"
+                            and (operation == "sii/assessment" or outcome.get("certificateAvailable") is True)
                             and type(encoded) is str and len(encoded) <= 700_000):
-                        content = b64decode(encoded, validate=True)
+                        try:
+                            content = b64decode(encoded, validate=True)
+                        except ValueError:
+                            content = b""
                         if (len(content) <= MAX_CERTIFICATE_BYTES and content.startswith(b"%PDF-")
                                 and content.rstrip().endswith(b"%%EOF")):
                             outcome["certificate"] = content
@@ -347,16 +379,23 @@ def cbr_with_progress(token, record, progress, *, mode="live", connect=_connect_
     return result if result is not None else unavailable | {"status": "manual_required"}
 
 
-def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live):
+def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live, certificate=False):
+    if not certificate:
+        parcel = {key: value for key, value in parcel.items() if key != "certificate_use"}
     result = _lookup_with_progress("sii/assessment", token, parcel, progress, mode=mode, connect=connect,
                                    parse_result=parse_assessment,
-                                   unavailable=assessment_base(mode) | {"status": "source_unavailable"})
+                                   unavailable=assessment_base(mode) | {"status": "source_unavailable"},
+                                   certificate=certificate)
+    if result is None and certificate:
+        return assessment_with_progress(token, parcel, progress, mode=mode, connect=connect)
     # A reader from the previous release rejects the new route before launching Playwright.
     return _read_assessment(token, mode, parcel, connect) if result is None else result
 
 
-def fixture_tgr_progress(token, progress, *, connect=_connect):
+def fixture_tgr_progress(token, progress, *, connect=_connect, prepare_only=False):
     parcel = _FIXTURE | {"region": 13}
+    if prepare_only:
+        parcel["prepare_only"] = True
     return tgr_with_progress(token, parcel, progress, mode="fixture", connect=connect, certificate=True)
 
 
@@ -364,5 +403,5 @@ def fixture_cbr_progress(token, progress, *, connect=_connect):
     return cbr_with_progress(token, _CBR_FIXTURE, progress, mode="fixture", connect=connect)
 
 
-def fixture_assessment_progress(token, progress, *, connect=_connect):
-    return assessment_with_progress(token, _FIXTURE, progress, mode="fixture", connect=connect)
+def fixture_assessment_progress(token, progress, *, connect=_connect, certificate=False):
+    return assessment_with_progress(token, _FIXTURE, progress, mode="fixture", connect=connect, certificate=certificate)

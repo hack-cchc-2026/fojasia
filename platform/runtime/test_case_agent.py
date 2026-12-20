@@ -10,7 +10,8 @@ from uuid import UUID
 import uvicorn
 
 from institutional_lookup.api import create_app
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment, authorized_parcel,
+from . import browser_lookup
+from .browser_lookup import (AssessmentQuery, PublicParcelCache, assessment_with_progress, authorized_case_assessment, authorized_parcel,
                              authorized_tgr_parcel, fixture_lookup, live_assessment,
                              live_tgr_certificate, public_parcel, tgr_with_progress)
 from .case_agent import build_agent
@@ -54,7 +55,7 @@ class CaseAgentTests(unittest.TestCase):
         parcel = {"commune": "Comuna de prueba", "block": 123, "lot": 45}
         reader = Mock(return_value={"status": "ok", "mode": "live", "amountClp": 12345})
         self.now = 100
-        cache = PublicAssessmentCache(reader, clock=lambda: self.now)
+        cache = PublicParcelCache(reader, clock=lambda: self.now)
         self.assertEqual(cache.lookup(parcel)["amountClp"], 12345)
         self.assertEqual(cache.lookup(parcel)["mode"], "live")
         reader.assert_called_once_with(parcel)
@@ -114,6 +115,26 @@ class CaseAgentTests(unittest.TestCase):
             self.assertIsNone(authorized_case_assessment(config, *scope))
         self.assertIsNone(authorized_case_assessment(json.dumps([grant, grant]), organization, case, actor))
 
+    def test_certificate_use_is_forwarded_only_to_the_certificate_endpoint(self):
+        organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)
+        parcel = {"commune": "Paine", "block": 123, "lot": 45}
+        certificate_use = {"institution": "REGISTRO CIVIL E IDENTIFICACION", "reason": "Verificacion"}
+        grant = parcel | {"organization_id": str(organization), "case_id": str(case), "actor_id": str(actor),
+                          "certificate_use": certificate_use}
+        fields = authorized_case_assessment(json.dumps([grant]), organization, case, actor)
+        connection = Mock()
+        connection.getresponse.return_value = Mock(status=503)
+        for certificate, endpoint, expected in (
+            (False, "progress", parcel),
+            (True, "certificate-progress", parcel | {"certificate_use": certificate_use}),
+        ):
+            with self.subTest(certificate=certificate):
+                assessment_with_progress("service-token", fields, Mock(), certificate=certificate,
+                                         connect=lambda: connection)
+                _, url, body, _ = connection.request.call_args.args
+                self.assertEqual(url, f"/v1/lookups/sii/assessment/{endpoint}")
+                self.assertEqual(json.loads(body)["fields"], expected)
+
     def test_assessment_progress_uses_previous_reader_only_if_stream_route_is_missing(self):
         first, second = Mock(), Mock()
         first.getresponse.return_value = Mock(status=404)
@@ -136,6 +157,19 @@ class CaseAgentTests(unittest.TestCase):
         self.assertEqual(assessment_with_progress("service-token", {}, progress, connect=unavailable)["status"],
                          "source_unavailable")
         unavailable.assert_called_once_with()
+
+    def test_assessment_graph_only_downloads_the_pdf_for_the_private_task(self):
+        with lookup_service() as connect:
+            def read(parcel, progress, *, certificate=False):
+                return browser_lookup.fixture_assessment_progress("a" * 40, progress, connect=connect,
+                                                                  certificate=certificate)
+
+            agent = build_agent(Mock(), Mock(), read)
+            plain = agent("assessment", case=CASE, parcel={}, progress=Mock())
+            document = agent("assessment_certificate", case=CASE, parcel={}, progress=Mock())
+        self.assertNotIn("certificate", plain)
+        self.assertEqual(plain["amountClp"], document["amountClp"])
+        self.assertTrue(document["certificate"].startswith(b"%PDF-"))
 
     def test_tgr_loads_one_grant_for_the_authenticated_case_and_actor(self):
         organization, case, actor = UUID(int=1), UUID(int=2), UUID(int=3)

@@ -10,10 +10,11 @@ import os
 from pathlib import Path
 import re
 from threading import Event, Thread
+from time import sleep
 from typing import Literal
 from uuid import UUID, uuid5
 
-from fastapi import BackgroundTasks, Depends, Header
+from fastapi import BackgroundTasks, Depends, Header, Request
 from fastapi.responses import Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import psycopg
@@ -28,12 +29,13 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
-from .agent_workspace import Workspace, tools_for
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment,
+from .agent_workspace import Workspace, asks_property_status, cbr_handoff, tools_for
+from .browser_lookup import (MAX_CERTIFICATE_BYTES, AssessmentQuery, PublicParcelCache, assessment_with_progress, authorized_case_assessment,
                              authorized_cbr_record, authorized_parcel, authorized_tgr_parcel, cbr_with_progress,
                              fixture_assessment_progress, fixture_cbr_progress, fixture_lookup,
                              fixture_tgr_progress, live_assessment,
-                             live_tgr_certificate, public_parcel, tgr_with_progress)
+                             live_tgr_certificate, matches_assessment_parcel, matches_fixture_assessment,
+                             public_parcel, tgr_with_progress)
 from .case_agent import build_agent
 from .case_source_evidence import Observation, register as record_source_observation, with_case_sources
 from .deployments import load_catalog, verify_proof
@@ -48,7 +50,7 @@ from .participant_ops import (
 from .public_rag import build_public_rag
 from .rag_retrieval import retrieve_document
 from .reception import reception_state
-from .tgr_evidence import with_tgr_evidence
+from .tgr_evidence import OFFICIAL_URL as TGR_URL, matches_uploaded_certificate, with_tgr_evidence
 from .workflow_plan import check_execution_tool
 from .workspace_access import TOKEN_PATTERN, WorkspaceAccess, WorkspaceIdentity
 
@@ -181,6 +183,16 @@ class ConversationMessage(BaseModel):
     execute: bool = False
 
 
+class PublicTgrQuery(AssessmentQuery):
+    region: int = Field(ge=1, le=16)
+    prepareOnly: bool = False
+
+
+class PropertyDiagnosisQuery(AssessmentQuery):
+    requestId: UUID = Field(strict=False)
+    assistTgr: bool = False
+
+
 class PublicQuestion(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
@@ -271,7 +283,7 @@ def verify_anchor(expected, candidate):
     return verify_proof(expected, candidate, catalog=CATALOG)
 
 
-async def public_assessment_events(cache, parcel):
+async def public_lookup_events(cache, parcel):
     """Relay the private reader's three bounded stages to this request only."""
     loop = asyncio.get_running_loop()
     events = asyncio.Queue(maxsize=4)
@@ -289,7 +301,7 @@ async def public_assessment_events(cache, parcel):
     worker = asyncio.create_task(run())
     try:
         for _ in range(4):
-            event = await asyncio.wait_for(events.get(), timeout=46)
+            event = await asyncio.wait_for(events.get(), timeout=72)
             yield "data: " + json.dumps(event, separators=(",", ":")) + "\n\n"
             if "result" in event:
                 break
@@ -346,26 +358,29 @@ def create_demo_app():
                                 retrieve_evidence=retrieve_document)
 
     read_source = fixture_lookup(Path("/run/lookup-fixture-token").read_text().strip()) if browser_enabled else browser_disabled
-    def read_live_assessment(parcel, progress=None):
+    def read_live_assessment(parcel, progress=None, *, certificate=False):
         if progress is not None and browser_enabled and not parcel:
-            return fixture_assessment_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
+            return fixture_assessment_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress,
+                                               certificate=certificate)
         try:
             token = load_secret("sii-assessment-token")
         except OSError:
             raise ApiError(503, "assessment_unavailable") from None
         if progress is not None:
-            return assessment_with_progress(token, parcel, progress)
+            return assessment_with_progress(token, parcel, progress, certificate=certificate)
         return live_assessment(token, parcel)
 
-    def read_live_tgr(parcel, progress=None):
-        if progress is not None and browser_enabled:
-            return fixture_tgr_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
+    def read_live_tgr(parcel, progress=None, *, certificate=True):
+        prepare_only = parcel.get("prepare_only", False)
+        if progress is not None and browser_enabled and certificate:
+            token = Path("/run/lookup-fixture-token").read_text().strip()
+            return fixture_tgr_progress(token, progress, prepare_only=prepare_only)
         try:
             token = load_secret("sii-assessment-token")
         except OSError:
             raise ApiError(503, "tgr_unavailable") from None
         if progress is not None:
-            return tgr_with_progress(token, parcel, progress, certificate=True)
+            return tgr_with_progress(token, parcel, progress, certificate=certificate and not prepare_only)
         return live_tgr_certificate(token, parcel)
 
     def read_live_cbr(record, progress):
@@ -401,9 +416,15 @@ def create_demo_app():
     source_grants = {"sii": assessment_parcel_for, "tgr": tgr_parcel_for, "cbr": cbr_record_for}
 
     run_agent = build_agent(recover, read_source, read_live_assessment, read_tgr=read_live_tgr, read_cbr=read_live_cbr)
-    public_assessment = PublicAssessmentCache(
+    public_assessment = PublicParcelCache(
         lambda parcel, progress=None: run_agent("assessment", case={}, parcel=parcel, progress=progress)
     )
+    def read_public_tgr(parcel, progress=None):
+        result = read_live_tgr(parcel, progress, certificate=False)
+        return {field: result[field] for field in ("mode", "status", "sourceUrl", "observedAt", "certificateAvailable", "reviewReason")
+                if field in result}
+
+    public_tgr = PublicParcelCache(read_public_tgr, source_url=TGR_URL)
     public_rag = build_public_rag(lambda: db("cn00_api", psycopg.rows.tuple_row), lexical_features)
 
     def agent_scope(case):
@@ -507,44 +528,66 @@ def create_demo_app():
             case = service.access(conn, actor, CASE)
         return case, (case["organization_id"], case["id"], actor.actor_id)
 
-    def read_conversation_step(actor, tool, attempt, scope):
+    def diagnosis_grant(case, actor, tool, requested):
+        grant = source_grants[tool](case, actor)
+        if requested is None:
+            return grant
+        if tool != "cbr":
+            return grant if matches_assessment_parcel(grant, requested) else None
+        assets = [asset for read in (assessment_parcel_for, tgr_parcel_for) if (asset := read(case, actor))]
+        if (requested["commune"] in {"BUIN", "PAINE"} and assets
+                and all(matches_assessment_parcel(asset, requested) for asset in assets)):
+            return grant
+        return None
+
+    def read_conversation_step(actor, tool, attempt, scope, requested=None, *, assist_tgr=False):
         result = {"status": "source_unavailable"}
+        tgr_handoff = {"status": "manual_required", "reviewReason": "open_portal", "sourceUrl": TGR_URL}
 
         def progress(stage, preview):
             conversation.progress(scope, attempt, stage, preview)
 
         try:
             case, _ = authorized_conversation(actor)
-            if tool in ("tgr", "cbr"):
-                grant_for = source_grants[tool]
-                parcel = {} if browser_enabled else grant_for(case, actor)
-                if parcel is None:
-                    result = {"status": "permission_required"}
-                else:
-                    result = run_agent(tool, case=agent_scope(case), parcel=parcel, progress=progress)
-                    document = result.pop("certificate", None)
-                    current, current_scope = authorized_conversation(actor)
-                    if current_scope != scope or (not browser_enabled and grant_for(current, actor) != parcel):
-                        return {"status": "permission_required"}
-                    if tool == "tgr" and document:
-                        conversation.store_certificate(scope, attempt, parcel, document)
+            if tool == "cbr" and requested and not browser_enabled:
+                if source := cbr_handoff(requested["commune"]):
+                    return {"status": "manual_required", "sourceUrl": source}
+            parcel = {} if browser_enabled else diagnosis_grant(case, actor, tool, requested)
+            if parcel is None:
+                return tgr_handoff if assist_tgr else {"status": "permission_required"}
+            if tool == "sii":
+                result = assessment_for_case(case, actor, progress=progress, requested=requested, certificate=True)
             else:
-                result = assessment_for_case(case, actor, progress=progress)
+                fields = parcel | {"prepare_only": True} if assist_tgr else parcel
+                result = run_agent(tool, case=agent_scope(case), parcel=fields, progress=progress)
+            document = result.pop("certificate", None)
+            current, current_scope = authorized_conversation(actor)
+            if current_scope != scope or (not browser_enabled and diagnosis_grant(current, actor, tool, requested) != parcel):
+                return {"status": "permission_required"}
+            if assist_tgr:
+                return result if result.get("reviewReason") == "awaiting_search" else tgr_handoff
+            if document and tool in ("sii", "tgr"):
+                conversation.store_certificate(scope, attempt, parcel, document)
         except ApiError as error:
             if error.status in {401, 403, 404}:
                 result = {"status": "permission_required"}
         except (OSError, psycopg.Error, ValueError, RuntimeError):
             pass
-        return result
+        return tgr_handoff if assist_tgr and result["status"] == "source_unavailable" else result
 
     def run_conversation_steps(actor, scope, scheduled, remaining=()):
+        diagnosis = conversation.snapshot(scope)["diagnosis"]
+        requested = diagnosis["parcel"] if diagnosis else None
         while scheduled:
             tool, attempt = scheduled
-            result = read_conversation_step(actor, tool, attempt, scope)
+            result = read_conversation_step(actor, tool, attempt, scope, requested,
+                                            assist_tgr=tool == "tgr" and bool(diagnosis and diagnosis.get("assistTgr")))
             following = conversation.finish(scope, attempt, result, remaining=remaining)
             if not following:
                 break
             scheduled, remaining = following
+            sleep(5)
+            conversation.progress(scope, scheduled[1], "starting", None)
 
     @app.get("/v1/cn-00/conversacion")
     def get_conversation(response: Response, actor: Principal = Depends(principal)):
@@ -557,7 +600,7 @@ def create_demo_app():
                           response: Response, actor: Principal = Depends(principal)):
         case, scope = authorized_conversation(actor)
         info = None
-        if not tools_for(body.text):
+        if not tools_for(body.text) and not asks_property_status(body.text):
             info = recover_evidence(agent_scope(case), body.text, connect_reader=reader,
                                     embed_question=lexical_features, model_revision=MODEL,
                                     retrieve_evidence=retrieve_case_evidence)
@@ -568,13 +611,35 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return conversation.snapshot(scope)
 
+    @app.post("/v1/cn-00/conversacion/diagnostico")
+    def diagnose_property(body: PropertyDiagnosisQuery, background: BackgroundTasks, response: Response,
+                          actor: Principal = Depends(principal)):
+        case, scope = authorized_conversation(actor)
+        parcel = public_parcel(body)
+        if parcel is None:
+            raise ApiError(422, "invalid_assessment_role")
+        allowed = matches_fixture_assessment(parcel) if browser_enabled else any(
+            diagnosis_grant(case, actor, tool, parcel) for tool in ("sii", "tgr")
+        )
+        if not allowed:
+            raise ApiError(403, "workspace_diagnosis_forbidden")
+        execution = conversation.submit(scope, str(body.requestId), "Consulta los antecedentes iniciales", None,
+                                        execute_mode="fixture" if browser_enabled else "live", diagnosis_parcel=parcel,
+                                        assist_tgr=body.assistTgr)
+        if execution:
+            background.add_task(run_conversation_steps, actor, scope, *execution)
+        response.headers["Cache-Control"] = "no-store"
+        return conversation.snapshot(scope)
+
     @app.post("/v1/cn-00/conversacion/pasos/{step_id}")
     def update_conversation_step(step_id: UUID, body: ConversationStep, background: BackgroundTasks,
                                  response: Response, actor: Principal = Depends(principal)):
         case, scope = authorized_conversation(actor)
+        diagnosis = conversation.snapshot(scope)["diagnosis"]
+        requested = diagnosis["parcel"] if diagnosis else None
         scheduled = conversation.step_action(scope, str(step_id), body.action, "fixture" if browser_enabled else "live",
                                              str(body.requestId), review_attempt=str(body.attemptId) if body.attemptId else None,
-                                             can_review=lambda tool: browser_enabled or source_grants[tool](case, actor) is not None)
+                                             can_review=lambda tool: browser_enabled or diagnosis_grant(case, actor, tool, requested) is not None)
         if scheduled:
             background.add_task(run_conversation_steps, actor, scope, scheduled)
         response.headers["Cache-Control"] = "no-store"
@@ -583,12 +648,49 @@ def create_demo_app():
     @app.get("/v1/cn-00/conversacion/pasos/{step_id}/certificado")
     def download_workspace_certificate(step_id: UUID, actor: Principal = Depends(principal)):
         case, scope = authorized_conversation(actor)
-        parcel = {} if browser_enabled else tgr_parcel_for(case, actor)
-        if parcel is None:
-            raise ApiError(403, "tgr_parcel_forbidden")
-        return Response(conversation.certificate(scope, str(step_id), parcel), media_type="application/pdf",
-                        headers={"Content-Disposition": 'attachment; filename="certificado-contribuciones.pdf"',
+        tool, document = conversation.certificate(scope, str(step_id),
+                                                  lambda name: {} if browser_enabled else source_grants[name](case, actor))
+        filename = "certificado-avaluo-fiscal.pdf" if tool == "sii" else "certificado-contribuciones.pdf"
+        return Response(document, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}"',
                                  "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.post("/v1/cn-00/conversacion/pasos/{step_id}/certificado")
+    async def attach_conversation_certificate(step_id: UUID, attempt_id: UUID, request: Request,
+                                              background: BackgroundTasks, response: Response,
+                                              actor: Principal = Depends(principal)):
+        def authorized_attachment():
+            case, scope = authorized_conversation(actor)
+            diagnosis = conversation.snapshot(scope)["diagnosis"]
+            requested = diagnosis["parcel"] if diagnosis and diagnosis["assistTgr"] else None
+            parcel = diagnosis_grant(case, actor, "tgr", requested) if requested else None
+            if parcel is None:
+                raise ApiError(403, "tgr_parcel_forbidden")
+            return scope, requested, parcel
+
+        scope, requested, parcel = await asyncio.to_thread(authorized_attachment)
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/pdf":
+            raise ApiError(415, "invalid_tgr_pdf")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > MAX_CERTIFICATE_BYTES:
+                raise ApiError(413, "tgr_pdf_too_large")
+            raw.extend(chunk)
+        document = bytes(raw)
+        try:
+            matches = await asyncio.to_thread(matches_uploaded_certificate, document, parcel)
+        except ValueError:
+            raise ApiError(422, "invalid_tgr_pdf") from None
+        if not matches:
+            raise ApiError(422, "tgr_pdf_parcel_unverified")
+        if await asyncio.to_thread(authorized_attachment) != (scope, requested, parcel):
+            raise ApiError(409, "workspace_review_changed")
+        scheduled = await asyncio.to_thread(conversation.attach_tgr_certificate, scope, str(step_id), str(attempt_id),
+                                            requested, parcel, document)
+        if scheduled:
+            background.add_task(run_conversation_steps, actor, scope, scheduled)
+        response.headers["Cache-Control"] = "no-store"
+        return await asyncio.to_thread(conversation.snapshot, scope)
 
     @app.post("/v1/cn-00/fuentes/tgr")
     def read_case_tgr(response: Response, actor: Principal = Depends(principal)):
@@ -601,13 +703,14 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("tgr", case=agent_scope(case), parcel=parcel)
 
-    def assessment_for_case(case, actor, progress=None):
+    def assessment_for_case(case, actor, progress=None, requested=None, *, certificate=False):
+        task = "assessment_certificate" if certificate else "assessment"
         if progress is not None and browser_enabled:
-            return run_agent("assessment", case=agent_scope(case), parcel={}, progress=progress)
-        parcel = assessment_parcel_for(case, actor)
+            return run_agent(task, case=agent_scope(case), parcel={}, progress=progress)
+        parcel = diagnosis_grant(case, actor, "sii", requested)
         if parcel is None:
             raise ApiError(403, "assessment_forbidden")
-        result = run_agent("assessment", case=agent_scope(case), parcel=parcel, progress=progress)
+        result = run_agent(task, case=agent_scope(case), parcel=parcel, progress=progress)
         try:
             observed = Observation.from_assessment(result)
             with service.connect() as conn:
@@ -640,16 +743,29 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("assessment", case=agent_scope(case), parcel=parcel)
 
+    def respond_public_lookup(cache, parcel, response, accept):
+        response.headers["Cache-Control"] = "no-store"
+        if "text/event-stream" in {kind.strip() for kind in accept.split(",")}:
+            return StreamingResponse(public_lookup_events(cache, parcel),
+                                     media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+        return cache.lookup(parcel)
+
     @app.post("/v1/cn-00/avaluo-publico")
     def assess_public_property(query: AssessmentQuery, response: Response, accept: str = Header(default="")):
         parcel = public_parcel(query)
         if parcel is None:
             raise ApiError(422, "assessment_role_format")
-        response.headers["Cache-Control"] = "no-store"
-        if "text/event-stream" in {kind.strip() for kind in accept.split(",")}:
-            return StreamingResponse(public_assessment_events(public_assessment, parcel),
-                                     media_type="text/event-stream", headers={"Cache-Control": "no-store"})
-        return public_assessment.lookup(parcel)
+        return respond_public_lookup(public_assessment, parcel, response, accept)
+
+    @app.post("/v1/cn-00/contribuciones-publicas")
+    def check_public_contributions(query: PublicTgrQuery, response: Response, accept: str = Header(default="")):
+        parcel = public_parcel(query)
+        if parcel is None:
+            raise ApiError(422, "assessment_role_format")
+        fields = parcel | {"region": query.region}
+        if query.prepareOnly:
+            fields["prepare_only"] = True
+        return respond_public_lookup(public_tgr, fields, response, accept)
 
     @app.post("/v1/cn-00/orientacion-publica")
     def ask_public_guidance(body: PublicQuestion, response: Response):
