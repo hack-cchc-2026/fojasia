@@ -125,20 +125,21 @@ def matches_fixture_assessment(requested):
     return matches_assessment_parcel(_FIXTURE, requested)
 
 
-class PublicAssessmentCache:
-    def __init__(self, read, *, clock=monotonic):
+class PublicParcelCache:
+    def __init__(self, read, *, source_url=SII_URL, clock=monotonic):
         self.read = read
         self.clock = clock
+        self.source_url = source_url
         self.slot = Lock()
         self.entries = {}
 
     def lookup(self, parcel, progress=None):
         if not self.slot.acquire(blocking=False):
-            return {"mode": "live", "status": "busy", "sourceUrl": SII_URL}
+            return {"mode": "live", "status": "busy", "sourceUrl": self.source_url}
         try:
             now = self.clock()
             self.entries = {key: value for key, value in self.entries.items() if value[0] > now}
-            key = (parcel["commune"], parcel["block"], parcel["lot"])
+            key = (parcel.get("region"), parcel["commune"], parcel["block"], parcel["lot"])
             if key in self.entries:
                 return self.entries[key][1]
             result = self.read(parcel, progress) if progress is not None else self.read(parcel)

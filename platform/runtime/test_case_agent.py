@@ -11,7 +11,7 @@ import uvicorn
 
 from institutional_lookup.api import create_app
 from . import browser_lookup
-from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment, authorized_parcel,
+from .browser_lookup import (AssessmentQuery, PublicParcelCache, assessment_with_progress, authorized_case_assessment, authorized_parcel,
                              authorized_tgr_parcel, fixture_lookup, live_assessment,
                              live_tgr_certificate, public_parcel)
 from .case_agent import build_agent
@@ -55,7 +55,7 @@ class CaseAgentTests(unittest.TestCase):
         parcel = {"commune": "Comuna de prueba", "block": 123, "lot": 45}
         reader = Mock(return_value={"status": "ok", "mode": "live", "amountClp": 12345})
         self.now = 100
-        cache = PublicAssessmentCache(reader, clock=lambda: self.now)
+        cache = PublicParcelCache(reader, clock=lambda: self.now)
         self.assertEqual(cache.lookup(parcel)["amountClp"], 12345)
         self.assertEqual(cache.lookup(parcel)["mode"], "live")
         reader.assert_called_once_with(parcel)

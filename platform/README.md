@@ -184,6 +184,12 @@ asistido. [Validación en #93](https://github.com/hack-cchc-2026/fojasia/issues/
 [CBR de Santiago]: https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad
 [jurisdicción]: https://www.conservador.cl/informacion/acerca/jurisdiccion
 
+**Consultar status** reutiliza la región, comuna y rol para consultar TGR
+después del avalúo del SII. Agente muestra el recorrido y la disponibilidad
+del certificado, o deriva al portal oficial cuando TGR pide verificación.
+El resultado público contiene el estado de la consulta y la referencia a
+la fuente. El certificado del expediente se obtiene por su canal autorizado.
+
 ## Ensayar el servicio integrado
 
 ```sh

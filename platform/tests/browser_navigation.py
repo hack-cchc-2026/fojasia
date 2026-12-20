@@ -75,6 +75,9 @@ class NavigationTest(unittest.TestCase):
         self.opened = []
         self.case = deepcopy(CASE)
         self.page.route("**/v1/cn-00/status", lambda route: route.fulfill(json={"status": "ok"}))
+        self.page.route("**/v1/cn-00/contribuciones-publicas", lambda route: route.fulfill(json={
+            "mode": "live", "status": "manual_required",
+        }))
         self.page.route("**/v1/cn-00/fuji-publico", lambda route: route.fulfill(json={
             "status": "observed", "chainId": 43113, "freshness": "current", "blockNumber": 62925735,
             "observedAt": "2026-12-19T12:00:00Z", "contracts": {"DocumentRegistry": "0x" + "cd" * 20},
@@ -369,6 +372,39 @@ class NavigationTest(unittest.TestCase):
             expect(self.page.get_by_text(expected, exact=False)).to_be_visible()
             expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
 
+    def test_guided_status_reuses_parcel_in_the_public_tgr_reader_and_shows_both_results(self):
+        requests = []
+
+        def assessment(route):
+            requests.append(("sii", route.request.post_data_json))
+            route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 100})
+
+        def contributions(route):
+            self.assertIsNone(route.request.headers.get("authorization"))
+            requests.append(("tgr", route.request.post_data_json))
+            events = [
+                {"stage": "portal", "preview": PREVIEW}, {"stage": "form", "preview": PREVIEW},
+                {"stage": "waiting", "preview": None},
+                {"result": {"mode": "live", "status": "ok", "certificateAvailable": True}},
+            ]
+            route.fulfill(content_type="text/event-stream",
+                          body="".join(f"data: {json.dumps(event)}\n\n" for event in events))
+
+        self.page.route("**/v1/cn-00/avaluo-publico", assessment)
+        self.page.route("**/v1/cn-00/contribuciones-publicas", contributions)
+        self.page.goto(self.base + "#agente")
+        self.page.get_by_label("Rol predial").fill("137-902")
+        self.select_commune("Paine")
+        self.page.get_by_role("button", name="Consultar con el agente").click()
+        center = self.page.get_by_role("region", name="Interacción del agente")
+        expect(center.get_by_text("TGR presentó el certificado.", exact=False)).to_be_visible()
+        expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        expect(center.get_by_role("button", name="Reproducir recorrido")).to_be_visible()
+        self.assertEqual(requests, [
+            ("sii", {"role": "137-902", "commune": "Paine"}),
+            ("tgr", {"role": "137-902", "commune": "Paine", "region": 13}),
+        ])
+
     def test_guided_status_selects_the_cbr_by_commune(self):
         self.page.route("**/v1/cn-00/avaluo-publico",
                         lambda route: route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 100}))
@@ -391,7 +427,7 @@ class NavigationTest(unittest.TestCase):
         expect(report.get_by_text("Verifica qué conservador corresponde a la comuna.")).to_be_visible()
         expect(report.get_by_role("link", name="CBR de Santiago", exact=False)).to_have_count(0)
 
-    def test_public_guided_status_uses_only_sii_and_explains_pending_sources(self):
+    def test_public_guided_status_shows_sii_and_tgr_review(self):
         requests = []
 
         def assessment(route):
@@ -419,7 +455,7 @@ class NavigationTest(unittest.TestCase):
         expect(report.get_by_text("Vigencia de dominio y gravámenes por verificar.")).to_be_visible()
         expect(report.get_by_text("Situación tributaria por confirmar con el certificado de TGR.")).to_be_visible()
         plan = self.page.get_by_role("complementary", name="Plan y actividad")
-        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(2)
+        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(1)
         self.assertEqual(requests, [{"role": "456-78", "commune": "Paine"}])
         self.assertEqual(self.opened, [])
 
@@ -440,7 +476,7 @@ class NavigationTest(unittest.TestCase):
         run.click()
         expect(report.get_by_text("Paine · Rol 456-79")).to_be_visible()
         self.assertEqual(requests[-1], {"role": "456-79", "commune": "Paine"})
-        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(2)
+        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(1)
 
     def test_public_assessment_shows_each_screen_before_the_result(self):
         requests = []
