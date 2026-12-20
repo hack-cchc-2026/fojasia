@@ -146,6 +146,9 @@ del expediente comprueba el vínculo antes de permitir la descarga temporal.
 El lector devuelve `manual_required` si TGR pide verificar el acceso o
 deniega la solicitud. El campo `review_reason` distingue esos casos sin
 guardar el texto del portal.
+Con `prepare_only: true` en los campos de TGR, el lector prepara el formulario
+y termina con `manual_required` y `review_reason: awaiting_search` antes de
+**Buscar**. La persona continúa en el portal oficial desde su navegador.
 Para el índice del CBR se usa `cbr-buin/property-index` con foja, número y
 año.
 

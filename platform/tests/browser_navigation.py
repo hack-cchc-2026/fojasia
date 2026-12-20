@@ -56,6 +56,12 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+    def end_headers(self):
+        caddyfile = ASSETS.parent / "deploy" / "Caddyfile"
+        policy = re.search(r'Content-Security-Policy "([^"]+)"', caddyfile.read_text())
+        self.send_header("Content-Security-Policy", policy[1])
+        super().end_headers()
+
 
 class NavigationTest(unittest.TestCase):
     @classmethod
@@ -65,7 +71,7 @@ class NavigationTest(unittest.TestCase):
         cls.thread.start()
         cls.addClassCleanup(cls.server.server_close)
         cls.addClassCleanup(cls.server.shutdown)
-        cls.browser = cls.enterClassContext(sync_playwright()).chromium.launch()
+        cls.browser = cls.enterClassContext(sync_playwright()).chromium.launch(channel="chromium")
         cls.addClassCleanup(cls.browser.close)
         cls.base = f"http://127.0.0.1:{cls.server.server_port}/"
 
@@ -372,7 +378,7 @@ class NavigationTest(unittest.TestCase):
             expect(self.page.get_by_text(expected, exact=False)).to_be_visible()
             expect(self.page.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
 
-    def test_guided_status_reuses_parcel_in_the_public_tgr_reader_and_shows_both_results(self):
+    def test_guided_status_prepares_tgr_and_waits_before_showing_cbr(self):
         requests = []
 
         def assessment(route):
@@ -384,8 +390,7 @@ class NavigationTest(unittest.TestCase):
             requests.append(("tgr", route.request.post_data_json))
             events = [
                 {"stage": "portal", "preview": PREVIEW}, {"stage": "form", "preview": PREVIEW},
-                {"stage": "waiting", "preview": None},
-                {"result": {"mode": "live", "status": "ok", "certificateAvailable": True}},
+                {"result": {"mode": "live", "status": "manual_required", "reviewReason": "awaiting_search"}},
             ]
             route.fulfill(content_type="text/event-stream",
                           body="".join(f"data: {json.dumps(event)}\n\n" for event in events))
@@ -405,20 +410,26 @@ class NavigationTest(unittest.TestCase):
         self.page.clock.run_for(4999)
         self.assertEqual(requests, [("sii", {"role": "137-902", "commune": "Paine"})])
         self.page.clock.run_for(1)
-        expect(center.get_by_text("TGR presentó el certificado.", exact=False)).to_be_visible()
+        expect(center.get_by_text("Esperando que presiones Buscar", exact=True)).to_be_visible()
         player = center.locator("#conversation-interaction")
         sii = player.locator('[data-browser-entry="sii"]')
         tgr = player.locator('[data-browser-entry="tgr"]')
         cbr = player.locator('[data-browser-entry="cbr"]')
         expect(tgr.get_by_role("button", name="Reproducir recorrido")).to_be_enabled()
         expect(sii.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+        expect(tgr.get_by_role("link", name="Abrir portal oficial de TGR")).to_have_attribute(
+            "href", "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"
+        )
+        expect(cbr).to_have_count(0)
+        tgr.get_by_role("button", name="Ya presioné Buscar").click()
+        expect(tgr.get_by_text("El certificado de contribuciones sigue por verificar.", exact=False)).to_be_visible()
         expect(cbr.get_by_text("Índice registral pendiente.", exact=False)).to_be_visible()
         self.assertEqual(player.locator("[data-browser-entry]").evaluate_all(
             "entries => entries.map(entry => entry.dataset.browserEntry)"
         ), ["sii", "tgr", "cbr"])
         self.assertEqual(requests, [
             ("sii", {"role": "137-902", "commune": "Paine"}),
-            ("tgr", {"role": "137-902", "commune": "Paine", "region": 13}),
+            ("tgr", {"role": "137-902", "commune": "Paine", "region": 13, "prepareOnly": True}),
         ])
 
     def test_guided_status_selects_the_cbr_by_commune(self):
@@ -442,11 +453,13 @@ class NavigationTest(unittest.TestCase):
             self.page.get_by_role("button", name="Consultar con el agente").click()
             expect(plan.get_by_text("Comienza en 5 segundos", exact=True)).to_be_visible()
             self.page.clock.run_for(5000)
+            self.page.get_by_role("button", name="Ya presioné Buscar").click()
             expect(cbr.get_by_role("link", name=label)).to_have_attribute("href", url)
         self.select_commune("Rancagua", "06")
         self.page.get_by_role("button", name="Consultar con el agente").click()
         expect(plan.get_by_text("Comienza en 5 segundos", exact=True)).to_be_visible()
         self.page.clock.run_for(5000)
+        self.page.get_by_role("button", name="Ya presioné Buscar").click()
         expect(cbr.get_by_text("Verifica qué conservador corresponde a la comuna.")).to_be_visible()
         expect(cbr.get_by_role("link", name="CBR de Santiago", exact=False)).to_have_count(0)
 
@@ -478,10 +491,10 @@ class NavigationTest(unittest.TestCase):
         expect(report.get_by_text("Vigencia de dominio y gravámenes por verificar.")).to_be_visible()
         expect(report.get_by_text("Situación tributaria por confirmar con el certificado de TGR.")).to_be_visible()
         player = center.locator("#conversation-interaction")
-        expect(player.get_by_text("Revisión asistida", exact=True)).to_be_visible(timeout=10_000)
+        expect(player.get_by_text("Esperando que presiones Buscar", exact=True)).to_be_visible(timeout=10_000)
         expect(player.get_by_role("button", name="Reproducir estado")).to_be_enabled()
         plan = self.page.get_by_role("complementary", name="Plan y actividad")
-        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(1)
+        expect(plan.get_by_text("Pendiente de que confirmes la búsqueda en TGR.")).to_be_visible()
         self.assertEqual(requests, [{"role": "456-78", "commune": "Paine"}])
         self.assertEqual(self.opened, [])
 
@@ -502,7 +515,7 @@ class NavigationTest(unittest.TestCase):
         run.click()
         expect(report.get_by_text("Paine · Rol 456-79")).to_be_visible()
         self.assertEqual(requests[-1], {"role": "456-79", "commune": "Paine"})
-        expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(1)
+        expect(plan.get_by_text("Pendiente de que confirmes la búsqueda en TGR.")).to_be_visible(timeout=10_000)
 
     def test_public_assessment_shows_each_screen_before_the_result(self):
         requests = []
@@ -518,12 +531,6 @@ class NavigationTest(unittest.TestCase):
             fixture.close()
 
         class StreamingHandler(Handler):
-            def end_headers(self):
-                caddyfile = ASSETS.parent / "deploy" / "Caddyfile"
-                policy = re.search(r'Content-Security-Policy "([^"]+)"', caddyfile.read_text())
-                self.send_header("Content-Security-Policy", policy[1])
-                super().end_headers()
-
             def do_POST(self):
                 requests.append((self.path, self.headers["Accept"], self.headers["Authorization"],
                                  json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
@@ -721,6 +728,17 @@ class NavigationTest(unittest.TestCase):
             route.fulfill(content_type="application/pdf", body=(ASSETS / "copia-sintetica.pdf").read_bytes())
 
         self.page.route(f"**/v1/cn-00/conversacion/pasos/{sii['id']}/certificado", certificate)
+
+        def confirm_tgr(route):
+            body = route.request.post_data_json
+            self.assertEqual((body["action"], body["attemptId"]), ("confirm_review", tgr["attempt"]))
+            tgr.pop("review")
+            tgr["result"]["reviewReason"] = "search_confirmed"
+            checks[1].update(detail="El certificado sigue por verificar.")
+            advance(2)
+            route.fulfill(json=state)
+
+        self.page.route(f"**/v1/cn-00/conversacion/pasos/{tgr['id']}", confirm_tgr)
         self.page.set_viewport_size({"width": 1440, "height": 900})
         self.page.goto(self.base + "#agente")
         left = self.page.get_by_role("region", name="Consultar status", exact=True)
@@ -747,7 +765,8 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
         self.assertEqual(len(sent), 1)
         self.assertEqual({key: sent[0][key] for key in ("role", "commune")}, {"role": "123-45", "commune": "Paine"})
-        self.assertEqual(set(sent[0]), {"role", "commune", "requestId"})
+        self.assertEqual(set(sent[0]), {"role", "commune", "requestId", "assistTgr"})
+        self.assertIs(sent[0]["assistTgr"], True)
         sii.update(status="ok", phase=None, result={"status": "ok", "amountClp": 12_345_678})
         checks[0].update(status="ok", detail="Avalúo informado.")
         tgr.update(status="running", phase="between_sources", mode="fixture", attempt=tgr["id"],
@@ -759,6 +778,9 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_role("link", name="Obtener el PDF en el SII")).to_be_visible()
         sii["certificateReady"] = True
         state["revision"] += 1
+        pdf = center.locator('iframe[title="Certificado de avalúo fiscal del SII"]')
+        expect(pdf).to_be_visible()
+        expect(pdf).to_have_attribute("src", re.compile(r"^blob:"))
         download_sii = center.get_by_role("button", name="Descargar certificado de avalúo SII")
         expect(download_sii).to_be_enabled()
         with self.page.expect_download() as event:
@@ -769,20 +791,26 @@ class NavigationTest(unittest.TestCase):
         expect(download_sii).to_be_enabled()
         tgr_entry = center.locator(f'[data-browser-entry="{tgr["id"]}"]')
         self.assertLess(download_sii.bounding_box()["y"], tgr_entry.bounding_box()["y"])
-        tgr.update(status="ok", phase=None, certificateReady=True,
-                   result={"status": "ok", "certificateAvailable": True})
-        checks[1].update(status="ok", detail="Certificado disponible.")
-        advance(2)
+        tgr.update(status="manual_required", phase=None,
+                   result={"status": "manual_required", "reviewReason": "awaiting_search"},
+                   review={"attemptId": tgr["attempt"], "expired": False})
+        checks[1].update(status="manual_required", detail="Esperando que presiones Buscar en el portal oficial de TGR.")
+        state["revision"] += 1
+        expect(tgr_entry.get_by_role("status")).to_have_text("Esperando que presiones Buscar · Simulación · Portal de prueba")
+        self.assertLess(pdf.bounding_box()["y"], tgr_entry.bounding_box()["y"])
+        expect(center.get_by_text("CBR de Buin · Consultar índice de propiedad", exact=True)).to_have_count(0)
+        tgr_entry.get_by_role("button", name="Ya presioné Buscar").click()
         expect(center.get_by_text("CBR de Buin · Consultar índice de propiedad", exact=True)).to_be_visible()
-        expect(tgr_entry.get_by_role("button", name="Descargar certificado TGR")).to_be_enabled()
+        expect(pdf).to_be_visible()
+        expect(tgr_entry.get_by_text("El certificado sigue por verificar.")).to_be_visible()
         cbr.update(status="manual_required", phase=None, result={"status": "manual_required"})
         checks[2].update(status="manual_required", detail="El índice pide revisión asistida.")
         state["revision"] += 1
         expect(center.get_by_text("Estado de la propiedad", exact=True)).to_be_visible()
         expect(center.get_by_text("PAINE · Rol 123-45", exact=True)).to_be_visible()
         expect(center.get_by_text("El índice pide revisión asistida.")).to_be_visible()
-        expect(center.get_by_text("Deuda de contribuciones por verificar", exact=False)).to_be_visible()
-        expect(right.get_by_text("Plan 1 · 2 de 3 completados")).to_be_visible()
+        expect(center.get_by_text("Situación tributaria por confirmar", exact=False)).to_be_visible()
+        expect(right.get_by_text("Plan 1 · 1 de 3 completados")).to_be_visible()
         for tool, title in (("SII", "SII · Consultar avalúo fiscal"), ("TGR", "TGR · Consultar certificado"),
                             ("CBR", "CBR de Buin · Consultar índice de propiedad")):
             entry = center.get_by_role("region", name=title, exact=True)

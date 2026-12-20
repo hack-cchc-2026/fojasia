@@ -216,6 +216,7 @@
   let publicRegistry = null;
   let assessment = null;
   let assessmentNavigation = null;
+  let assessmentPdf = null;
   let contributionNavigation = null;
   let contribution = null;
   const browserSelections = new Map();
@@ -471,7 +472,7 @@
 
   function consultPropertyStatus(parcel, region) {
     Object.assign(publicParcel, parcel);
-    assessmentQuery = parcel;
+    assessmentQuery = {...parcel, region};
     publicRegistry = propertyRegistry(region, parcel.commune);
     assessment = null;
     assessmentNavigation = null;
@@ -481,7 +482,7 @@
     void perform(async () => {
       if (showingCaseConversation()) {
         if (diagnosisRequest?.role !== parcel.role || diagnosisRequest?.commune !== parcel.commune) {
-          diagnosisRequest = {...parcel, requestId: crypto.randomUUID()};
+          diagnosisRequest = {...parcel, requestId: crypto.randomUUID(), assistTgr: true};
         }
         try {
           conversationState = await (await api(route + "/conversacion/diagnostico", {
@@ -511,10 +512,12 @@
       Object.assign(contributionNavigation, {phase: "starting", running: true});
       updateBrowserPane();
       try {
-        contribution = await consultPublicSource("/contribuciones-publicas",
-          {...parcel, region: Number(region)}, contributionNavigation);
+        const result = await consultPublicSource("/contribuciones-publicas",
+          {...parcel, region: Number(region), prepareOnly: true}, contributionNavigation);
+        const reviewReason = result.reviewReason === "awaiting_search" ? "awaiting_search" : "open_portal";
+        contribution = {...result, status: "manual_required", reviewReason, certificateAvailable: null};
       } catch {
-        contribution = {status: "source_unavailable"};
+        contribution = {status: "manual_required", reviewReason: "open_portal"};
       } finally {
         contributionNavigation.running = false;
       }
@@ -957,6 +960,7 @@
     permission_required: "Falta un vínculo autorizado", rejected: "Descartado", not_applicable: "Ya no aplica",
     busy: "Lector ocupado", review_confirmed: "Revisión confirmada por la cuenta",
     review_expired: "Confirmación de revisión vencida",
+    awaiting_search: "Esperando que presiones Buscar", search_confirmed: "Búsqueda confirmada por la cuenta",
   };
   const workspaceNext = {
     manual_required: "Continúa por el canal oficial con un operador autorizado. Puedes consultar de nuevo después de la revisión.",
@@ -1013,7 +1017,7 @@
     const result = agentResult(step);
     if (step.status !== "ok") return result;
     return `${result}${step.certificateReady
-      ? `<div class="rowflex wrap gap">
+      ? `<div class="agent-certificate-preview"></div><div class="rowflex wrap gap">
         ${button("Abrir PDF del SII", "conversation-open-certificate", busy, step.id)}
         ${button("Descargar certificado de avalúo SII", "conversation-certificate", busy, step.id)}
         </div>`
@@ -1040,12 +1044,43 @@
       ${detail || workspaceNext[step.status] ? `<p>${escape(detail || workspaceNext[step.status])}</p>` : ""}`;
   }
 
+  function tgrSearchPending(result) {
+    return result?.status === "manual_required" && ["awaiting_search", "open_portal"].includes(result.reviewReason);
+  }
+
+  function tgrPhase(result, fallback) {
+    if (tgrSearchPending(result)) return "awaiting_search";
+    return result?.reviewReason === "search_confirmed" ? "search_confirmed" : fallback;
+  }
+
+  function renderTgrHandoff(parcel, confirmation) {
+    const region = territorialRegions.find(item => item.code === parcel.region) ?? territorialRegions.find(item =>
+      item.communes.some(commune => commune.toLocaleUpperCase("es-CL") === parcel.commune.toLocaleUpperCase("es-CL")));
+    return `<p>${escape([region?.name, parcel.commune, `Rol ${parcel.role}`].filter(Boolean).join(" · "))}</p>
+      <p>En el portal oficial, ingresa estos datos y presiona <strong>Buscar</strong>. Luego vuelve aquí para confirmarlo.</p>
+      <div class="rowflex wrap gap">
+        <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">Abrir portal oficial de TGR</a>
+        ${confirmation}
+      </div>`;
+  }
+
+  function caseSourceResult(item, detail, active) {
+    if (item.result?.reviewReason === "search_confirmed") return `<p>${escape(detail)}</p>`;
+    if (!tgrSearchPending(item.result) || !item.review) return agentResult(item, detail);
+    const parcel = conversationState.diagnosis.parcel;
+    const {attemptId, expired} = item.review;
+    const confirmation = expired
+      ? button("Iniciar nueva consulta", "conversation-execute", active, item.id, attemptId)
+      : button("Ya presioné Buscar", "conversation-confirm_review", active, item.id, attemptId);
+    return renderTgrHandoff({commune: parcel.commune, role: `${parcel.block}-${parcel.lot}`}, confirmation);
+  }
+
   function hasBrowserTraversal(view) {
     return view.stages.some(stage => Object.hasOwn(browserStages, stage));
   }
 
   function canReplayBrowser(view) {
-    return view.finished && (hasBrowserTraversal(view) || view.phase === "manual_required");
+    return view.finished && (hasBrowserTraversal(view) || ["manual_required", "awaiting_search"].includes(view.phase));
   }
 
   function hasBrowserImages(view) {
@@ -1060,8 +1095,9 @@
         portal: officialPortals.tgr, outcome: contribution, result: renderContributionResult()},
     ].filter(view => view.run).map(view => ({
       ...view, key: view.tool, frames: view.run.frames, stages: view.run.stages,
-      phase: view.outcome?.status ?? view.run.phase, finished: Boolean(view.outcome), running: view.run.running,
-    })).concat(contribution ? [{
+      phase: tgrPhase(view.outcome, view.outcome?.status ?? view.run.phase),
+      finished: Boolean(view.outcome), running: view.run.running,
+    })).concat(contribution && !tgrSearchPending(contribution) ? [{
       key: "cbr", tool: "cbr", title: publicRegistry?.label ?? "Conservador de Bienes Raíces",
       portal: publicRegistry, phase: publicRegistry === officialPortals.cbr ? "permission_required" : "planned",
       frames: {}, stages: [], result: publicRegistry === santiagoJurisdiction
@@ -1084,13 +1120,14 @@
       title: `${item.institution} · ${item.title}`,
       portal: item.institution === "Conservador de Bienes Raíces"
         ? null : santiagoPortal(item.result?.sourceUrl) ?? officialPortals[item.tool],
-      phase: item.phase ?? item.status, simulation: item.mode === "fixture",
+      phase: tgrPhase(item.result, item.phase ?? item.status), simulation: item.mode === "fixture",
+      certificateReady: item.certificateReady,
       frames: journeys ? journeys[item.attempt] ?? {} : item === latest ? conversationState.browserFrames ??
         (item.phase && conversationState.preview ? {[item.phase]: conversationState.preview} : {}) : {},
       stages: item.events.filter(event => !event.at || event.at >= item.startedAt).map(event => event.stage),
       finished: Boolean(item.result), running: item === active && item.phase !== "between_sources",
       result: item.tool === "sii" ? renderCaseAssessment(item, Boolean(active))
-        : agentResult(item, checks.find(check => check.tool === item.tool)?.detail),
+        : caseSourceResult(item, checks.find(check => check.tool === item.tool)?.detail, Boolean(active)),
     }));
   }
 
@@ -1098,10 +1135,12 @@
     const pane = app.querySelector("#agent-browser-entries");
     if (!pane) {
       stopLiveBrowser();
+      clearAssessmentPdf();
       return;
     }
     const caseVisible = showingCaseConversation() && !showPublicBrowser;
     const views = caseVisible ? caseBrowserViews() : publicBrowserViews();
+    loadAssessmentPdf(caseVisible ? views.find(view => view.tool === "sii" && view.certificateReady) : null);
     app.querySelector("#agent-browser-empty").hidden = views.length > 0;
     const report = app.querySelector("#property-status");
     const nextReport = renderPropertyStatus();
@@ -1121,9 +1160,46 @@
       if (pane.children[index] !== entry) pane.insertBefore(entry, pane.children[index] ?? null);
       entries.delete(view.key);
       updateBrowserEntry(entry, view);
+      if (view.tool === "sii") updateAssessmentPdf(entry);
     });
     for (const entry of entries.values()) entry.remove();
     updatePublicPlan();
+  }
+
+  function clearAssessmentPdf() {
+    if (assessmentPdf?.url) URL.revokeObjectURL(assessmentPdf.url);
+    assessmentPdf = null;
+  }
+
+  function loadAssessmentPdf(view) {
+    if (view && assessmentPdf?.run === view.run && assessmentPdf.credential === credential) return;
+    clearAssessmentPdf();
+    if (!view || !credential || !navigator.pdfViewerEnabled) return;
+    const current = {run: view.run, credential};
+    assessmentPdf = current;
+    void readWorkspacePdf(view.key).then(pdf => {
+      if (assessmentPdf === current) current.url = URL.createObjectURL(pdf);
+    }).catch(() => {
+      current.failed = true;
+    }).finally(() => {
+      if (assessmentPdf === current) updateAssessmentPdf(app.querySelector(`[data-browser-entry="${CSS.escape(view.key)}"]`));
+    });
+  }
+
+  function updateAssessmentPdf(entry) {
+    const preview = entry?.querySelector(".agent-certificate-preview");
+    if (!preview) return;
+    if (!navigator.pdfViewerEnabled) {
+      preview.textContent = "Puedes abrir o descargar el PDF del SII con los botones de abajo.";
+      return;
+    }
+    if (!assessmentPdf) return;
+    const markup = assessmentPdf.url ? `<iframe title="Certificado de avalúo fiscal del SII" src="${escape(assessmentPdf.url)}"></iframe>`
+      : `<p role="status">${assessmentPdf.failed ? "La vista previa no está disponible. Prueba abrir o descargar el PDF." : "Cargando el PDF del SII…"}</p>`;
+    if (preview.dataset.markup !== markup) {
+      preview.innerHTML = markup;
+      preview.dataset.markup = markup;
+    }
   }
 
   function updateBrowserEntry(entry, view) {
@@ -1186,7 +1262,7 @@
   }
 
   function publicPlanSource(tool, title, result, navigation) {
-    const status = workspaceLabels[result?.status ?? navigation?.phase] ?? "Consulta pendiente";
+    const status = workspaceLabels[tgrPhase(result, result?.status ?? navigation?.phase)] ?? "Consulta pendiente";
     const stages = navigation?.stages ?? [];
     return `<li><strong>${title}</strong><p>${escape(status)}</p>
       ${stages.length ? `<ul>${stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}
@@ -1205,7 +1281,7 @@
     const registry = publicRegistry
       ? `<strong>${publicRegistry.label}</strong>`
       : "<strong>Conservador de Bienes Raíces</strong>";
-    const registryDetail = santiagoPortal(publicRegistry?.url)
+    const registryDetail = tgrSearchPending(contribution) ? "Pendiente de que confirmes la búsqueda en TGR." : santiagoPortal(publicRegistry?.url)
       ? `<a href="${publicRegistry.url}" target="_blank" rel="noopener noreferrer">Revisar en el portal oficial</a>`
       : publicRegistry ? "Requiere un predio vinculado al expediente."
       : "Verifica qué conservador corresponde a la comuna.";
@@ -1340,6 +1416,12 @@
 
   function renderContributionResult() {
     if (!contribution) return "";
+    if (tgrSearchPending(contribution)) {
+      return renderTgrHandoff(assessmentQuery, button("Ya presioné Buscar", "public-confirm-tgr"));
+    }
+    if (contribution.reviewReason === "search_confirmed") {
+      return `<p>Confirmaste que pulsaste Buscar. El certificado de contribuciones sigue por verificar.</p>`;
+    }
     const contributionDetails = {
       ok: contribution?.certificateAvailable ? "TGR presentó el certificado. Ábrelo en la fuente oficial para verificar si hay deuda."
         : "TGR respondió. La disponibilidad del certificado está pendiente de confirmación.",
@@ -1378,6 +1460,7 @@
   function conversationStepControls(item, active) {
     const discard = button("Descartar paso", "conversation-reject", false, item.id, item.review?.attemptId);
     if (item.status === "manual_required") {
+      if (tgrSearchPending(item.result) || item.result?.reviewReason === "search_confirmed") return "";
       const handoff = santiagoPortal(item.result?.sourceUrl);
       if (handoff) return `<p><a href="${handoff.url}" target="_blank" rel="noopener noreferrer">${handoff.label}</a></p>`;
       const review = item.review;
@@ -1407,18 +1490,19 @@
     }
     const {steps: tasks, planVersion} = conversationState;
     const active = tasks.find(item => item.status === "running");
+    const awaitingTgr = tasks.some(item => tgrSearchPending(item.result));
     const applicable = tasks.filter(item => item.status !== "not_applicable");
     const completed = applicable.filter(item => item.status === "ok").length;
     plan.innerHTML = tasks.length ? `
       <p>Plan ${escape(planVersion)} · ${completed} de ${applicable.length} completados</p>
       ${applicable.length ? `<progress class="agent-plan-progress" value="${completed}" max="${applicable.length}" aria-label="Lecturas completadas"></progress>` : ""}
       <ol class="timeline-list">${tasks.map(item => `<li><strong>${escape(item.title)}</strong>
-         <p>${escape(workspaceLabels[item.phase === "between_sources" ? item.phase : item.status])}</p>
+         <p>${escape(workspaceLabels[tgrPhase(item.result, item.phase === "between_sources" ? item.phase : item.status)])}</p>
          ${item.events.length ? `<ul>${item.events.map(event => `<li>${escape(workspaceLabels[event.stage])}</li>`).join("")}</ul>` : ""}
          ${item.result && (conversationState.browserJourneys?.[item.attempt] || item.status === "manual_required")
            ? button(`Ver ${conversationState.browserJourneys?.[item.attempt] ? "recorrido" : "estado"} de ${item.tool.toUpperCase()}`,
              "browser-entry", false, item.id) : ""}
-         ${conversationStepControls(item, Boolean(active))}</li>`).join("")}</ol>`
+         ${awaitingTgr && item.tool === "cbr" ? "" : conversationStepControls(item, Boolean(active))}</li>`).join("")}</ol>`
       : "<p>Aquí verás el avance de SII, TGR y CBR.</p>";
   }
 
@@ -1428,7 +1512,8 @@
     if (session === credential && showingCaseConversation() &&
         (!conversationState || result.revision >= conversationState.revision)) {
       const changed = result.revision !== conversationState?.revision || result.preview !== conversationState?.preview ||
-        result.steps.some((item, index) => item.review?.expired !== conversationState?.steps[index]?.review?.expired);
+        result.steps.some((item, index) => item.review?.expired !== conversationState?.steps[index]?.review?.expired ||
+          item.certificateReady !== conversationState?.steps[index]?.certificateReady);
       conversationState = result;
       return changed;
     }
@@ -1717,6 +1802,7 @@
   }
 
   function resetWorkspace() {
+    clearAssessmentPdf();
     credential = "";
     sessionStorage.removeItem(workspaceSessionKey);
     dossier = null;
@@ -1786,6 +1872,13 @@
     saveDownload(await result.blob(), filename);
   }
 
+  async function readWorkspacePdf(stepId) {
+    const response = await api(`${route}/conversacion/pasos/${stepId}/certificado`);
+    const pdf = await response.blob();
+    if (pdf.type !== "application/pdf") throw new Error("Certificado PDF inválido");
+    return pdf;
+  }
+
   function saveDownload(blob, filename) {
     const url = URL.createObjectURL(blob);
     Object.assign(document.createElement("a"), {href: url, download: filename}).click();
@@ -1821,6 +1914,11 @@
       return;
     }
     if (!action || busy) return;
+    if (action === "public-confirm-tgr" && tgrSearchPending(contribution)) {
+      contribution.reviewReason = "search_confirmed";
+      updateBrowserPane();
+      return;
+    }
     if (action === "conversation-certificate" || action === "conversation-open-certificate") {
       const stepId = target.dataset.operation;
       const tool = conversationState?.steps.find(item => item.id === stepId)?.tool;
@@ -1829,9 +1927,7 @@
       if (preview) preview.opener = null;
       void perform(async () => {
         try {
-          const response = await api(`${route}/conversacion/pasos/${stepId}/certificado`);
-          const pdf = await response.blob();
-          if (pdf.type !== "application/pdf") throw new Error("Certificado PDF inválido");
+          const pdf = await readWorkspacePdf(stepId);
           if (!preview) {
             saveDownload(pdf, filename);
           } else if (!preview.closed) {

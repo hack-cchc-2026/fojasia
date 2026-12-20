@@ -26,7 +26,7 @@ Progress = Callable[[str, str | None], Awaitable[None]]
 Certificate = Callable[[bytes], None]
 MAX_CERTIFICATE_BYTES = 512 * 1024
 Status = Literal["ok", "not_found", "manual_required", "source_unavailable", "layout_changed"]
-TgrReviewReason = Literal["access_verification", "request_denied"]
+TgrReviewReason = Literal["access_verification", "request_denied", "awaiting_search"]
 Positive = Annotated[int, Field(strict=True, gt=0, le=999_999)]
 Commune = Annotated[
     str,
@@ -92,6 +92,7 @@ class CbrForm(Form):
 
 class TgrForm(SiiForm):
     region: Annotated[int, Field(strict=True, ge=1, le=16)]
+    prepare_only: Annotated[bool, Field(strict=True)] = False
 
 
 class Result(Form):
@@ -411,6 +412,8 @@ async def read_tgr(page: Page, form: TgrForm, progress: Progress | None = None,
     await asyncio.sleep(STEP_PAUSE_SECONDS)
     await check_tgr_access(page)
     await check_tgr_access(frame)
+    if form.prepare_only:
+        raise LookupStopped("manual_required", "awaiting_search")
     await frame.locator("#buscar").click()
     if progress:
         await progress("waiting", None)

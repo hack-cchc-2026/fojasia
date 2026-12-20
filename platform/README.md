@@ -184,12 +184,17 @@ asistido. [Validación en #93](https://github.com/hack-cchc-2026/fojasia/issues/
 [CBR de Santiago]: https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad
 [jurisdicción]: https://www.conservador.cl/informacion/acerca/jurisdiccion
 
-**Consultar status** reutiliza la región, comuna y rol para consultar TGR
-cinco segundos después de mostrar el resultado del SII. Agente muestra el
-recorrido y la disponibilidad del certificado, o deriva al portal oficial
-cuando TGR pide verificación.
-El resultado público contiene el estado de la consulta y la referencia a
-la fuente. El certificado del expediente se obtiene por su canal autorizado.
+En **Consultar status**, el historial muestra el avalúo del SII y, cuando se
+obtiene el PDF de un expediente autorizado, lo abre dentro de la misma tarjeta.
+La tarjeta ofrece apertura en otra pestaña y descarga. Cinco segundos después
+del resultado del SII, aparece TGR debajo y reutiliza los antecedentes para
+preparar el formulario si el portal lo permite.
+
+TGR queda en **Esperando que presiones Buscar**. Abre el enlace oficial en
+otra pestaña, ingresa los antecedentes que aparecen en la tarjeta y pulsa
+**Buscar** allí. Al volver a FojasIA, **Ya presioné Buscar** registra tu
+confirmación y permite continuar con el CBR. El certificado de TGR y la
+situación tributaria quedan por verificar hasta contar con evidencia oficial.
 
 El [PR #248](https://github.com/hack-cchc-2026/fojasia/pull/248) quedó
 publicado en Hetzner en `b09d0aa0d6deed8c900da0c6beed149bee77c9b4`.
@@ -579,6 +584,11 @@ autorizado, registra la decisión e inicia una nueva lectura. Playwright
 mantiene separada su sesión de la del operador. Si el portal vuelve a pedir
 verificación, el nuevo intento queda en revisión asistida. La confirmación
 registra la acción del operador y el resultado oficial depende de la lectura.
+
+En el diagnóstico guiado, la tarjeta de TGR usa **Ya presioné Buscar** para
+registrar el paso manual. El botón permite continuar con el CBR y mantiene
+pendiente la evidencia de TGR. La confirmación se vincula al intento visible
+del expediente y la pausa se conserva al recargar.
 
 Al recargar se conserva la pausa. Si venció, el plan ofrece **Iniciar nueva
 consulta**. **Descartar paso** registra el cierre de ese intento. Las
