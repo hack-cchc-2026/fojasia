@@ -383,6 +383,43 @@ class WorkspacePostgresTest(TestCase):
             self.assertEqual(cached.text, "data: " + json.dumps(events[-1], separators=(",", ":")) + "\n\n")
             source.assert_called_once()
 
+    def test_public_assessment_certificate_is_in_the_requested_stream_only(self):
+        route = "/v1/cn-00/avaluo-publico"
+        query = {"commune": "El Bosque", "role": "9001-42"}
+        fields = {"commune": "EL BOSQUE", "block": 9001, "lot": 42}
+        token = Path("/run/lookup-fixture-token").read_text().strip()
+        load_secret = server.load_secret
+
+        def config(name):
+            return token if name == "sii-assessment-token" else load_secret(name)
+
+        def replay_reader(secret, parcel, progress, *, certificate=False):
+            self.assertTrue(certificate)
+            self.assertEqual(parcel, fields | {"view_only": True})
+            result = browser_lookup.assessment_with_progress(
+                secret, parcel, progress, mode="fixture", connect=browser_lookup._connect, certificate=True,
+            )
+            return result | {"mode": "live"}
+
+        reading = {"mode": "live", "status": "ok", "amountClp": 12_345_678}
+        with patch.object(server, "load_secret", config), patch.object(
+            server, "assessment_with_progress", side_effect=replay_reader
+        ) as source, patch.object(server, "live_assessment", return_value=reading), TestClient(
+            server.create_demo_app()
+        ) as client:
+            self.assertEqual(client.post(route, json=query).json(), reading)
+            with_pdf = client.post(route + "?includeCertificate=true", json=query,
+                                   headers={"Accept": "text/event-stream"})
+            self.assertEqual(with_pdf.status_code, 200)
+            self.assertEqual(with_pdf.headers["cache-control"], "no-store")
+            pdf_event = json.loads(with_pdf.text.strip().splitlines()[-1].removeprefix("data: "))
+            self.assertEqual(pdf_event["result"]["amountClp"], 12_345_678)
+            self.assertTrue(pdf_event["certificate"].startswith("JVBERi0"))
+            self.assertNotIn("certificate", pdf_event["result"])
+            self.assertEqual(client.post(route + "?includeCertificate=true", json=query).json(), reading)
+            self.assertEqual(client.post(route, json=query).json(), reading)
+            source.assert_called_once()
+
     def test_workspace_plan_preview_events_persistence_and_isolation(self):
         self.assertEqual(environ.get("FOJASIA_LOOKUP_FIXTURE"), "1")
         route = "/v1/cn-00/conversacion"

@@ -38,6 +38,7 @@ CHALLENGE = 'iframe[title*="recaptcha challenge" i], iframe[src*="/recaptcha/api
 TGR_ACCESS_CHECK = re.compile(r"verify that you['’]re not a robot", re.IGNORECASE)
 TGR_DENIED = re.compile(r"\bla solicitud fue denegada por controles de seguridad\b")
 SII_HOST = "www2.sii.cl"
+SII_SIMPLE_PDF_URL = f"https://{SII_HOST}/app/vicana/v1/cert-avaluo-fiscal/obtener/simple"
 CBR_HOST = "www.cbrbuin.cl"
 TGR_HOST = "tgr.gob.cl"
 STEP_PAUSE_SECONDS = 1
@@ -82,6 +83,7 @@ class SiiCertificateUse(Form):
 
 class SiiCertificateForm(SiiForm):
     certificate_use: SiiCertificateUse | None = None
+    view_only: Annotated[bool, Field(strict=True)] = False
 
 
 class CbrForm(Form):
@@ -140,10 +142,42 @@ async def wait_for_outcome(checks: Callable[[], Awaitable[dict | None]]) -> dict
     raise LookupStopped("layout_changed")
 
 
-async def download_sii_certificate(page: Page, table: Locator, row: Locator,
-                                   certificate_use: SiiCertificateUse | None = None) -> bytes | None:
+def validated_sii_pdf(payload: bytes) -> bytes | None:
+    if (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
+            and payload.rstrip().endswith(b"%%EOF")):
+        return payload
+    return None
+
+
+async def view_sii_pdf(page: Page, action: Locator) -> bytes | None:
+    await asyncio.sleep(STEP_PAUSE_SECONDS)
+    if await visible(page.locator(CHALLENGE)):
+        return None
+    async with page.expect_response(lambda response: (
+        response.url == SII_SIMPLE_PDF_URL and response.request.method == "POST"
+        and response.request.frame == page.main_frame
+    ), timeout=6_000) as event:
+        await action.click(timeout=2_500)
+    response = await event.value
+    if not response.ok or await visible(page.locator(CHALLENGE)):
+        return None
+    async with asyncio.timeout(6):
+        payload = await response.body()
+    if payload.startswith(b"%PDF-"):
+        return validated_sii_pdf(payload)
+    if len(payload) <= 4 * ((MAX_CERTIFICATE_BYTES + 2) // 3) + 2:
+        return validated_sii_pdf(b64decode(payload.strip(), validate=True))
+    return None
+
+
+async def get_sii_certificate(page: Page, table: Locator, row: Locator,
+                              certificate_use: SiiCertificateUse | None = None,
+                              *, view_only: bool = False) -> bytes | None:
     control = row.locator('input[type="checkbox"]')
-    action = page.get_by_role("button", name=re.compile(r"^descargar certificado(?:\s*\/\s*antecedentes)?$", re.I))
+    verb = "ver" if view_only else "descargar"
+    action = page.get_by_role(
+        "button", name=re.compile(rf"^{verb} certificado(?:\s*\/\s*antecedentes)?$", re.I),
+    ).filter(visible=True)
     selected = table.locator('tbody input[type="checkbox"]:checked')
     downloaded_from_dialog = False
 
@@ -154,17 +188,22 @@ async def download_sii_certificate(page: Page, table: Locator, row: Locator,
         return await event.value
 
     try:
-        if await control.count() != 1 or not await visible(action) or await visible(page.locator(CHALLENGE)):
+        if (await control.count() != 1 or await action.count() != 1
+                or await visible(page.locator(CHALLENGE))):
             return None
         if await selected.count() != int(await control.is_checked()):
             return None
         if not await control.is_checked():
-            marker = row.locator("label:has(input[type='checkbox']) .checkmark, .easy-checkbox").filter(visible=True)
+            marker = row.locator(".checkmark").filter(visible=True)
+            if await marker.count() == 0:
+                marker = row.locator(".easy-checkbox").filter(visible=True)
             trigger = marker if await marker.count() == 1 else control
             await asyncio.sleep(STEP_PAUSE_SECONDS)
             await trigger.click(timeout=2_500)
         if not await control.is_checked() or await selected.count() != 1:
             return None
+        if view_only:
+            return await view_sii_pdf(page, action)
         try:
             document = await download_from(action)
         except BrowserTimeout:
@@ -208,9 +247,7 @@ async def download_sii_certificate(page: Page, table: Locator, row: Locator,
             path = await document.path()
         with path.open("rb") as file:
             payload = file.read(MAX_CERTIFICATE_BYTES + 1)
-        if (len(payload) <= MAX_CERTIFICATE_BYTES and payload.startswith(b"%PDF-")
-                and payload.rstrip().endswith(b"%%EOF")):
-            return payload
+        return validated_sii_pdf(payload)
     except (BrowserError, OSError, TimeoutError, ValueError):
         pass
     return None
@@ -285,9 +322,10 @@ async def read_sii(page: Page, form: SiiForm, progress: Progress | None = None,
                         matches.append((current, row, observation))
         if matches:
             result_table, row, observation = matches[0]
-            certificate_use = form.certificate_use if isinstance(form, SiiCertificateForm) else None
             if len(matches) == 1:
-                document = await download_sii_certificate(page, result_table, row, certificate_use)
+                use = form.certificate_use if isinstance(form, SiiCertificateForm) else None
+                view_only = isinstance(form, SiiCertificateForm) and form.view_only
+                document = await get_sii_certificate(page, result_table, row, use, view_only=view_only)
                 if document:
                     receive_certificate(document)
             return observation
@@ -478,7 +516,7 @@ class Flow:
 CATALOG = {
     ("sii", "assessment"): Flow(
         SiiForm, read_sii, f"https://{SII_HOST}/vicana/Menu/ConsultarAntecedentesSC",
-        "sii.html", frozenset({SII_HOST}), version="3", preview=SII_PREVIEW,
+        "sii.html", frozenset({SII_HOST}), version="4", preview=SII_PREVIEW,
     ),
     ("cbr-buin", "property-index"): Flow(
         CbrForm, read_cbr, f"https://{CBR_HOST}/solicitudes/indices/indices_propiedad.php",
@@ -497,7 +535,13 @@ async def intercept(route: Route, flow: Flow, mode: Mode) -> None:
         body = flow.fixture if route.request.url == flow.url else None
         if flow.read is read_tgr and route.request.url == "https://www.tesoreria.cl/CertDeudasRolCutAixWeb":
             body = "tgr-form.html"
-        if body is not None:
+        if (flow.read is read_sii and route.request.url == SII_SIMPLE_PDF_URL
+                and route.request.method == "POST"):
+            if route.request.post_data == "lot=42":
+                await route.fulfill(path=FIXTURES / "sii-simple-pdf.b64", content_type="application/json")
+            else:
+                await route.fulfill(body=b64encode(b"Fixture without a PDF").decode(), content_type="application/json")
+        elif body is not None:
             await route.fulfill(path=FIXTURES / body, content_type="text/html; charset=utf-8")
         else:
             await route.abort()

@@ -1,6 +1,7 @@
 """Serve the synthetic CN-00 case using the platform's real API and the RAG reader."""
 
 import asyncio
+from base64 import b64encode
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -283,7 +284,7 @@ def verify_anchor(expected, candidate):
     return verify_proof(expected, candidate, catalog=CATALOG)
 
 
-async def public_lookup_events(cache, parcel):
+async def public_lookup_events(cache, parcel, *, read_certificate=None):
     """Relay the private reader's three bounded stages to this request only."""
     loop = asyncio.get_running_loop()
     events = asyncio.Queue(maxsize=4)
@@ -293,10 +294,16 @@ async def public_lookup_events(cache, parcel):
 
     async def run():
         try:
-            result = await asyncio.to_thread(cache.lookup, parcel, emit)
+            result = await asyncio.to_thread(cache.lookup, parcel, emit, read_once=read_certificate)
         except ApiError:
             result = {"mode": "live", "status": "source_unavailable"}
-        await events.put({"result": result})
+        metadata = {key: value for key, value in result.items() if key != "certificate"}
+        event = {"result": metadata}
+        document = result.get("certificate")
+        if (read_certificate is not None and result.get("mode") == "live" and result.get("status") == "ok"
+                and isinstance(document, bytes) and 0 < len(document) <= MAX_CERTIFICATE_BYTES):
+            event["certificate"] = b64encode(document).decode("ascii")
+        await events.put(event)
 
     worker = asyncio.create_task(run())
     try:
@@ -419,6 +426,10 @@ def create_demo_app():
     public_assessment = PublicParcelCache(
         lambda parcel, progress=None: run_agent("assessment", case={}, parcel=parcel, progress=progress)
     )
+
+    def read_public_assessment_certificate(parcel, progress):
+        return run_agent("assessment_certificate", case={}, parcel=parcel | {"view_only": True}, progress=progress)
+
     def read_public_tgr(parcel, progress=None):
         result = read_live_tgr(parcel, progress, certificate=False)
         return {field: result[field] for field in ("mode", "status", "sourceUrl", "observedAt", "certificateAvailable", "reviewReason")
@@ -743,19 +754,21 @@ def create_demo_app():
         response.headers["Cache-Control"] = "no-store"
         return run_agent("assessment", case=agent_scope(case), parcel=parcel)
 
-    def respond_public_lookup(cache, parcel, response, accept):
+    def respond_public_lookup(cache, parcel, response, accept, *, read_certificate=None):
         response.headers["Cache-Control"] = "no-store"
         if "text/event-stream" in {kind.strip() for kind in accept.split(",")}:
-            return StreamingResponse(public_lookup_events(cache, parcel),
+            return StreamingResponse(public_lookup_events(cache, parcel, read_certificate=read_certificate),
                                      media_type="text/event-stream", headers={"Cache-Control": "no-store"})
         return cache.lookup(parcel)
 
     @app.post("/v1/cn-00/avaluo-publico")
-    def assess_public_property(query: AssessmentQuery, response: Response, accept: str = Header(default="")):
+    def assess_public_property(query: AssessmentQuery, response: Response, accept: str = Header(default=""),
+                               includeCertificate: bool = False):
         parcel = public_parcel(query)
         if parcel is None:
             raise ApiError(422, "assessment_role_format")
-        return respond_public_lookup(public_assessment, parcel, response, accept)
+        return respond_public_lookup(public_assessment, parcel, response, accept,
+                                     read_certificate=read_public_assessment_certificate if includeCertificate else None)
 
     @app.post("/v1/cn-00/contribuciones-publicas")
     def check_public_contributions(query: PublicTgrQuery, response: Response, accept: str = Header(default="")):

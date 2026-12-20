@@ -629,8 +629,13 @@ La copia queda cinco minutos en memoria. La API vuelve a comprobar el
 vínculo entre la cuenta, el expediente y el predio antes de servirla. Si
 la descarga sigue pendiente, el panel conserva el monto confirmado y
 ofrece **Volver a buscar certificado SII** y **Obtener el PDF en el SII**.
-La consulta pública muestra el avalúo del listado y abre el portal oficial
-para obtener el PDF. [Guía del SII](https://www.sii.cl/servicios_online/docs/guia_certificado_de_avaluo_fiscal.pdf#page=3).
+En la consulta pública, el lector usa **Ver certificado / antecedentes**
+para recibir el PDF simple del predio consultado. El historial ofrece
+**Abrir PDF del SII** y **Descargar PDF del SII** antes de seguir con TGR.
+El PDF público viaja solo en el flujo de esa consulta y queda en memoria de
+la pestaña hasta la siguiente consulta. Si el SII entrega solo el avalúo,
+el historial conserva el monto y el enlace a la fuente oficial.
+[Guía del SII](https://www.sii.cl/servicios_online/docs/guia_buscar_por_rol_o_direccion.pdf#page=2).
 
 El [PR #224](https://github.com/hack-cchc-2026/fojasia/pull/224) incorporó
 la descarga autorizada en `bd9d74bd75e68e7f7d0c9eba5f6b58869e35a0e6`.

@@ -339,7 +339,7 @@ class NavigationTest(unittest.TestCase):
             route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12000000,
                                 "observedAt": "2026-12-19T12:00:00Z"})
 
-        self.page.route("**/v1/cn-00/avaluo-publico", assess)
+        self.page.route("**/v1/cn-00/avaluo-publico?includeCertificate=true", assess)
         self.page.goto(self.base + "#agente")
         role = self.page.get_by_label("Rol predial")
         role.fill("12345")
@@ -392,7 +392,7 @@ class NavigationTest(unittest.TestCase):
             {"mode": "live", "status": "manual_required"},
             {"mode": "fixture", "status": "ok", "amountClp": 12000000},
         ))
-        self.page.route("**/v1/cn-00/avaluo-publico", lambda route: route.fulfill(json=next(responses)))
+        self.page.route("**/v1/cn-00/avaluo-publico?includeCertificate=true", lambda route: route.fulfill(json=next(responses)))
         self.page.goto(self.base + "#agente")
         self.page.get_by_label("Rol predial").fill("123-45")
         self.select_commune("Paine")
@@ -421,7 +421,7 @@ class NavigationTest(unittest.TestCase):
             route.fulfill(content_type="text/event-stream",
                           body="".join(f"data: {json.dumps(event)}\n\n" for event in events))
 
-        self.page.route("**/v1/cn-00/avaluo-publico", assessment)
+        self.page.route("**/v1/cn-00/avaluo-publico?includeCertificate=true", assessment)
         self.page.route("**/v1/cn-00/contribuciones-publicas", contributions)
         self.page.clock.install(time=0)
         self.page.clock.pause_at(1000)
@@ -459,7 +459,7 @@ class NavigationTest(unittest.TestCase):
         ])
 
     def test_guided_status_selects_the_cbr_by_commune(self):
-        self.page.route("**/v1/cn-00/avaluo-publico",
+        self.page.route("**/v1/cn-00/avaluo-publico?includeCertificate=true",
                         lambda route: route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 100}))
         self.page.clock.install(time=0)
         self.page.clock.pause_at(1000)
@@ -497,7 +497,7 @@ class NavigationTest(unittest.TestCase):
             requests.append(route.request.post_data_json)
             route.fulfill(json={"mode": "live", "status": "ok", "amountClp": 12345678})
 
-        self.page.route("**/v1/cn-00/avaluo-publico", assessment)
+        self.page.route("**/v1/cn-00/avaluo-publico?includeCertificate=true", assessment)
         self.page.goto(self.base + "#agente")
         expect(self.page.get_by_role("region", name="Consultar status")).to_be_visible()
         expect(self.page.locator("textarea")).to_have_count(0)
@@ -547,6 +547,7 @@ class NavigationTest(unittest.TestCase):
         requests = []
         release_form = Event()
         release_result = Event()
+        pdf = (ASSETS / "copia-sintetica.pdf").read_bytes()
         fixture_path = ASSETS.parents[1] / "institutional_lookup" / "fixtures" / "sii.html"
         fixture = self.browser.new_page(viewport={"width": 460, "height": 222})
         try:
@@ -573,7 +574,8 @@ class NavigationTest(unittest.TestCase):
                 send({"stage": "form", "preview": form_preview})
                 send({"stage": "waiting", "preview": None})
                 release_result.wait(8)
-                send({"result": {"mode": "live", "status": "ok", "amountClp": 12_345_678}})
+                send({"result": {"mode": "live", "status": "ok", "amountClp": 12_345_678},
+                      "certificate": b64encode(pdf).decode("ascii")})
 
         video_path = environ.get("FOJASIA_PLAYWRIGHT_VIDEO")
         if video_path:
@@ -602,6 +604,13 @@ class NavigationTest(unittest.TestCase):
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_have_count(0)
                 release_result.set()
                 expect(center.get_by_text("Avalúo fiscal vigente", exact=False)).to_be_visible()
+                open_pdf = sii.get_by_role("link", name="Abrir PDF del SII")
+                expect(open_pdf).to_have_attribute("href", re.compile(r"^blob:"))
+                expect(open_pdf).to_have_attribute("target", "_blank")
+                expect(sii.get_by_role("link", name="Obtener el PDF en el SII")).to_have_count(0)
+                with self.page.expect_download() as certificate_download:
+                    sii.get_by_role("link", name="Descargar PDF del SII").click()
+                self.assertEqual(certificate_download.value.path().read_bytes(), pdf)
                 expect(self.page.get_by_label("Rol predial")).to_have_value("123-45")
                 expect(video).to_have_count(0)
                 self.page.wait_for_function("() => window.vidPrueba.srcObject.getVideoTracks()[0].readyState === 'ended'")
@@ -625,7 +634,7 @@ class NavigationTest(unittest.TestCase):
                 self.assertGreater(len(payload), 1024)
                 if video_path:
                     download.save_as(Path(video_path).with_stem(Path(video_path).stem + "-descargado"))
-                self.assertEqual(requests, [("/v1/cn-00/avaluo-publico", "text/event-stream", None,
+                self.assertEqual(requests, [("/v1/cn-00/avaluo-publico?includeCertificate=true", "text/event-stream", None,
                                              {"role": "123-45", "commune": "Paine"})])
             finally:
                 release_form.set()
