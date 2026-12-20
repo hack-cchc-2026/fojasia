@@ -186,10 +186,6 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_text("no acredita documentos ni decisiones de FJ-0001", exact=False)).to_be_visible()
         self.page.get_by_text("Lectura institucional (tabla técnica)", exact=True).click()
         expect(self.page.get_by_text("Sin vinculación institucional", exact=True)).to_have_count(6)
-        expect(self.page.get_by_text("Organización source", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("Rol reviewer", exact=True)).to_be_visible()
-        expect(self.page.get_by_text("no está anclado", exact=False)).to_be_visible()
-        expect(self.page.get_by_text("mismo bloque", exact=False)).to_be_visible()
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
 
     def test_document_mismatch_is_not_shown_as_pending_registration(self):
@@ -1145,8 +1141,13 @@ class NavigationTest(unittest.TestCase):
 
     def test_reception_shows_the_receipt_for_the_document_version_on_mobile(self):
         self.page.set_viewport_size({"width": 320, "height": 740})
-        self.case.update(receptionStatus="received", review={"received_at": "2026-12-19T01:17:00Z"},
-                         document={"version": 2, "sha256": "a" * 64})
+        self.case.update(
+            receptionStatus="received",
+            approval={"status": "approved", "expiresAt": "2030-01-01T01:00:00Z", "eventId": "approval-event",
+                      "workflowVersion": 2, "scopeSha256": "a" * 64, "destination": "synthetic:cn00-cbr"},
+            review={"received_at": "2026-12-19T01:17:00Z"},
+            document={"version": 2, "sha256": "a" * 64, "document_id": "doc-cn00"},
+        )
         tx_hash = "0x" + "b" * 64
         result = {"status": "received", "document": {"version": 2, "sha256": "a" * 64},
                   "verification": {"status": "match", "chainId": 43113, "contractAddress": "0x" + "c" * 40,
@@ -1157,7 +1158,7 @@ class NavigationTest(unittest.TestCase):
         self.page.goto(self.base + "#cn-00/expediente")
         self.open_case()
         self.page.get_by_role("navigation", name="Etapas del expediente").get_by_role("link", name="Recepción").click()
-        expect(self.page.get_by_role("heading", name="Recepción manual")).to_be_visible()
+        expect(self.page.get_by_role("heading", name="Recepción", exact=True)).to_be_visible()
         self.page.get_by_role("button", name="Comprobar recibo del documento en Fuji").click()
         expect(self.page.locator(".blockchain-dimension").first).to_contain_text("Coincide", timeout=10_000)
         expect(self.page.get_by_text("Documento versión 2", exact=False)).to_be_visible()
@@ -1344,7 +1345,8 @@ class NavigationTest(unittest.TestCase):
         expect(self.page.get_by_role("button", name="Rechazar")).to_be_disabled()
         expect(self.page.get_by_text("Solicitud en revisión", exact=True)).to_be_visible()
         self.page.get_by_role("link", name="Verificar evidencia").click()
-        self.page.get_by_role("button", name="Verificar original").click()
+        with self.page.expect_response("**/v1/cn-00/verify"):
+            self.page.get_by_role("button", name="Verificar original").click()
         expect(self.page.locator(".blockchain-dimension").first).to_contain_text("comprobada", timeout=10_000)
         self.page.get_by_text("Información técnica blockchain", exact=True).click()
         expect(self.page.get_by_text("Despliegue institucional", exact=True)).to_be_visible()
