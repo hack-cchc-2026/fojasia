@@ -1304,7 +1304,9 @@
         <button class="btn primary" ${busy ? "disabled" : ""}>Verificar copia en la red de pruebas</button></form>` : "";
     const panel = trustPanel ? `<p>Resumen operativo por defecto; auditoría y blockchain técnica bajo demanda.</p>
       ${renderWeb3TrustPanel({trace, review, verification, receipt})}` : "";
-    return section("Verificar evidencia", `${panel}${verifyTools}`);
+    const verifyStatus = verification ? `<p role="status"><strong>${escape(outcomes[verification.status])}</strong></p>
+      ${verificationNote(verification) ? `<p>${escape(verificationNote(verification))}</p>` : ""}` : "";
+    return section("Verificar evidencia", `${panel}${verifyStatus}${verifyTools}`);
   }
 
   function stageLabel(item) {
@@ -2061,12 +2063,7 @@
       case 3:
         return renderApproval(approval, role);
       case 4:
-        return section("Recepción manual", hasReceipt
-          ? `<p>Versión ${escape(original.version)} · Recepción registrada el ${escape(new Date(review.received_at).toLocaleString("es-CL"))}.</p>
-             <div class="rowflex wrap gap">${button("Descargar original custodiado", "download")}
-             ${button("Comprobar recibo del documento en Fuji", "verify-reception")}</div>${renderReceiptEvidence()}`
-          : `<p>La recepción del documento de prueba requiere una aprobación de la versión vigente.</p>
-             ${button("Registrar recepción", "recepcion", dossier.receptionStatus !== "pending_reception" || role !== "gestor")}`);
+        return renderReceptionManual();
       case 5:
         return renderAgentEvidence() + renderSiiEvidence() + renderTgrLookup();
       case 6:
