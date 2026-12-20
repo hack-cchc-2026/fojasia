@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, ValidationError
 
-from .flows import CATALOG, Form, Mode, Result, lookup
+from .flows import CATALOG, LOOKUP_TIMEOUT_SECONDS, Form, Mode, Result, lookup
 
 
 class Request(Form):
@@ -113,7 +113,7 @@ def create_app() -> FastAPI:
                 task = asyncio.create_task(run())
                 try:
                     while True:
-                        event = await asyncio.wait_for(events.get(), timeout=44)
+                        event = await asyncio.wait_for(events.get(), timeout=LOOKUP_TIMEOUT_SECONDS + 3)
                         yield json.dumps(event, separators=(",", ":")) + "\n"
                         if "result" in event:
                             break

@@ -21,6 +21,7 @@ TOOLS = {
 REVIEW_PORTALS = {"tgr": TGR_URL, "sii": SII_URL, "cbr": CBR_URL}
 INITIAL_TOOLS = ("sii", "tgr", "cbr")
 REVIEW_WINDOW = timedelta(minutes=15)
+STEP_WINDOW = timedelta(seconds=95)
 RESULT_STATUS = {"ok", "not_found", "manual_required", "source_unavailable", "layout_changed", "permission_required"}
 PHASES = ("portal", "form", "waiting")
 READ_INTENT = re.compile(r"\b(?:consult\w*|verific\w*|revis\w*|obt[eé]n\w*|busc\w*|solicit\w*|descarg\w*|saca\w*)\b", re.I)
@@ -118,7 +119,7 @@ def add_property_status(state):
 
 def stale_step(state):
     return next((step for step in state["steps"] if step["status"] == "running"
-                 and now() - datetime.fromisoformat(step["startedAt"]) > timedelta(seconds=75)), None)
+                 and now() - datetime.fromisoformat(step["startedAt"]) > STEP_WINDOW), None)
 
 
 def assisted_review(step, instant):
@@ -307,7 +308,7 @@ class Workspace:
             self.previews = {key: value for key, value in self.previews.items() if value[0] > instant}
             if preview:
                 _, frames = self.previews.get(attempt, (None, {}))
-                self.previews[attempt] = (instant + timedelta(seconds=45), frames | {stage: preview})
+                self.previews[attempt] = (instant + STEP_WINDOW, frames | {stage: preview})
 
         def update(state):
             for step in state["steps"]:

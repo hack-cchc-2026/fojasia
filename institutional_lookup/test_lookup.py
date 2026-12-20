@@ -13,10 +13,26 @@ from fastapi.testclient import TestClient
 from playwright.async_api import async_playwright
 
 from .api import create_app
-from .flows import CATALOG, SII_PREVIEW, TGR_PREVIEW, Result, intercept, lookup, portal_preview
+from .flows import CATALOG, SII_PREVIEW, TGR_PREVIEW, Result, intercept, lookup, portal_preview, wait_for_outcome
 
 PARCEL = {"commune": "El Bosque", "block": 9001, "lot": 42}
 TOKEN = "test-token"
+
+
+class WaitTests(IsolatedAsyncioTestCase):
+    async def test_accepts_a_result_that_takes_more_than_nine_seconds(self):
+        elapsed = 0.0
+
+        async def sleep(interval):
+            nonlocal elapsed
+            elapsed += interval
+
+        async def check():
+            return {"amount_clp": 10} if elapsed >= 12 else None
+
+        clock = SimpleNamespace(get_running_loop=lambda: SimpleNamespace(time=lambda: elapsed), sleep=sleep)
+        with patch("institutional_lookup.flows.asyncio", clock):
+            self.assertEqual(await wait_for_outcome(check), {"amount_clp": 10})
 
 
 class ContractTests(TestCase):

@@ -247,6 +247,8 @@
       <a href="#cn-00">Volver a CN-00</a></section>`;
   }
 
+  const institutionalTimeout = 75_000;
+
   async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true, accept = "application/json"} = {}) {
     const headers = {Accept: accept};
     if (authenticated && credential) headers.Authorization = "Bearer " + credential;
@@ -402,7 +404,7 @@
 
   async function consultAssessment() {
     const response = await api(route + "/avaluo-publico", {
-      method: "POST", body: assessmentQuery, timeout: 48000, authenticated: false,
+      method: "POST", body: assessmentQuery, timeout: institutionalTimeout, authenticated: false,
       accept: "text/event-stream",
     });
     if (!response.headers.get("Content-Type")?.startsWith("text/event-stream")) {
@@ -1836,12 +1838,12 @@
       }
       if (action === "consult-tgr") {
         tgrPreview = null;
-        tgrPreview = await (await api(route + "/fuentes/tgr", {method: "POST", timeout: 48000})).json();
+        tgrPreview = await (await api(route + "/fuentes/tgr", {method: "POST", timeout: institutionalTimeout})).json();
         return;
       }
       if (action === "consult-sii-evidence") {
         siiEvidence = null;
-        siiEvidence = await (await api(route + "/fuentes/sii", {method: "POST", timeout: 48000})).json();
+        siiEvidence = await (await api(route + "/fuentes/sii", {method: "POST", timeout: institutionalTimeout})).json();
         return;
       }
       if (action === "check-agent-block") {

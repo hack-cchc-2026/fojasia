@@ -18,6 +18,8 @@ from .tgr_evidence import OFFICIAL_URL, OPERATION, TgrRead
 _FIXTURE = {"commune": "El Bosque", "block": 9001, "lot": 42}
 _CBR_FIXTURE = {"foja": 9001, "number": 42, "year": 2021}
 CBR_URL = "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"
+# Allow the reader's bounded 65-second browser session to return its result.
+LOOKUP_HTTP_TIMEOUT = 70
 MAX_CERTIFICATE_BYTES = 512 * 1024
 _Commune = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80,
                                              pattern=r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ .'-]+$")]
@@ -148,7 +150,7 @@ class PublicAssessmentCache:
 
 
 def _connect():
-    return HTTPConnection("lookup", port=8080, timeout=15)
+    return HTTPConnection("lookup", port=8080, timeout=LOOKUP_HTTP_TIMEOUT)
 
 
 def assessment_base(mode):
@@ -215,7 +217,7 @@ def fixture_lookup(token: str, *, connect=_connect):
 
 
 def _connect_live():
-    return HTTPConnection("fojasia-institutional-lookup-1", port=8080, timeout=45)
+    return HTTPConnection("fojasia-institutional-lookup-1", port=8080, timeout=LOOKUP_HTTP_TIMEOUT)
 
 
 def live_assessment(token: str, fields: dict, *, connect=_connect_live):

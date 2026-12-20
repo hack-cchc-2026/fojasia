@@ -25,7 +25,7 @@ def main():
     body = json.dumps({"mode": "live", "fields": fields}).encode()
     endpoint = f"http://127.0.0.1:8080/v1/lookups/{operation}"
     try:
-        with urlopen(Request(endpoint, data=body, headers=headers), timeout=45) as response:
+        with urlopen(Request(endpoint, data=body, headers=headers), timeout=70) as response:
             result = json.load(response)
     except HTTPError as error:
         raise SystemExit(f"El servicio rechazó la consulta (HTTP {error.code}).") from None
