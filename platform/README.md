@@ -343,6 +343,16 @@ consultan la evidencia autorizada del expediente y dejan el plan tal como está.
 Los enlaces directos al SII, TGR y CBR de Buin están en **Portales oficiales**,
 debajo del avance en **Interacción del agente**. Se abren en otra pestaña.
 
+En el diagnóstico asistido de un expediente con el predio autorizado para
+TGR, descarga el certificado desde el portal oficial y usa **Adjuntar
+certificado de TGR** en el paso debajo del SII. La API comprueba la comuna y
+el rol en el PDF y muestra **Abrir PDF de TGR** y **Descargar certificado TGR**.
+Se conserva una copia temporal de hasta 512 KiB durante cinco minutos, con
+acceso limitado a esa cuenta y expediente. El historial registra que la
+cuenta adjuntó el documento. Luego se inicia el paso del CBR si está
+pendiente y se aplican sus propios permisos de consulta. **Ya presioné
+Buscar** permite seguir cuando el portal no entrega el certificado.
+
 La vista de Playwright reconstruye el encabezado o los controles permitidos
 que se reconocen en cada página. Enmascara los campos antes de generar la
 imagen en un contexto aislado. Usa **Portal** y **Formulario** para volver a

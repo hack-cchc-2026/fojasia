@@ -121,6 +121,8 @@ def property_checks(state):
             if tool == "sii" and type(result.get("amountClp")) is int:
                 amount = f"{result['amountClp']:,}".replace(",", ".")
                 detail = f"Avalúo fiscal informado · ${amount} CLP."
+            elif tool == "tgr" and result.get("documentOrigin") == "user_upload":
+                detail = "Certificado adjuntado. Revisa la situación tributaria en el PDF."
             elif tool == "tgr" and result.get("certificateAvailable") is True:
                 detail = "Certificado de contribuciones disponible. El monto de deuda se verifica en el certificado."
             elif tool == "cbr":
@@ -396,6 +398,34 @@ class Workspace:
             if len(self.certificates) >= 8:
                 del self.certificates[next(iter(self.certificates))]
             self.certificates[(scope, attempt)] = (instant + timedelta(minutes=5), parcel, document)
+
+    def attach_tgr_certificate(self, scope, step_id, attempt, requested, parcel, document):
+        def update(state):
+            step = next((item for item in state["steps"] if item["id"] == step_id and item["tool"] == "tgr"), None)
+            if step is None:
+                raise ApiError(404, "workspace_step_missing")
+            result = step.get("result") or {}
+            uploaded = result.get("documentOrigin") == "user_upload"
+            eligible = tgr_search_pending(step) or result.get("reviewReason") == "search_confirmed" or uploaded
+            if step.get("attempt") != attempt or state.get("diagnosisParcel") != requested or not eligible:
+                raise ApiError(409, "workspace_review_changed")
+            self.store_certificate(scope, attempt, parcel, document)
+            if uploaded:
+                return None
+            step.update(status="ok", phase=None, result={
+                "status": "ok", "certificateAvailable": True, "documentOrigin": "user_upload",
+            })
+            self.event(step, "certificate_uploaded")
+            add_message(state, "agent", "TGR · Certificado adjuntado para el rol y la comuna consultados.")
+            if not any(item["status"] == "running" for item in state["steps"]):
+                cbr = next((item for item in state["steps"] if item["tool"] == "cbr" and item["status"] == "planned"), None)
+                if cbr:
+                    return self.begin(cbr, step["mode"])
+                if state.pop("initialAssessmentPending", False):
+                    add_property_status(state)
+            return None
+
+        return self.change(scope, update)
 
     def certificate(self, scope, step_id, parcel_for):
         step = next((item for item in self.snapshot(scope)["steps"] if item["id"] == step_id

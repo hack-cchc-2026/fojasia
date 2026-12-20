@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import datetime, timedelta
+from io import BytesIO
 import json
 from os import environ
 from pathlib import Path
@@ -10,12 +11,94 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from . import agent_workspace, browser_lookup, public_rag, server
 
 
+def tgr_attachment(role):
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    page[NameObject("/Resources")] = DictionaryObject({
+        NameObject("/Font"): DictionaryObject({
+            NameObject("/F1"): DictionaryObject({
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject("/Helvetica"),
+            }),
+        }),
+    })
+    stream = DecodedStreamObject()
+    stream.set_data(f"BT /F1 12 Tf 20 700 Td (Certificado de Deuda Tesoreria ROL PAINE {role}) Tj ET".encode())
+    page.replace_contents(stream)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
 @skipUnless(environ.get("FOJASIA_AGENT_WORKSPACE_TEST") == "isolated", "Requires disposable CN-00 and fixture reader")
 class WorkspacePostgresTest(TestCase):
+    def test_assisted_tgr_accepts_matching_pdf_and_resumes_cbr_once(self):
+        route = "/v1/cn-00/conversacion"
+        headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}
+        outsider = {"Authorization": "Bearer " + server.load_secret("token-profesional")}
+        parcel = {"commune": "PAINE", "block": 9001, "lot": 42}
+        assessment = {
+            "status": "ok", "mode": "live", "sourceUrl": agent_workspace.REVIEW_PORTALS["sii"],
+            "amountClp": 12_345_678, "flowVersion": "3", "observedAt": "2026-12-19T19:00:00+00:00",
+        }
+        load_secret = server.load_secret
+
+        def config(name):
+            if name == "sii-assessment-token":
+                return "isolated-test"
+            if name == "tgr-case-access.json":
+                grant = parcel | {"region": 13, "organization_id": str(server.ORG), "case_id": str(server.CASE),
+                                  "actor_id": str(server.ROLES[server.Role.APROBADOR])}
+                return json.dumps([grant])
+            if name.endswith("-case-access.json"):
+                return "[]"
+            return load_secret(name)
+
+        with patch.dict(environ, {"FOJASIA_LOOKUP_FIXTURE": "0"}), patch.object(
+            server, "load_secret", side_effect=config
+        ), patch.object(server, "authorized_case_assessment", return_value=parcel), patch.object(
+            server, "authorized_cbr_record", return_value={"foja": 1, "number": 2, "year": 2020}
+        ), patch.object(server, "assessment_with_progress", return_value=assessment), patch.object(
+            server, "tgr_with_progress", return_value={"status": "manual_required", "reviewReason": "awaiting_search"}
+        ) as tgr, patch.object(server, "cbr_with_progress", return_value={"status": "ok"}) as cbr, TestClient(
+            server.create_demo_app()
+        ) as client:
+            started = client.post(route + "/diagnostico", headers=headers, json={
+                "role": "9001-42", "commune": "Paine", "assistTgr": True, "requestId": str(uuid4()),
+            })
+            self.assertEqual(started.status_code, 200, started.text)
+            paused = client.get(route, headers=headers).json()["steps"][1]
+            path = f"{route}/pasos/{paused['id']}/certificado"
+            query = path + f"?attempt_id={paused['attempt']}"
+            pdf = tgr_attachment("104-09001-042")
+            upload_headers = headers | {"Content-Type": "application/pdf"}
+            self.assertEqual(client.post(query, content=pdf).status_code, 401)
+            self.assertEqual(client.post(query, headers=outsider | {"Content-Type": "application/pdf"}, content=pdf).status_code, 403)
+            self.assertEqual(client.post(query, headers=upload_headers, content=b"not a PDF").status_code, 422)
+            self.assertEqual(client.post(query, headers=upload_headers,
+                                         content=pdf + b" " * browser_lookup.MAX_CERTIFICATE_BYTES).status_code, 413)
+            self.assertEqual(client.post(query, headers=upload_headers, content=tgr_attachment("104-09001-043")).status_code, 422)
+            self.assertEqual(client.post(path + f"?attempt_id={uuid4()}", headers=upload_headers, content=pdf).status_code, 409)
+            cbr.assert_not_called()
+            uploaded = client.post(query, headers=upload_headers, content=pdf)
+            self.assertEqual(uploaded.status_code, 200, uploaded.text)
+            complete = client.get(route, headers=headers).json()
+            self.assertEqual([step["status"] for step in complete["steps"]], ["ok", "ok", "ok"])
+            self.assertEqual(complete["steps"][1]["result"]["documentOrigin"], "user_upload")
+            self.assertTrue(complete["steps"][1]["certificateReady"])
+            self.assertEqual(client.get(path, headers=headers).content, pdf)
+            self.assertEqual(client.get(path, headers=outsider).status_code, 404)
+            self.assertEqual(client.post(query, headers=upload_headers, content=pdf).status_code, 200)
+            tgr.assert_called_once()
+            cbr.assert_called_once()
+
     def test_requested_reads_run_in_order_and_certificate_stays_in_the_actor_session(self):
         route = "/v1/cn-00/conversacion"
         headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}

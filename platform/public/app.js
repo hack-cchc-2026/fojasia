@@ -281,9 +281,10 @@
     const headers = {Accept: accept};
     if (authenticated && credential) headers.Authorization = "Bearer " + credential;
     if (key) headers["Idempotency-Key"] = key;
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const fileBody = body instanceof Blob;
+    if (body !== undefined) headers["Content-Type"] = fileBody ? "application/pdf" : "application/json";
     const response = await fetch(path, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers, body: fileBody || body === undefined ? body : JSON.stringify(body),
       cache: "no-store", credentials: "omit", redirect: "error",
       signal: AbortSignal.timeout(timeout),
     });
@@ -961,6 +962,7 @@
     busy: "Lector ocupado", review_confirmed: "Revisión confirmada por la cuenta",
     review_expired: "Confirmación de revisión vencida",
     awaiting_search: "Esperando que presiones Buscar", search_confirmed: "Búsqueda confirmada por la cuenta",
+    certificate_uploaded: "Certificado adjuntado",
   };
   const workspaceNext = {
     manual_required: "Continúa por el canal oficial con un operador autorizado. Puedes consultar de nuevo después de la revisión.",
@@ -1031,12 +1033,12 @@
     const result = step.result;
     const handoff = santiagoPortal(result?.sourceUrl);
     if (handoff) return `<p><a href="${handoff.url}" target="_blank" rel="noopener noreferrer">${handoff.label}</a></p>`;
-    return `${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
+    return `${result?.certificateAvailable === true && result.documentOrigin !== "user_upload" ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
       ${step.tool === "tgr" && step.certificateReady ? `<div class="rowflex wrap gap">
         ${button("Abrir PDF de TGR", "conversation-open-certificate", false, step.id)}
         ${button("Descargar certificado TGR", "conversation-certificate", false, step.id)}
         </div>` : ""}
-      ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady
+      ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady && result.documentOrigin !== "user_upload"
         ? button("Obtener nueva copia TGR", "conversation-execute", false, step.id) : ""}
       ${step.tool === "cbr" && step.status === "ok" ? "<p>El índice confirmó una coincidencia para la inscripción autorizada.</p>" : ""}
       ${Number.isSafeInteger(result?.amountClp) ? `<p>${escape(currency.format(result.amountClp))} CLP · ${escape(result.period || "Período fiscal sin informar")}</p>` : ""}
@@ -1050,14 +1052,15 @@
 
   function tgrPhase(result, fallback) {
     if (tgrSearchPending(result)) return "awaiting_search";
+    if (result?.documentOrigin === "user_upload") return "certificate_uploaded";
     return result?.reviewReason === "search_confirmed" ? "search_confirmed" : fallback;
   }
 
-  function renderTgrHandoff(parcel, confirmation) {
+  function renderTgrHandoff(parcel, confirmation, instruction = "En el portal oficial, ingresa estos datos y presiona Buscar. Luego vuelve aquí para confirmarlo.") {
     const region = territorialRegions.find(item => item.code === parcel.region) ?? territorialRegions.find(item =>
       item.communes.some(commune => commune.toLocaleUpperCase("es-CL") === parcel.commune.toLocaleUpperCase("es-CL")));
     return `<p>${escape([region?.name, parcel.commune, `Rol ${parcel.role}`].filter(Boolean).join(" · "))}</p>
-      <p>En el portal oficial, ingresa estos datos y presiona <strong>Buscar</strong>. Luego vuelve aquí para confirmarlo.</p>
+      <p>${escape(instruction)}</p>
       <div class="rowflex wrap gap">
         <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">Abrir portal oficial de TGR</a>
         ${confirmation}
@@ -1065,14 +1068,25 @@
   }
 
   function caseSourceResult(item, detail, active) {
-    if (item.result?.reviewReason === "search_confirmed") return `<p>${escape(detail)}</p>`;
-    if (!tgrSearchPending(item.result) || !item.review) return agentResult(item, detail);
-    const parcel = conversationState.diagnosis.parcel;
+    const diagnosis = conversationState?.diagnosis;
+    if (item.tool !== "tgr" || !diagnosis?.assistTgr) return agentResult(item, detail);
+    const pending = tgrSearchPending(item.result) && item.review;
+    const confirmed = item.result?.reviewReason === "search_confirmed";
+    const expiredCopy = item.result?.documentOrigin === "user_upload" && !item.certificateReady;
+    if (!pending && !confirmed && !expiredCopy) return agentResult(item, detail);
+    const upload = `<form id="tgr-certificate-form" data-step="${escape(item.id)}" data-attempt="${escape(item.attempt)}">
+      <label class="field"><span>PDF del certificado de TGR</span>
+        <input name="certificate" type="file" accept=".pdf,application/pdf" required ${busy || active ? "disabled" : ""}>
+      </label>
+      <button class="btn primary" type="submit" ${busy || active ? "disabled" : ""}>Adjuntar certificado de TGR</button>
+    </form>`;
+    if (!pending) return `<p>${escape(expiredCopy ? "La copia temporal venció. Puedes adjuntar nuevamente el PDF." : detail)}</p>${upload}`;
     const {attemptId, expired} = item.review;
-    const confirmation = expired
-      ? button("Iniciar nueva consulta", "conversation-execute", active, item.id, attemptId)
+    const confirmation = expired ? button("Iniciar nueva consulta", "conversation-execute", active, item.id, attemptId)
       : button("Ya presioné Buscar", "conversation-confirm_review", active, item.id, attemptId);
-    return renderTgrHandoff({commune: parcel.commune, role: `${parcel.block}-${parcel.lot}`}, confirmation);
+    const {commune, block, lot, region} = diagnosis.parcel;
+    return renderTgrHandoff({commune, role: `${block}-${lot}`, region}, confirmation,
+                            "Pulsa Buscar en el portal oficial y descarga el certificado. Luego adjunta el PDF aquí.") + upload;
   }
 
   function hasBrowserTraversal(view) {
@@ -1827,6 +1841,9 @@
 
   function explain(error) {
     if (error.code === "workspace_certificate_unavailable") return "La copia temporal del certificado venció. Puedes obtener una nueva desde el plan.";
+    if (error.code === "invalid_tgr_pdf") return "Adjunta un PDF legible del certificado de TGR.";
+    if (error.code === "tgr_pdf_too_large") return "El certificado supera el límite de 512 KB.";
+    if (error.code === "tgr_pdf_parcel_unverified") return "El PDF no permite verificar la comuna y el rol consultados.";
     if (error.code === "workspace_review_expired") return "La confirmación venció. Puedes iniciar una nueva consulta desde el plan.";
     if (error.code === "workspace_review_changed") return "El intento cambió. Revisa el estado actualizado en el plan.";
     if (error.code === "workspace_review_required") return "Confirma la revisión del intento actual antes de consultar de nuevo.";
@@ -2122,6 +2139,17 @@
     if (busy) return;
     const form = event.target;
     const fields = new FormData(form);
+    if (form.id === "tgr-certificate-form") {
+      const {step, attempt} = form.dataset;
+      const document = fields.get("certificate");
+      if (!document?.size) return;
+      void perform(async () => {
+        conversationState = await (await api(`${route}/conversacion/pasos/${step}/certificado?attempt_id=${attempt}`, {
+          method: "POST", body: document,
+        })).json();
+      });
+      return;
+    }
     if (form.id === "assessment-form") {
       const parcel = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
       consultPropertyStatus(parcel, String(fields.get("region")));

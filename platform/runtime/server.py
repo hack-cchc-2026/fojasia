@@ -14,7 +14,7 @@ from time import sleep
 from typing import Literal
 from uuid import UUID, uuid5
 
-from fastapi import BackgroundTasks, Depends, Header
+from fastapi import BackgroundTasks, Depends, Header, Request
 from fastapi.responses import Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import psycopg
@@ -30,7 +30,7 @@ from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
 from .agent_workspace import Workspace, asks_property_status, cbr_handoff, tools_for
-from .browser_lookup import (AssessmentQuery, PublicParcelCache, assessment_with_progress, authorized_case_assessment,
+from .browser_lookup import (MAX_CERTIFICATE_BYTES, AssessmentQuery, PublicParcelCache, assessment_with_progress, authorized_case_assessment,
                              authorized_cbr_record, authorized_parcel, authorized_tgr_parcel, cbr_with_progress,
                              fixture_assessment_progress, fixture_cbr_progress, fixture_lookup,
                              fixture_tgr_progress, live_assessment,
@@ -50,7 +50,7 @@ from .participant_ops import (
 from .public_rag import build_public_rag
 from .rag_retrieval import retrieve_document
 from .reception import reception_state
-from .tgr_evidence import OFFICIAL_URL as TGR_URL, with_tgr_evidence
+from .tgr_evidence import OFFICIAL_URL as TGR_URL, matches_uploaded_certificate, with_tgr_evidence
 from .workflow_plan import check_execution_tool
 from .workspace_access import TOKEN_PATTERN, WorkspaceAccess, WorkspaceIdentity
 
@@ -654,6 +654,43 @@ def create_demo_app():
         return Response(document, media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="{filename}"',
                                  "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.post("/v1/cn-00/conversacion/pasos/{step_id}/certificado")
+    async def attach_conversation_certificate(step_id: UUID, attempt_id: UUID, request: Request,
+                                              background: BackgroundTasks, response: Response,
+                                              actor: Principal = Depends(principal)):
+        def authorized_attachment():
+            case, scope = authorized_conversation(actor)
+            diagnosis = conversation.snapshot(scope)["diagnosis"]
+            requested = diagnosis["parcel"] if diagnosis and diagnosis["assistTgr"] else None
+            parcel = diagnosis_grant(case, actor, "tgr", requested) if requested else None
+            if parcel is None:
+                raise ApiError(403, "tgr_parcel_forbidden")
+            return scope, requested, parcel
+
+        scope, requested, parcel = await asyncio.to_thread(authorized_attachment)
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/pdf":
+            raise ApiError(415, "invalid_tgr_pdf")
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > MAX_CERTIFICATE_BYTES:
+                raise ApiError(413, "tgr_pdf_too_large")
+            raw.extend(chunk)
+        document = bytes(raw)
+        try:
+            matches = await asyncio.to_thread(matches_uploaded_certificate, document, parcel)
+        except ValueError:
+            raise ApiError(422, "invalid_tgr_pdf") from None
+        if not matches:
+            raise ApiError(422, "tgr_pdf_parcel_unverified")
+        if await asyncio.to_thread(authorized_attachment) != (scope, requested, parcel):
+            raise ApiError(409, "workspace_review_changed")
+        scheduled = await asyncio.to_thread(conversation.attach_tgr_certificate, scope, str(step_id), str(attempt_id),
+                                            requested, parcel, document)
+        if scheduled:
+            background.add_task(run_conversation_steps, actor, scope, scheduled)
+        response.headers["Cache-Control"] = "no-store"
+        return await asyncio.to_thread(conversation.snapshot, scope)
 
     @app.post("/v1/cn-00/fuentes/tgr")
     def read_case_tgr(response: Response, actor: Principal = Depends(principal)):
