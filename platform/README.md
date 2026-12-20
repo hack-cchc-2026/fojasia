@@ -190,6 +190,15 @@ del certificado, o deriva al portal oficial cuando TGR pide verificación.
 El resultado público contiene el estado de la consulta y la referencia a
 la fuente. El certificado del expediente se obtiene por su canal autorizado.
 
+El [PR #248](https://github.com/hack-cchc-2026/fojasia/pull/248) quedó
+publicado en Hetzner en `b09d0aa0d6deed8c900da0c6beed149bee77c9b4`.
+Lima verificó el caso ficticio de certificado disponible con respuesta
+pública limitada al estado. Chromium confirmó en producción que el
+formulario reutiliza los tres campos y muestra «Revisión asistida» cuando
+TGR pide una verificación interactiva.
+[Validación en #93](https://github.com/hack-cchc-2026/fojasia/issues/93#issuecomment-7877572756) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50559955260).
+
 ## Ensayar el servicio integrado
 
 ```sh
