@@ -45,7 +45,8 @@ svg[aria-hidden]{pointer-events:none;display:inline-block;vertical-align:middle}
 /* header */
 #app > header{position:sticky;top:0;z-index:40;background:var(--surface);border-bottom:2px solid var(--accent);padding-top:env(safe-area-inset-top)}
 .brand-link{display:inline-flex;align-items:center;flex:none;color:var(--navy);text-decoration:none}
-.brand-link .sub{font-size:.65rem;letter-spacing:.26em;text-transform:uppercase}
+.brand-link h1{margin:0}
+.brand-logo{display:block;width:11rem;max-width:100%;height:auto}
 .product-menu{display:flex;flex-wrap:wrap;gap:.25rem;align-items:center}
 .product-menu a{display:flex;align-items:center;min-height:44px;padding:.35rem .75rem;border-radius:var(--r-md);color:var(--navy);font-size:.9rem;font-weight:600;text-decoration:none}
 .product-menu a:hover{background:var(--hover)}
@@ -160,6 +161,7 @@ main{max-width:80rem;margin:auto;padding:1.5rem 1rem calc(2rem + env(safe-area-i
 }
 @media(max-width:760px){
   .app-header{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand qr" "workspace qr" "menu menu";column-gap:.75rem}
+  .brand-logo{width:8rem}
   .workspace-actions{justify-content:flex-start;max-width:none}
   .demo-qr canvas:not([hidden]){width:74px;height:74px}
   .landing-hero{grid-template-columns:minmax(0,1fr)}
