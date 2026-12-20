@@ -84,6 +84,12 @@ La API conservó su contenedor durante la actualización.
 [Validación en #81](https://github.com/hack-cchc-2026/fojasia/issues/81#issuecomment-7877181834) ·
 [CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50557324235).
 
+El [PR #244](https://github.com/hack-cchc-2026/fojasia/pull/244) publicó el
+favicon de techo azul y rojo en la revisión `f5aae94fe80d33d57139fd394f1142dfc92f77fa`.
+La portada declara el PNG de 64 × 64 px y Hetzner sirve los bytes originales
+con el tipo `image/png`. [Validación en #81](https://github.com/hack-cchc-2026/fojasia/issues/81#issuecomment-7877337882) ·
+[CD](https://github.com/hack-cchc-2026/fojasia/actions/runs/50558362592).
+
 **Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
 etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
@@ -167,6 +173,13 @@ comunas de su jurisdicción. En La Florida, ofrece primero el enlace de
 [jurisdicción] para verificar el límite de Diego Portales. Buin y Paine
 siguen con su conservador. En Santiago, la inscripción queda pendiente
 de revisión en el portal oficial.
+
+El [PR #246](https://github.com/hack-cchc-2026/fojasia/pull/246) quedó
+publicado en Hetzner con frontend y API en `b81dee63e6b8df46011d37368529ee0d10c7d055`.
+Chromium comprobó los enlaces para Providencia, Paine y La Florida con
+respuestas ficticias. Lima verificó el diagnóstico autorizado y su paso
+asistido. [Validación en #93](https://github.com/hack-cchc-2026/fojasia/issues/93#issuecomment-7877416818) ·
+[CD](https://github.com/hack-cchc-2026/fojasia/actions/runs/50558910910).
 
 [CBR de Santiago]: https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad
 [jurisdicción]: https://www.conservador.cl/informacion/acerca/jurisdiccion

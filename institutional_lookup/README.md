@@ -189,3 +189,10 @@ Las consultas esperan hasta 14 segundos por una acción de navegador y hasta
 segundos. El lector conserva un solo turno simultáneo y el flujo verifica el
 resultado antes de avanzar a la siguiente fuente. Los controles interactivos
 de los portales se derivan a revisión asistida.
+
+El [PR #245](https://github.com/hack-cchc-2026/fojasia/pull/245) publicó estos
+límites en la API, el frontend y el lector en `4c892d8bb5cc04aaaca9a758d056d981563262dd`.
+Hetzner verificó las vistas de SII, TGR y CBR y la entrega privada del PDF
+con portales ficticios. El lector quedó saludable y en su red privada.
+[Validación en #157](https://github.com/hack-cchc-2026/fojasia/issues/157#issuecomment-7877376847) ·
+[CD](https://github.com/hack-cchc-2026/fojasia/actions/runs/50558598649).
