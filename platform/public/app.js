@@ -1752,12 +1752,12 @@
   }
 
   function publicPlanSource(tool, title, result, navigation) {
-    const status = workspaceLabels[result?.status ?? navigation?.phase] ?? "Consulta pendiente";
+    const status = workspaceLabels[tgrPhase(result, result?.status ?? navigation?.phase)] ?? "Consulta pendiente";
     const stages = navigation?.stages ?? [];
     return `<li><strong>${title}</strong><p>${escape(status)}</p>
       ${stages.length ? `<ul>${stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}
-      ${navigation && !navigation.running && stages.length
-        ? button(`Ver recorrido de ${tool.toUpperCase()}`, "public-browser-tool", false, tool) : ""}</li>`;
+      ${result && (stages.length || result.status === "manual_required")
+        ? button(`Ver ${hasBrowserImages(navigation) ? "recorrido" : "estado"} de ${tool.toUpperCase()}`, "browser-entry", false, tool) : ""}</li>`;
   }
 
   function updatePublicPlan() {
@@ -1771,7 +1771,7 @@
     const registry = publicRegistry
       ? `<strong>${publicRegistry.label}</strong>`
       : "<strong>Conservador de Bienes Raíces</strong>";
-    const registryDetail = santiagoPortal(publicRegistry?.url)
+    const registryDetail = tgrSearchPending(contribution) ? "Pendiente de que confirmes la búsqueda en TGR." : santiagoPortal(publicRegistry?.url)
       ? `<a href="${publicRegistry.url}" target="_blank" rel="noopener noreferrer">Revisar en el portal oficial</a>`
       : publicRegistry ? "Requiere un predio vinculado al expediente."
       : "Verifica qué conservador corresponde a la comuna.";
