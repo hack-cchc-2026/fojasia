@@ -18,6 +18,27 @@ TOOLS = {
     "sii": {"title": "Consultar avalúo fiscal", "institution": "SII", "operation": "assessment"},
     "cbr": {"title": "Consultar índice de propiedad", "institution": "CBR de Buin", "operation": "property-index"},
 }
+SANTIAGO_CBR_NAME = "CBR de Santiago"
+SANTIAGO_CBR_URL = "https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad"
+# https://www.conservador.cl/informacion/acerca/jurisdiccion
+SANTIAGO_COMMUNES = frozenset({
+    "CERRILLOS", "CERRO NAVIA", "COLINA", "CONCHALÍ", "ESTACIÓN CENTRAL",
+    "HUECHURABA", "INDEPENDENCIA", "LA REINA", "LAMPA", "LAS CONDES",
+    "LO BARNECHEA", "LO PRADO", "MACUL", "MAIPÚ", "ÑUÑOA", "PEÑALOLÉN",
+    "PROVIDENCIA", "PUDAHUEL", "QUILICURA", "QUINTA NORMAL", "RECOLETA",
+    "RENCA", "SANTIAGO", "TIL-TIL", "TILTIL", "VITACURA",
+})
+SANTIAGO_JURISDICTION = "https://www.conservador.cl/informacion/acerca/jurisdiccion"
+
+
+def cbr_handoff(commune):
+    if commune in SANTIAGO_COMMUNES:
+        return SANTIAGO_CBR_URL
+    if commune == "LA FLORIDA":
+        return SANTIAGO_JURISDICTION
+    return None
+
+
 REVIEW_PORTALS = {"tgr": TGR_URL, "sii": SII_URL, "cbr": CBR_URL}
 INITIAL_TOOLS = ("sii", "tgr", "cbr")
 REVIEW_WINDOW = timedelta(minutes=15)
@@ -103,12 +124,19 @@ def property_checks(state):
                 detail = "El índice registró una coincidencia. La vigencia del dominio se verifica con el certificado del Conservador."
             else:
                 detail = "Lectura registrada. El antecedente sigue por confirmar."
+        elif tool == "cbr" and result.get("sourceUrl") == SANTIAGO_JURISDICTION:
+            detail = "La jurisdicción de La Florida depende de la ubicación respecto de Diego Portales. Verifica qué conservador corresponde."
+        elif tool == "cbr" and result.get("sourceUrl") == SANTIAGO_CBR_URL:
+            detail = "Continúa en el índice oficial del Conservador de Santiago para verificar la inscripción."
         elif status == "permission_required" and tool == "cbr":
-            detail = "Faltan foja, número y año de una inscripción vinculada al expediente y a la cuenta."
+            detail = ("Faltan foja, número y año de una inscripción vinculada al expediente y a la cuenta."
+                      if step.get("institution") == TOOLS["cbr"]["institution"]
+                      else "Verifica el conservador competente para la comuna del predio.")
         else:
             detail = statuses.get(status, "Antecedente por consultar.")
         checks.append({"tool": tool, "status": status or "planned", "detail": detail,
-                       "mode": step.get("mode"), "observedAt": result.get("observedAt")})
+                       "mode": step.get("mode"), "observedAt": result.get("observedAt"),
+                       "sourceUrl": result.get("sourceUrl"), "institution": step.get("institution")})
     return checks
 
 
@@ -122,7 +150,7 @@ def stale_step(state):
 
 
 def assisted_review(step, instant):
-    if step["status"] != "manual_required":
+    if step["status"] != "manual_required" or step["institution"] == SANTIAGO_CBR_NAME:
         return None
     expires_at = datetime.fromisoformat(step["events"][-1]["at"]) + REVIEW_WINDOW
     return {
@@ -219,7 +247,14 @@ class Workspace:
                         if previous:
                             previous["status"] = previous.pop("previousStatus")
                         else:
-                            state["steps"].append({"id": str(uuid4()), "tool": tool, **TOOLS[tool], "status": "planned",
+                            metadata = TOOLS[tool]
+                            if tool == "cbr" and diagnosis_parcel is not None and execute_mode == "live":
+                                commune = diagnosis_parcel["commune"]
+                                if cbr_handoff(commune):
+                                    metadata = metadata | {"institution": SANTIAGO_CBR_NAME}
+                                elif commune not in {"BUIN", "PAINE"}:
+                                    metadata = metadata | {"institution": "Conservador de Bienes Raíces"}
+                            state["steps"].append({"id": str(uuid4()), "tool": tool, **metadata, "status": "planned",
                                                    "phase": None, "result": None, "events": []})
                         changed = True
                 if changed:
@@ -358,6 +393,8 @@ class Workspace:
                         "permission_required": "Faltan los datos autorizados de este trámite en el expediente.",
                         "not_found": "La fuente informó que no encontró una coincidencia con los antecedentes consultados.",
                     }.get(status, "La fuente no entregó una respuesta que se pudiera confirmar.")
+                    if step["institution"] == SANTIAGO_CBR_NAME:
+                        outcome = "Continúa en el portal oficial para verificar la jurisdicción o consultar el índice."
                     add_message(state, "agent", f"{step['institution']} · {outcome}")
                     for index, step_id in enumerate(remaining):
                         queued = next((item for item in state["steps"] if item["id"] == step_id

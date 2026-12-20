@@ -28,7 +28,7 @@ from fojasia_api.storage import PrivateStore
 from property_tracking.api import install_routes as install_tracking_routes
 from property_tracking.source import SimulatedValuations
 from property_tracking.store import TrackingStore, run_scheduler
-from .agent_workspace import Workspace, asks_property_status, tools_for
+from .agent_workspace import Workspace, asks_property_status, cbr_handoff, tools_for
 from .browser_lookup import (AssessmentQuery, PublicAssessmentCache, assessment_with_progress, authorized_case_assessment,
                              authorized_cbr_record, authorized_parcel, authorized_tgr_parcel, cbr_with_progress,
                              fixture_assessment_progress, fixture_cbr_progress, fixture_lookup,
@@ -533,6 +533,9 @@ def create_demo_app():
 
         try:
             case, _ = authorized_conversation(actor)
+            if tool == "cbr" and requested and not browser_enabled:
+                if source := cbr_handoff(requested["commune"]):
+                    return {"status": "manual_required", "sourceUrl": source}
             parcel = {} if browser_enabled else diagnosis_grant(case, actor, tool, requested)
             if parcel is None:
                 return {"status": "permission_required"}

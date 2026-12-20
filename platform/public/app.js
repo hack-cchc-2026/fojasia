@@ -135,7 +135,30 @@
     sii: {label: "SII · Avalúo fiscal", url: "https://www2.sii.cl/vicana/Menu/ConsultarAntecedentesSC"},
     tgr: {label: "TGR · Certificado de contribuciones", url: "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"},
     cbr: {label: "CBR Buin–Paine · Índice de propiedad", url: "https://www.cbrbuin.cl/solicitudes/indices/indices_propiedad.php"},
+    cbrSantiago: {label: "CBR de Santiago · Índice de propiedad",
+      url: "https://www.conservador.cl/consultas-en-linea/indices/indice-del-registro-de-propiedad"},
   };
+  const santiagoJurisdiction = {label: "CBR de Santiago · Verificar jurisdicción",
+    url: "https://www.conservador.cl/informacion/acerca/jurisdiccion"};
+  const santiagoCommunes = new Set([
+    "CERRILLOS", "CERRO NAVIA", "COLINA", "CONCHALÍ", "ESTACIÓN CENTRAL", "HUECHURABA",
+    "INDEPENDENCIA", "LA REINA", "LAMPA", "LAS CONDES", "LO BARNECHEA", "LO PRADO",
+    "MACUL", "MAIPÚ", "ÑUÑOA", "PEÑALOLÉN", "PROVIDENCIA", "PUDAHUEL", "QUILICURA",
+    "QUINTA NORMAL", "RECOLETA", "RENCA", "SANTIAGO", "TIL-TIL", "TILTIL", "VITACURA",
+  ]);
+
+  function santiagoPortal(url) {
+    if (url === officialPortals.cbrSantiago.url) return officialPortals.cbrSantiago;
+    return url === santiagoJurisdiction.url ? santiagoJurisdiction : null;
+  }
+
+  function propertyRegistry(region, commune) {
+    const name = commune.toUpperCase();
+    if (region !== "13") return null;
+    if (name === "BUIN" || name === "PAINE") return officialPortals.cbr;
+    if (name === "LA FLORIDA") return santiagoJurisdiction;
+    return santiagoCommunes.has(name) ? officialPortals.cbrSantiago : null;
+  }
   const productMenu = [["agente", "Agente"], ["mis-propiedades", "Propiedades"], ["cero-reparo", "Cero Reparo"], ["llaves", "Llaves"]];
   const sampleDocuments = [
     ["Dominio vigente", "Conservador de Bienes Raíces", "Acredita quién figura como titular de la inscripción."],
@@ -190,6 +213,7 @@
   let credential = sessionStorage.getItem(workspaceSessionKey) || "";
   let caseRole = "";
   let assessmentQuery = null;
+  let publicRegistry = null;
   let assessment = null;
   let assessmentNavigation = null;
   let browserSelection = null;
@@ -442,9 +466,10 @@
     }
   }
 
-  function consultPropertyStatus(parcel) {
+  function consultPropertyStatus(parcel, region) {
     Object.assign(publicParcel, parcel);
     assessmentQuery = parcel;
+    publicRegistry = propertyRegistry(region, parcel.commune);
     assessment = null;
     assessmentNavigation = null;
     browserSelection = null;
@@ -923,7 +948,6 @@
   };
   const institutionalTitles = {
     tgr: "TGR · Consultar certificado de contribuciones",
-    cbr: "CBR Buin–Paine · Consultar índice de propiedad",
   };
   const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
   const browserPreviewSize = {width: 920, height: 444};
@@ -974,6 +998,8 @@
   function agentResult(step) {
     if (!step) return "";
     const result = step.result;
+    const handoff = santiagoPortal(result?.sourceUrl);
+    if (handoff) return `<p><a href="${handoff.url}" target="_blank" rel="noopener noreferrer">${handoff.label}</a></p>`;
     return `${result?.certificateAvailable === true ? "<p>El portal confirmó la disponibilidad del certificado.</p>" : ""}
       ${step.certificateReady ? button("Descargar certificado TGR", "conversation-certificate", false, step.id) : ""}
       ${step.tool === "tgr" && step.status === "ok" && !step.certificateReady
@@ -1005,7 +1031,8 @@
       (step?.phase && conversationState.preview ? {[step.phase]: conversationState.preview} : {});
     return {
       run: step?.attempt ?? step?.id, frames,
-      portal: step ? officialPortals[step.tool] : null,
+      portal: step && step.institution !== "Conservador de Bienes Raíces"
+        ? santiagoPortal(step.result?.sourceUrl) ?? officialPortals[step.tool] : null,
       title: step ? `${step.institution} · ${step.title}` : "",
       phase: step?.phase ?? step?.status, simulation: step?.mode === "fixture",
       stages: step?.events.filter(event => !event.at || event.at >= step.startedAt).map(event => event.stage) ?? [],
@@ -1086,8 +1113,15 @@
     const sii = assessmentNavigation ? `<li><strong>Avalúo fiscal · SII</strong>
       <p>${escape(state)}</p>
       ${assessmentNavigation.stages.length ? `<ul>${assessmentNavigation.stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}</li>` : "";
-    const pending = ["tgr", "cbr"].map(tool => `<li><strong>${institutionalTitles[tool]}</strong>
-      <p>Requiere un predio vinculado al expediente.</p></li>`).join("");
+    const registry = publicRegistry
+      ? `<strong>${publicRegistry.label}</strong>`
+      : "<strong>Conservador de Bienes Raíces</strong>";
+    const registryDetail = santiagoPortal(publicRegistry?.url)
+      ? `<a href="${publicRegistry.url}" target="_blank" rel="noopener noreferrer">Revisar en el portal oficial</a>`
+      : publicRegistry ? "Requiere un predio vinculado al expediente."
+      : "Verifica qué conservador corresponde a la comuna.";
+    const pending = `<li><strong>${institutionalTitles.tgr}</strong>
+      <p>Requiere un predio vinculado al expediente.</p></li><li>${registry}<p>${registryDetail}</p></li>`;
     app.querySelector("#conversation-plan").innerHTML = sii ? `<ol class="timeline-list">${sii}${pending}</ol>`
       : "<p>Aquí verás el avance de SII, TGR y CBR.</p>";
   }
@@ -1218,8 +1252,11 @@
 
   function renderInitialAssessment(checks) {
     return `<ul aria-label="Antecedentes iniciales">${checks.map(check => {
-      const portal = officialPortals[check.tool];
-      return `<li><p><a href="${portal.url}" target="_blank" rel="noopener noreferrer">${portal.label}</a>
+      const portal = santiagoPortal(check.sourceUrl) ?? (
+        check.tool === "cbr" && check.institution === "Conservador de Bienes Raíces" ? null : officialPortals[check.tool]
+      );
+      return `<li><p>${portal ? `<a href="${portal.url}" target="_blank" rel="noopener noreferrer">${portal.label}</a>`
+        : "Conservador de Bienes Raíces"}
         ${check.mode === "fixture" ? " · Simulación" : ""}
         ${check.observedAt ? ` · ${escape(eventDate.format(new Date(check.observedAt)))}` : ""}</p>
         <p>${escape(check.detail)}</p></li>`;
@@ -1232,7 +1269,13 @@
     if (diagnosis?.checks.some(check => check.status === "running")) return "";
     const checks = diagnosis?.checks ?? [
       {tool: "tgr", detail: "Certificado de contribuciones pendiente. Requiere un expediente autorizado."},
-      {tool: "cbr", detail: "Índice registral pendiente. Requiere foja, número y año vinculados al expediente."},
+      {tool: "cbr", institution: publicRegistry?.label ?? "Conservador de Bienes Raíces",
+        sourceUrl: publicRegistry?.url, detail: publicRegistry === santiagoJurisdiction
+          ? "La jurisdicción de La Florida depende de la ubicación respecto de Diego Portales."
+          : publicRegistry === officialPortals.cbrSantiago
+            ? "Continúa en el índice oficial del Conservador de Santiago para verificar la inscripción."
+            : publicRegistry ? "Índice registral pendiente. Requiere foja, número y año vinculados al expediente."
+            : "Verifica qué conservador corresponde a la comuna."},
     ];
     const sii = diagnosis ? checks.find(check => check.tool === "sii") : assessment;
     const tgr = checks.find(check => check.tool === "tgr");
@@ -1255,6 +1298,8 @@
   function conversationStepControls(item, active) {
     const discard = button("Descartar paso", "conversation-reject", false, item.id, item.review?.attemptId);
     if (item.status === "manual_required") {
+      const handoff = santiagoPortal(item.result?.sourceUrl);
+      if (handoff) return `<p><a href="${handoff.url}" target="_blank" rel="noopener noreferrer">${handoff.label}</a></p>`;
       const review = item.review;
       if (!review) return "";
       const portal = officialPortals[item.tool]?.url === review.sourceUrl
@@ -1877,7 +1922,7 @@
     const fields = new FormData(form);
     if (form.id === "assessment-form") {
       const parcel = {role: String(fields.get("role")).trim(), commune: String(fields.get("commune")).trim()};
-      consultPropertyStatus(parcel);
+      consultPropertyStatus(parcel, String(fields.get("region")));
       return;
     }
     if (form.id === "case-role-form") {
