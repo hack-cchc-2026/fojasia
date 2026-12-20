@@ -142,10 +142,12 @@ class PublicParcelCache:
         self.slot = Lock()
         self.entries = {}
 
-    def lookup(self, parcel, progress=None):
+    def lookup(self, parcel, progress=None, *, read_once=None):
         if not self.slot.acquire(blocking=False):
             return {"mode": "live", "status": "busy", "sourceUrl": self.source_url}
         try:
+            if read_once is not None:
+                return read_once(parcel, progress)
             now = self.clock()
             self.entries = {key: value for key, value in self.entries.items() if value[0] > now}
             key = (parcel.get("region"), parcel["commune"], parcel["block"], parcel["lot"], parcel.get("prepare_only", False))
@@ -297,7 +299,7 @@ def _lookup_with_progress(operation, token, parcel, progress, *, mode, connect, 
                 "Content-Type": "application/json",
             })
             response = connection.getresponse()
-            if response.status == 404:
+            if response.status == 404 or (response.status == 422 and parcel.get("view_only") is True):
                 return None
             if response.status == 403 and assisted_if_disabled:
                 detail = json.loads(response.read(4096))
@@ -381,7 +383,7 @@ def cbr_with_progress(token, record, progress, *, mode="live", connect=_connect_
 
 def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live, certificate=False):
     if not certificate:
-        parcel = {key: value for key, value in parcel.items() if key != "certificate_use"}
+        parcel = {key: value for key, value in parcel.items() if key not in {"certificate_use", "view_only"}}
     result = _lookup_with_progress("sii/assessment", token, parcel, progress, mode=mode, connect=connect,
                                    parse_result=parse_assessment,
                                    unavailable=assessment_base(mode) | {"status": "source_unavailable"},

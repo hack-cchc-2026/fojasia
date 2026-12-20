@@ -37,16 +37,23 @@ document.querySelector('#Rol').onclick = () => {
       <td>09001-000${lot}</td><td>Ficticia</td><td>Habitacional</td><td>$ 12.345.678</td></tr>
     <tr><td><input type="checkbox" aria-label="Seleccionar otro predio"></td><td>EL BOSQUE</td>
       <td>09001-00100</td><td>Ficticia</td><td>Habitacional</td><td>$ 20.000.000</td></tr></tbody></table>
+    <button type="button" id="view">Ver certificado / antecedentes</button>
     <button type="button" id="download">Descargar certificado / antecedentes</button>`;
-  results.querySelector('#download').onclick = () => {
+  const certificate = async () => {
     const selected = results.querySelectorAll('tbody input:checked');
     if (selected.length !== 1 || selected[0].getAttribute('aria-label') !== 'Seleccionar predio solicitado' || lot === '44') {
       return;
     }
-    const payload = lot === '45' ? 'Contenido de prueba que no es PDF' : Uint8Array.from(
-      atob('JVBERi0xLjQKJSBGT0pBU0lBLVNZTlRIRVRJQwoxIDAgb2JqCjw8IC9UeXBlIC9DYXRhbG9nIC9QYWdlcyAyIDAgUiA+PgplbmRvYmoKMiAwIG9iago8PCAvVHlwZSAvUGFnZXMgL0tpZHMgWzMgMCBSXSAvQ291bnQgMSA+PgplbmRvYmoKMyAwIG9iago8PCAvVHlwZSAvUGFnZSAvUGFyZW50IDIgMCBSIC9NZWRpYUJveCBbMCAwIDYxMiA3OTJdIC9SZXNvdXJjZXMgPDwgL0ZvbnQgPDwgL0YxIDUgMCBSID4+ID4+IC9Db250ZW50cyA0IDAgUiA+PgplbmRvYmoKNCAwIG9iago8PCAvTGVuZ3RoIDY4ID4+CnN0cmVhbQpCVCAvRjEgMTIgVGYgNTAgNzMwIFRkIChGT0pBU0lBIFNZTlRIRVRJQyBQUkUgLSBOTyBSRUFMIERBVEEpIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAyOSAwMDAwMCBuIAowMDAwMDAwMDc4IDAwMDAwIG4gCjAwMDAwMDAxMzUgMDAwMDAgbiAKMDAwMDAwMDI2MSAwMDAwMCBuIAowMDAwMDAwMzc4IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDQ4CiUlRU9GCg=='),
-      value => value.charCodeAt(0)
-    );
+    const response = await fetch('/app/vicana/v1/cert-avaluo-fiscal/obtener/simple', {
+      method: 'POST', body: new URLSearchParams({lot})
+    });
+    return response.ok ? response.text() : null;
+  };
+  results.querySelector('#view').onclick = certificate;
+  results.querySelector('#download').onclick = async () => {
+    const data = await certificate();
+    if (!data) return;
+    const payload = Uint8Array.from(atob(data), value => value.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([payload], {type: lot === '45' ? 'text/plain' : 'application/pdf'}));
     Object.assign(document.createElement('a'), {href: url, download: 'avaluo-ficticio.pdf'}).click();
   };

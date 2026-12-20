@@ -217,6 +217,7 @@
   let assessment = null;
   let assessmentNavigation = null;
   let assessmentPdf = null;
+  let publicAssessmentPdfUrl = null;
   let contributionNavigation = null;
   let contribution = null;
   const browserSelections = new Map();
@@ -425,13 +426,31 @@
     return `<div class="assessment-result">
         ${assessment.status === "ok" ? `<p><strong>Avalúo fiscal vigente · ${currency.format(assessment.amountClp)} CLP</strong></p>`
           : `<p>${status[assessment.status] ?? status.source_unavailable}</p>`}
-        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">${assessment.status === "ok" ? "Obtener el PDF en el SII" : "Fuente oficial · SII"}</a>
+        <p><a href="${officialPortals.sii.url}" target="_blank" rel="noreferrer">${assessment.status === "ok" && !publicAssessmentPdfUrl ? "Obtener el PDF en el SII" : "Fuente oficial · SII"}</a>
           ${assessment.observedAt ? ` · ${eventDate.format(new Date(assessment.observedAt))}` : ""}</p>
-        ${assessment.status === "ok" ? '<a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>' : ""}
+        ${assessment.status === "ok" ? `<div class="rowflex wrap gap">
+          ${publicAssessmentPdfUrl ? `
+            <a class="btn primary" href="${escape(publicAssessmentPdfUrl)}" target="_blank" rel="noopener noreferrer">Abrir PDF del SII</a>
+            <a class="btn secondary" href="${escape(publicAssessmentPdfUrl)}" download="certificado-avaluo-sii.pdf">Descargar PDF del SII</a>
+          ` : ""}
+          <a class="btn secondary" href="#cero-reparo">Ver avalúo en Cero Reparo</a>
+        </div>` : ""}
       </div>`;
   }
 
-  async function consultPublicSource(endpoint, body, navigation) {
+  function receivePublicAssessmentPdf(certificate) {
+    if (typeof certificate !== "string" || certificate.length > 699_052) return;
+    try {
+      const contents = atob(certificate);
+      if (contents.length > 512 * 1024 || !contents.startsWith("%PDF-") || !contents.trimEnd().endsWith("%%EOF")) return;
+      const pdf = new Blob([Uint8Array.from(contents, character => character.charCodeAt(0))], {type: "application/pdf"});
+      publicAssessmentPdfUrl = URL.createObjectURL(pdf);
+    } catch {
+      // The assessment still renders if a certificate could not be decoded.
+    }
+  }
+
+  async function consultPublicSource(endpoint, body, navigation, receiveCertificate) {
     const response = await api(route + endpoint, {
       method: "POST", body, timeout: institutionalTimeout, authenticated: false,
       accept: "text/event-stream",
@@ -441,6 +460,7 @@
       return result.mode === "live" ? result : {status: "source_unavailable"};
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    const maxEventSize = receiveCertificate ? 710_000 : 70_000;
     let buffer = "";
     try {
       for (let count = 0; count < 4;) {
@@ -449,11 +469,12 @@
         buffer += value;
         let end;
         while ((end = buffer.indexOf("\n\n")) >= 0 && count < 4) {
-          if (!buffer.startsWith("data: ")) throw new Error("Evento de navegación inválido");
+          if (end > maxEventSize || !buffer.startsWith("data: ")) throw new Error("Evento de navegación inválido");
           const event = JSON.parse(buffer.slice(6, end));
           buffer = buffer.slice(end + 2);
           count++;
           if (event.result) {
+            if (event.result.mode === "live" && event.result.status === "ok") receiveCertificate?.(event.certificate);
             return event.result.mode === "live" ? event.result : {status: "source_unavailable"};
           }
           if (Object.hasOwn(browserStages, event.stage)) {
@@ -463,7 +484,7 @@
             updateBrowserPane();
           }
         }
-        if (buffer.length > 70_000) break;
+        if (buffer.length > maxEventSize) break;
       }
       return {status: "source_unavailable"};
     } finally {
@@ -476,6 +497,8 @@
     assessmentQuery = {...parcel, region};
     publicRegistry = propertyRegistry(region, parcel.commune);
     assessment = null;
+    if (publicAssessmentPdfUrl) URL.revokeObjectURL(publicAssessmentPdfUrl);
+    publicAssessmentPdfUrl = null;
     assessmentNavigation = null;
     contributionNavigation = null;
     contribution = null;
@@ -501,7 +524,8 @@
       assessmentNavigation = {phase: "starting", frames: {}, stages: [], running: true};
       render();
       try {
-        assessment = await consultPublicSource("/avaluo-publico", parcel, assessmentNavigation);
+        assessment = await consultPublicSource("/avaluo-publico?includeCertificate=true", parcel, assessmentNavigation,
+                                               receivePublicAssessmentPdf);
       } catch {
         assessment = {status: "source_unavailable"};
       } finally {
