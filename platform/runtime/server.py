@@ -294,7 +294,7 @@ async def public_assessment_events(cache, parcel):
     worker = asyncio.create_task(run())
     try:
         for _ in range(4):
-            event = await asyncio.wait_for(events.get(), timeout=46)
+            event = await asyncio.wait_for(events.get(), timeout=72)
             yield "data: " + json.dumps(event, separators=(",", ":")) + "\n\n"
             if "result" in event:
                 break

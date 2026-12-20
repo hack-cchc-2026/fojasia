@@ -183,3 +183,9 @@ el backend del piloto corresponden a FIA-054.
 En la demo de **Mis propiedades**, usar el [adaptador simulado de FIA-052](../property_tracking/README.md)
 y la [escena de FIA-053](../web/property-demo/README.md). Su programación y deduplicación
 siguen operando sobre la misma fuente sintética.
+
+Las consultas esperan hasta 14 segundos por una acción de navegador y hasta
+24 segundos por el resultado. Cada sesión del lector dispone de hasta 65
+segundos. El lector conserva un solo turno simultáneo y el flujo verifica el
+resultado antes de avanzar a la siguiente fuente. Los controles interactivos
+de los portales se derivan a revisión asistida.

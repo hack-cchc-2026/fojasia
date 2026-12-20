@@ -37,7 +37,9 @@ TGR_ACCESS_CHECK = re.compile(r"verify that you['’]re not a robot", re.IGNOREC
 SII_HOST = "www2.sii.cl"
 CBR_HOST = "www.cbrbuin.cl"
 TGR_HOST = "tgr.gob.cl"
-TIMEOUT_MS = 9_000
+ACTION_TIMEOUT_MS = 14_000
+OUTCOME_TIMEOUT_MS = 24_000
+LOOKUP_TIMEOUT_SECONDS = 65
 FIXTURES = Path(__file__).with_name("fixtures")
 
 
@@ -112,7 +114,7 @@ async def visible(locator: Locator) -> bool:
 
 
 async def wait_for_outcome(checks: Callable[[], Awaitable[dict | None]]) -> dict:
-    deadline = asyncio.get_running_loop().time() + TIMEOUT_MS / 1000
+    deadline = asyncio.get_running_loop().time() + OUTCOME_TIMEOUT_MS / 1000
     while asyncio.get_running_loop().time() < deadline:
         outcome = await checks()
         if outcome is not None:
@@ -419,7 +421,7 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
     status: Status = "source_unavailable"
     data = {}
     try:
-        async with asyncio.timeout(40):
+        async with asyncio.timeout(LOOKUP_TIMEOUT_SECONDS):
             async with async_playwright() as playwright:
                 browser = await playwright.chromium.launch(
                     chromium_sandbox=mode == "live" or sandbox_fixture, args=["--disable-extensions"]
@@ -435,7 +437,7 @@ async def lookup(key: tuple[str, str], form: Form, mode: Mode, *, sandbox_fixtur
 
                     await context.route("**/*", handle)
                     page = await context.new_page()
-                    page.set_default_timeout(TIMEOUT_MS)
+                    page.set_default_timeout(ACTION_TIMEOUT_MS)
                     response = await page.goto(flow.url, wait_until="domcontentloaded")
                     final_url = urlsplit(page.url)
                     if (not response or not response.ok or final_url.scheme != "https"
