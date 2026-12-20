@@ -148,7 +148,7 @@ class PublicParcelCache:
         try:
             now = self.clock()
             self.entries = {key: value for key, value in self.entries.items() if value[0] > now}
-            key = (parcel.get("region"), parcel["commune"], parcel["block"], parcel["lot"])
+            key = (parcel.get("region"), parcel["commune"], parcel["block"], parcel["lot"], parcel.get("prepare_only", False))
             if key in self.entries:
                 return self.entries[key][1]
             result = self.read(parcel, progress) if progress is not None else self.read(parcel)
@@ -251,9 +251,13 @@ def parse_tgr_certificate(result: dict, mode="live"):
         "period_present": validation.get("period") is not None,
         "certificate_available": validation.get("certificate_available"),
     })
-    return {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": observed.status,
-            "observedAt": observed.observed_at.isoformat(), "flowVersion": observed.flow_version,
-            "certificateAvailable": result.get("certificate_available")}
+    output = {"mode": mode, "sourceUrl": OFFICIAL_URL, "status": observed.status,
+              "observedAt": observed.observed_at.isoformat(), "flowVersion": observed.flow_version,
+              "certificateAvailable": result.get("certificate_available")}
+    reason = result.get("review_reason")
+    if observed.status == "manual_required" and reason in ("access_verification", "request_denied", "awaiting_search"):
+        output["reviewReason"] = reason
+    return output
 
 
 def live_tgr_certificate(token: str, parcel: dict, *, connect=_connect_live):
@@ -384,8 +388,10 @@ def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_c
     return _read_assessment(token, mode, parcel, connect) if result is None else result
 
 
-def fixture_tgr_progress(token, progress, *, connect=_connect):
+def fixture_tgr_progress(token, progress, *, connect=_connect, prepare_only=False):
     parcel = _FIXTURE | {"region": 13}
+    if prepare_only:
+        parcel["prepare_only"] = True
     return tgr_with_progress(token, parcel, progress, mode="fixture", connect=connect, certificate=True)
 
 

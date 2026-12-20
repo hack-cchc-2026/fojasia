@@ -185,10 +185,12 @@ class ConversationMessage(BaseModel):
 
 class PublicTgrQuery(AssessmentQuery):
     region: int = Field(ge=1, le=16)
+    prepareOnly: bool = False
 
 
 class PropertyDiagnosisQuery(AssessmentQuery):
     requestId: UUID = Field(strict=False)
+    assistTgr: bool = False
 
 
 class PublicQuestion(BaseModel):
@@ -369,14 +371,16 @@ def create_demo_app():
         return live_assessment(token, parcel)
 
     def read_live_tgr(parcel, progress=None, *, certificate=True):
+        prepare_only = parcel.get("prepare_only", False)
         if progress is not None and browser_enabled and certificate:
-            return fixture_tgr_progress(Path("/run/lookup-fixture-token").read_text().strip(), progress)
+            token = Path("/run/lookup-fixture-token").read_text().strip()
+            return fixture_tgr_progress(token, progress, prepare_only=prepare_only)
         try:
             token = load_secret("sii-assessment-token")
         except OSError:
             raise ApiError(503, "tgr_unavailable") from None
         if progress is not None:
-            return tgr_with_progress(token, parcel, progress, certificate=certificate)
+            return tgr_with_progress(token, parcel, progress, certificate=certificate and not prepare_only)
         return live_tgr_certificate(token, parcel)
 
     def read_live_cbr(record, progress):
@@ -417,7 +421,7 @@ def create_demo_app():
     )
     def read_public_tgr(parcel, progress=None):
         result = read_live_tgr(parcel, progress, certificate=False)
-        return {field: result[field] for field in ("mode", "status", "sourceUrl", "observedAt", "certificateAvailable")
+        return {field: result[field] for field in ("mode", "status", "sourceUrl", "observedAt", "certificateAvailable", "reviewReason")
                 if field in result}
 
     public_tgr = PublicParcelCache(read_public_tgr, source_url=TGR_URL)
@@ -536,8 +540,9 @@ def create_demo_app():
             return grant
         return None
 
-    def read_conversation_step(actor, tool, attempt, scope, requested=None):
+    def read_conversation_step(actor, tool, attempt, scope, requested=None, *, assist_tgr=False):
         result = {"status": "source_unavailable"}
+        tgr_handoff = {"status": "manual_required", "reviewReason": "open_portal", "sourceUrl": TGR_URL}
 
         def progress(stage, preview):
             conversation.progress(scope, attempt, stage, preview)
@@ -549,15 +554,18 @@ def create_demo_app():
                     return {"status": "manual_required", "sourceUrl": source}
             parcel = {} if browser_enabled else diagnosis_grant(case, actor, tool, requested)
             if parcel is None:
-                return {"status": "permission_required"}
+                return tgr_handoff if assist_tgr else {"status": "permission_required"}
             if tool == "sii":
                 result = assessment_for_case(case, actor, progress=progress, requested=requested, certificate=True)
             else:
-                result = run_agent(tool, case=agent_scope(case), parcel=parcel, progress=progress)
+                fields = parcel | {"prepare_only": True} if assist_tgr else parcel
+                result = run_agent(tool, case=agent_scope(case), parcel=fields, progress=progress)
             document = result.pop("certificate", None)
             current, current_scope = authorized_conversation(actor)
             if current_scope != scope or (not browser_enabled and diagnosis_grant(current, actor, tool, requested) != parcel):
                 return {"status": "permission_required"}
+            if assist_tgr:
+                return result if result.get("reviewReason") == "awaiting_search" else tgr_handoff
             if document and tool in ("sii", "tgr"):
                 conversation.store_certificate(scope, attempt, parcel, document)
         except ApiError as error:
@@ -565,14 +573,15 @@ def create_demo_app():
                 result = {"status": "permission_required"}
         except (OSError, psycopg.Error, ValueError, RuntimeError):
             pass
-        return result
+        return tgr_handoff if assist_tgr and result["status"] == "source_unavailable" else result
 
     def run_conversation_steps(actor, scope, scheduled, remaining=()):
         diagnosis = conversation.snapshot(scope)["diagnosis"]
         requested = diagnosis["parcel"] if diagnosis else None
         while scheduled:
             tool, attempt = scheduled
-            result = read_conversation_step(actor, tool, attempt, scope, requested)
+            result = read_conversation_step(actor, tool, attempt, scope, requested,
+                                            assist_tgr=tool == "tgr" and bool(diagnosis and diagnosis.get("assistTgr")))
             following = conversation.finish(scope, attempt, result, remaining=remaining)
             if not following:
                 break
@@ -615,7 +624,8 @@ def create_demo_app():
         if not allowed:
             raise ApiError(403, "workspace_diagnosis_forbidden")
         execution = conversation.submit(scope, str(body.requestId), "Consulta los antecedentes iniciales", None,
-                                        execute_mode="fixture" if browser_enabled else "live", diagnosis_parcel=parcel)
+                                        execute_mode="fixture" if browser_enabled else "live", diagnosis_parcel=parcel,
+                                        assist_tgr=body.assistTgr)
         if execution:
             background.add_task(run_conversation_steps, actor, scope, *execution)
         response.headers["Cache-Control"] = "no-store"
@@ -715,7 +725,10 @@ def create_demo_app():
         parcel = public_parcel(query)
         if parcel is None:
             raise ApiError(422, "assessment_role_format")
-        return respond_public_lookup(public_tgr, parcel | {"region": query.region}, response, accept)
+        fields = parcel | {"region": query.region}
+        if query.prepareOnly:
+            fields["prepare_only"] = True
+        return respond_public_lookup(public_tgr, fields, response, accept)
 
     @app.post("/v1/cn-00/orientacion-publica")
     def ask_public_guidance(body: PublicQuestion, response: Response):

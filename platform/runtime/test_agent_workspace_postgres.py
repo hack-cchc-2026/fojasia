@@ -114,6 +114,40 @@ class WorkspacePostgresTest(TestCase):
                 self.assertEqual(client.post(route, json={"question": "dominio", **forbidden}).status_code, 422)
             self.assertEqual(client.get("/v1/cn-00/conversacion").status_code, 401)
 
+    def test_typed_diagnosis_pauses_tgr_while_the_sii_pdf_is_available(self):
+        route = "/v1/cn-00/conversacion"
+        headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}
+        body = {"role": "9001-42", "commune": "El Bosque", "requestId": str(uuid4()), "assistTgr": True}
+        with TestClient(server.create_demo_app()) as client:
+            response = client.post(f"{route}/diagnostico", headers=headers, json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+            paused = client.get(route, headers=headers).json()
+            sii, tgr, cbr = paused["steps"]
+            self.assertEqual([step["status"] for step in paused["steps"]], ["ok", "manual_required", "planned"])
+            self.assertEqual(tgr["result"]["reviewReason"], "awaiting_search")
+            self.assertNotIn("waiting", [event["stage"] for event in tgr["events"]])
+            self.assertFalse(tgr.get("certificateReady", False))
+            self.assertTrue(sii["certificateReady"])
+            pdf = client.get(f"{route}/pasos/{sii['id']}/certificado", headers=headers)
+            self.assertEqual(pdf.headers["content-type"], "application/pdf")
+            self.assertTrue(pdf.content.startswith(b"%PDF-"))
+            cbr_path = f"{route}/pasos/{cbr['id']}"
+            self.assertEqual(client.post(cbr_path, headers=headers, json={
+                "action": "execute", "requestId": str(uuid4()),
+            }).status_code, 409)
+            with patch.object(server, "fixture_tgr_progress", side_effect=AssertionError("TGR must not rerun")):
+                confirmed = client.post(f"{route}/pasos/{tgr['id']}", headers=headers, json={
+                    "action": "confirm_review", "attemptId": tgr["attempt"], "requestId": str(uuid4()),
+                })
+            self.assertEqual(confirmed.status_code, 200, confirmed.text)
+            sii_done, tgr_done, cbr_done = client.get(route, headers=headers).json()["steps"]
+            self.assertTrue(sii_done["certificateReady"])
+            self.assertEqual(tgr_done["attempt"], tgr["attempt"])
+            self.assertEqual(tgr_done["result"]["reviewReason"], "search_confirmed")
+            self.assertNotIn("review", tgr_done)
+            self.assertFalse(tgr_done.get("certificateReady", False))
+            self.assertEqual(cbr_done["status"], "ok")
+
     def test_typed_diagnosis_uses_only_grants_for_the_submitted_parcel(self):
         route = "/v1/cn-00/conversacion"
         headers = {"Authorization": "Bearer " + server.load_secret("token-aprobador")}

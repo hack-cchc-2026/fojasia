@@ -46,6 +46,7 @@ STEP_WINDOW = timedelta(seconds=95)
 BROWSER_PREVIEW_WINDOW = timedelta(minutes=5)
 RESULT_STATUS = {"ok", "not_found", "manual_required", "source_unavailable", "layout_changed", "permission_required"}
 PHASES = ("portal", "form", "waiting")
+TGR_SEARCH_HANDOFF = {"awaiting_search", "open_portal"}
 READ_INTENT = re.compile(r"\b(?:consult\w*|verific\w*|revis\w*|obt[eé]n\w*|busc\w*|solicit\w*|descarg\w*|saca\w*)\b", re.I)
 SII = re.compile(r"\b(?:sii|aval[uú]o(?: fiscal)?)\b", re.I)
 TGR = re.compile(r"\b(?:tgr|tesorer[ií]a|contribuciones)\b", re.I)
@@ -126,6 +127,10 @@ def property_checks(state):
                 detail = "El índice registró una coincidencia. La vigencia del dominio se verifica con el certificado del Conservador."
             else:
                 detail = "Lectura registrada. El antecedente sigue por confirmar."
+        elif tool == "tgr" and result.get("reviewReason") == "search_confirmed":
+            detail = "La cuenta confirmó que pulsó Buscar. El certificado sigue por verificar."
+        elif tgr_search_pending(step):
+            detail = "Esperando que presiones Buscar en el portal oficial de TGR."
         elif tool == "cbr" and result.get("sourceUrl") == SANTIAGO_JURISDICTION:
             detail = "La jurisdicción de La Florida depende de la ubicación respecto de Diego Portales. Verifica qué conservador corresponde."
         elif tool == "cbr" and result.get("sourceUrl") == SANTIAGO_CBR_URL:
@@ -151,17 +156,28 @@ def stale_step(state):
                  and now() - datetime.fromisoformat(step["startedAt"]) > STEP_WINDOW), None)
 
 
+def tgr_search_pending(step):
+    return (step.get("tool") == "tgr" and step.get("status") == "manual_required"
+            and (step.get("result") or {}).get("reviewReason") in TGR_SEARCH_HANDOFF)
+
+
 def assisted_review(step, instant):
-    if step["status"] != "manual_required" or step["institution"] == SANTIAGO_CBR_NAME:
+    if (step["status"] != "manual_required" or step["institution"] == SANTIAGO_CBR_NAME
+            or (step.get("result") or {}).get("reviewReason") == "search_confirmed"):
         return None
     expires_at = datetime.fromisoformat(step["events"][-1]["at"]) + REVIEW_WINDOW
-    return {
+    review = {
         "attemptId": step["attempt"], "expiresAt": expires_at.isoformat(), "expired": expires_at <= instant,
         "sourceUrl": REVIEW_PORTALS[step["tool"]], "responsible": "Cuenta que inició la lectura",
         "requirement": "Completa la verificación solicitada por la institución en su portal.",
         "nextStep": "Inicia una nueva consulta desde FojasIA." if expires_at <= instant
         else "Vuelve al plan y confirma la revisión para iniciar otra consulta.",
     }
+    if tgr_search_pending(step):
+        review["requirement"] = "Pulsa Buscar en el portal oficial de TGR."
+        if not review["expired"]:
+            review["nextStep"] = "Vuelve a FojasIA y confirma que pulsaste Buscar."
+    return review
 
 
 class Workspace:
@@ -224,10 +240,12 @@ class Workspace:
         parcel = state.get("diagnosisParcel")
         return {key: state[key] for key in ("revision", "planVersion", "messages", "steps")} | {
             "preview": preview, "browserFrames": frames, "browserJourneys": journeys,
-            "diagnosis": {"parcel": parcel, "checks": property_checks(state)} if parcel else None,
+            "diagnosis": {"parcel": parcel, "checks": property_checks(state),
+                          "assistTgr": state.get("diagnosisAssistedTgr", False)} if parcel else None,
         }
 
-    def submit(self, scope, request_id, text, informational, *, execute_mode=None, diagnosis_parcel=None):
+    def submit(self, scope, request_id, text, informational, *, execute_mode=None, diagnosis_parcel=None,
+               assist_tgr=False):
         selected = tools_for(text)
 
         def update(state):
@@ -236,7 +254,7 @@ class Workspace:
             if execute_mode and selected and any(step["status"] == "running" for step in state["steps"]):
                 raise ApiError(409, "workspace_step_running")
             if diagnosis_parcel is not None:
-                state.update(diagnosisParcel=diagnosis_parcel, steps=[])
+                state.update(diagnosisParcel=diagnosis_parcel, diagnosisAssistedTgr=assist_tgr, steps=[])
             add_message(state, "user", text)
             changed = False
             if selected:
@@ -318,18 +336,29 @@ class Workspace:
                 self.event(step, "rejected", attempt=review_attempt)
                 state["requests"] = (state["requests"] + [request_id])[-50:]
                 return None
+            if step["tool"] == "cbr" and any(tgr_search_pending(other) for other in state["steps"]):
+                raise ApiError(409, "workspace_review_required")
+            search_pending = tgr_search_pending(step)
             if review:
                 if action == "confirm_review" and review["expired"]:
                     raise ApiError(409, "workspace_review_expired")
                 if action == "execute" and not review["expired"]:
                     raise ApiError(409, "workspace_review_required")
-                if not can_review(step["tool"]):
+                if not search_pending and not can_review(step["tool"]):
                     raise ApiError(403, "workspace_review_forbidden")
             if any(other["status"] == "running" for other in state["steps"]):
                 raise ApiError(409, "workspace_step_running")
             if review:
                 self.event(step, "review_expired" if review["expired"] else "review_confirmed", attempt=review_attempt)
             state["requests"] = (state["requests"] + [request_id])[-50:]
+            if search_pending and action == "confirm_review":
+                step["result"]["reviewReason"] = "search_confirmed"
+                cbr = next((item for item in state["steps"] if item["tool"] == "cbr" and item["status"] == "planned"), None)
+                if cbr:
+                    return self.begin(cbr, mode)
+                if state.pop("initialAssessmentPending", False):
+                    add_property_status(state)
+                return None
             return self.begin(step, mode)
 
         return self.change(scope, update)
@@ -392,6 +421,7 @@ class Workspace:
                         status = "source_unavailable"
                     safe = {key: result[key] for key in (
                         "observedAt", "sourceUrl", "flowVersion", "amountClp", "period", "certificateAvailable", "evidenceVersion",
+                        "reviewReason",
                     ) if key in result}
                     step.update(status=status, phase=None, result=safe | {"status": status})
                     self.event(step, status)
@@ -403,6 +433,9 @@ class Workspace:
                     }.get(status, "La fuente no entregó una respuesta que se pudiera confirmar.")
                     if step["institution"] == SANTIAGO_CBR_NAME:
                         outcome = "Continúa en el portal oficial para verificar la jurisdicción o consultar el índice."
+                    if tgr_search_pending(step):
+                        add_message(state, "agent", "TGR · Esperando que presiones Buscar en el portal oficial.")
+                        return None
                     add_message(state, "agent", f"{step['institution']} · {outcome}")
                     for index, step_id in enumerate(remaining):
                         queued = next((item for item in state["steps"] if item["id"] == step_id

@@ -215,6 +215,20 @@ class PortalFixtureTests(IsolatedAsyncioTestCase):
         self.assertTrue(document.rstrip().endswith(b"%%EOF"))
         self.assertNotIn("certificate", result.model_dump(mode="json"))
 
+    async def test_tgr_prepares_the_search_without_submitting_it(self):
+        key = ("tgr", "contribution-debt")
+        form = CATALOG[key].model.model_validate(PARCEL | {"region": 13, "prepare_only": True})
+        stages, documents = [], []
+
+        async def observe(stage, _image):
+            stages.append(stage)
+
+        result = await lookup(key, form, "fixture", progress=observe, receive_certificate=documents.append)
+        self.assertEqual((result.status, result.review_reason), ("manual_required", "awaiting_search"))
+        self.assertEqual(stages, ["portal", "form"])
+        self.assertIsNone(result.certificate_available)
+        self.assertEqual(documents, [])
+
     async def test_each_portal_emits_its_own_page_and_form_before_returning_the_result(self):
         portal_images = []
         for key, fields in ((('sii', 'assessment'), PARCEL), (('tgr', 'contribution-debt'), PARCEL | {'region': 13}),
