@@ -275,6 +275,7 @@
   }
 
   const institutionalTimeout = 75_000;
+  const siiToTgrDelay = 5_000;
 
   async function api(path, {method = "GET", body, key, timeout = 25000, authenticated = true, accept = "application/json"} = {}) {
     const headers = {Accept: accept};
@@ -506,7 +507,10 @@
       } finally {
         assessmentNavigation.running = false;
       }
-      contributionNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+      contributionNavigation = {phase: "after_assessment", frames: {}, stages: [], running: false};
+      updateBrowserPane();
+      await new Promise(resolve => setTimeout(resolve, siiToTgrDelay));
+      Object.assign(contributionNavigation, {phase: "starting", running: true});
       publicBrowserTool = "tgr";
       updateBrowserPane();
       try {
@@ -950,6 +954,7 @@
   const workspaceLabels = {
     planned: "Por ejecutar", running: "En curso", starting: "Iniciando consulta",
     portal: "Portal abierto", form: "Formulario abierto", waiting: "Esperando respuesta",
+    after_assessment: `Comienza en ${siiToTgrDelay / 1000} segundos`,
     ok: "Lectura confirmada", not_found: "Sin resultado", source_unavailable: "Fuente indisponible",
     manual_required: "Revisión asistida", layout_changed: "Respuesta sin confirmar",
     permission_required: "Falta un vínculo autorizado", rejected: "Descartado", not_applicable: "Ya no aplica",
@@ -968,7 +973,7 @@
   };
   const browserStages = {portal: "Portal", form: "Formulario", waiting: "Espera"};
   const browserPreviewSize = {width: 920, height: 444};
-  const browserVideoSize = {width: 1280, height: 820};
+  const browserVideoSize = {width: 640, height: 340};
   const browserReplayHold = 1600;
   const canRecordBrowser = typeof MediaRecorder === "function" && typeof HTMLCanvasElement.prototype.captureStream === "function";
 
@@ -1104,8 +1109,8 @@
           aria-pressed="${stage === selected}">${browserStages[stage]}</button>`).join("")}</div>` : ""}
       ${view.finished && view.stages.some(stage => Object.hasOwn(browserStages, stage)) ? `
         <div class="agent-browser-history">
-          <button type="button" data-action="browser-replay">Reproducir recorrido</button>
-          ${canRecordBrowser ? '<button type="button" data-action="browser-record">Guardar video</button>' : ""}
+          <button type="button" data-action="browser-replay" ${busy ? "disabled" : ""}>Reproducir recorrido</button>
+          ${canRecordBrowser ? `<button type="button" data-action="browser-record" ${busy ? "disabled" : ""}>Guardar video</button>` : ""}
         </div>` : ""}
       </div>${view.result}`;
     updatePublicPlan();
@@ -1166,10 +1171,9 @@
 
   function paintBrowserScene(canvas, title, label, image, elapsed = "") {
     const context = canvas.getContext("2d");
-    context.setTransform(2, 0, 0, 2, 0, 0);
     context.imageSmoothingQuality = "high";
     context.fillStyle = "#eff4f9";
-    context.fillRect(0, 0, 640, 410);
+    context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = "#12365a";
     context.fillRect(0, 0, 640, 54);
     context.fillStyle = "#fff";
@@ -1179,7 +1183,7 @@
     context.fillStyle = "#12365a";
     context.fillText(label, 20, 85, 600);
     if (image) {
-      const scale = Math.min(600 / image.width, 290 / image.height);
+      const scale = Math.min(600 / image.width, 222 / image.height);
       const width = image.width * scale;
       context.drawImage(image, (640 - width) / 2, 102, width, image.height * scale);
     }
