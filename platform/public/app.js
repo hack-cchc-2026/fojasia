@@ -506,7 +506,7 @@
       } finally {
         assessmentNavigation.running = false;
       }
-      contributionNavigation = {phase: "starting", frames: {}, stages: [], running: true};
+      contributionNavigation = {phase: "starting", frames: {}, stages: [], running: true, region};
       publicBrowserTool = "tgr";
       updateBrowserPane();
       try {
@@ -516,7 +516,6 @@
         contribution = {status: "source_unavailable"};
       } finally {
         contributionNavigation.running = false;
-        if (!contributionNavigation.stages.length) publicBrowserTool = "sii";
       }
     });
   }
@@ -1027,6 +1026,17 @@
       ${workspaceNext[step.status] ? `<p>${workspaceNext[step.status]}</p>` : ""}`;
   }
 
+  function renderPublicContribution() {
+    if (!contribution) return "";
+    const region = territorialRegions.find(item => item.code === contributionNavigation.region)?.name;
+    const parcel = [region, assessmentQuery.commune, `Rol ${assessmentQuery.role}`].filter(Boolean).join(" · ");
+    return `<div class="assessment-result">
+      ${contribution.status === "manual_required" ? "<p>Completa la verificación en el portal de TGR.</p>" : ""}
+      <p>${escape(parcel)}</p>
+      <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">Continuar en TGR</a>
+    </div>`;
+  }
+
   function currentBrowser() {
     if (!showingCaseConversation() || showPublicBrowser) {
       const isTgr = publicBrowserTool === "tgr";
@@ -1039,6 +1049,7 @@
         phase: result?.status ?? navigation?.phase,
         stages: navigation?.stages ?? [], finished: Boolean(result),
         running: Boolean(navigation?.running),
+        notice: isTgr ? renderPublicContribution() : "",
         result: renderAssessmentResult(),
       };
     }
@@ -1097,7 +1108,8 @@
         <p class="agent-browser-status" role="status">${escape(state)}${view.simulation ? " · Simulación · Portal de prueba" : ""}</p>
         ${view.running ? '<div class="agent-live-screen"></div>' : selected ? `<canvas class="agent-preview" width="${browserPreviewSize.width}" height="${browserPreviewSize.height}"
           aria-label="Vista sanitizada de ${escape(workspaceLabels[selected])}"></canvas>`
-          : `<p class="agent-browser-placeholder">${placeholder}</p>`}
+          : view.notice ? "" : `<p class="agent-browser-placeholder">${placeholder}</p>`}
+        ${view.notice ?? ""}
       </div>
       ${stages.length > 1 ? `<div class="agent-browser-history" role="group" aria-label="Pantallas recorridas">
         ${stages.map(stage => `<button type="button" data-action="browser-frame" data-operation="${stage}"
@@ -1133,8 +1145,8 @@
     const stages = navigation?.stages ?? [];
     return `<li><strong>${title}</strong><p>${escape(status)}</p>
       ${stages.length ? `<ul>${stages.map(stage => `<li>${escape(workspaceLabels[stage])}</li>`).join("")}</ul>` : ""}
-      ${navigation && !navigation.running && stages.length
-        ? button(`Ver recorrido de ${tool.toUpperCase()}`, "public-browser-tool", false, tool) : ""}</li>`;
+      ${result ? button(`Ver ${Object.keys(navigation.frames).length ? "recorrido" : "resultado"} de ${tool.toUpperCase()}`,
+        "public-browser-tool", busy, tool) : ""}</li>`;
   }
 
   function updatePublicPlan() {
@@ -1293,10 +1305,7 @@
     }).join("")}</ul>`;
   }
 
-  function renderPropertyStatus() {
-    const diagnosis = showingCaseConversation() && !showPublicBrowser ? conversationState?.diagnosis : null;
-    if (!diagnosis && !assessment) return "";
-    if (diagnosis?.checks.some(check => check.status === "running")) return "";
+  function publicContributionDetail() {
     const contributionDetails = {
       ok: contribution?.certificateAvailable ? "TGR presentó el certificado. Ábrelo en la fuente oficial para verificar si hay deuda."
         : "TGR respondió. La disponibilidad del certificado está pendiente de confirmación.",
@@ -1306,9 +1315,15 @@
       layout_changed: "El agente no pudo confirmar la respuesta de TGR.",
       busy: "El lector está ocupado. Puedes volver a consultar o abrir el portal oficial.",
     };
+    return contributionDetails[contribution?.status] ?? "Consulta del certificado en curso.";
+  }
+
+  function renderPropertyStatus() {
+    const diagnosis = showingCaseConversation() && !showPublicBrowser ? conversationState?.diagnosis : null;
+    if (!diagnosis && !assessment) return "";
+    if (diagnosis?.checks.some(check => check.status === "running")) return "";
     const checks = diagnosis?.checks ?? [
-      {tool: "tgr", status: contribution?.status, observedAt: contribution?.observedAt,
-        detail: contributionDetails[contribution?.status] ?? "Consulta del certificado en curso."},
+      {tool: "tgr", status: contribution?.status, observedAt: contribution?.observedAt, detail: publicContributionDetail()},
       {tool: "cbr", institution: publicRegistry?.label ?? "Conservador de Bienes Raíces",
         sourceUrl: publicRegistry?.url, detail: publicRegistry === santiagoJurisdiction
           ? "La jurisdicción de La Florida depende de la ubicación respecto de Diego Portales."
@@ -1760,6 +1775,7 @@
     if (action === "public-browser-tool" && !busy) {
       publicBrowserTool = target.dataset.operation;
       updateBrowserPane();
+      app.querySelector(`[data-action="public-browser-tool"][data-operation="${publicBrowserTool}"]`)?.focus({preventScroll: true});
       return;
     }
     if (action === "browser-frame") {

@@ -456,6 +456,19 @@ class NavigationTest(unittest.TestCase):
         expect(report.get_by_text("Situación tributaria por confirmar con el certificado de TGR.")).to_be_visible()
         plan = self.page.get_by_role("complementary", name="Plan y actividad")
         expect(plan.get_by_text("Requiere un predio vinculado al expediente.")).to_have_count(1)
+        browser = center.locator("#conversation-interaction")
+        expect(browser.get_by_text("Revisión asistida", exact=True)).to_be_visible()
+        expect(browser.get_by_text("Metropolitana de Santiago · Paine · Rol 456-78")).to_be_visible()
+        link = browser.get_by_role("link", name="Continuar en TGR")
+        expect(link).to_have_attribute(
+            "href", "https://tgr.gob.cl/tramites-tgr/certificado-de-deuda-de-contribuciones/"
+        )
+        expect(link).to_have_attribute("target", "_blank")
+        plan.get_by_role("button", name="Ver resultado de SII").click()
+        expect(browser.get_by_text("Lectura confirmada", exact=True)).to_be_visible()
+        expect(link).to_have_count(0)
+        plan.get_by_role("button", name="Ver resultado de TGR").click()
+        expect(link).to_be_visible()
         self.assertEqual(requests, [{"role": "456-78", "commune": "Paine"}])
         self.assertEqual(self.opened, [])
 
@@ -545,6 +558,7 @@ class NavigationTest(unittest.TestCase):
                 expect(self.page.get_by_label("Rol predial")).to_have_value("123-45")
                 expect(video).to_have_count(0)
                 self.page.wait_for_function("() => window.vidPrueba.srcObject.getVideoTracks()[0].readyState === 'ended'")
+                self.page.get_by_role("button", name="Ver recorrido de SII").click()
                 center.get_by_role("button", name="Portal", exact=True).click()
                 expect(center.get_by_label("Vista sanitizada de Portal abierto")).to_be_visible()
                 self.assertEqual(center.locator("canvas").evaluate("element => [element.width, element.height]"), [920, 444])
