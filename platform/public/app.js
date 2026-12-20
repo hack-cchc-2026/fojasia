@@ -1050,14 +1050,15 @@
         </div>`;
     }
     if (result.documentOrigin === "user_upload") return "";
-    const emailOffered = result.nextAction === "use_official_email" || result.certificateEmailOffered === true;
+    const pdfExpired = result.nextAction === "download_pdf";
+    const emailOffered = !pdfExpired && (result.nextAction === "use_official_email" || result.certificateEmailOffered === true);
     if (emailOffered || result.nextAction === "view_official_certificate") {
       const detail = emailOffered ? "El portal ofrece enviarte una copia por correo." : "Puedes revisar el documento en el portal oficial.";
       const label = emailOffered ? "Abrir TGR para solicitar la copia" : "Abrir certificado en TGR";
       return `<p>Certificado visible en TGR. ${detail}</p>
         <a class="btn secondary" href="${officialPortals.tgr.url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
     }
-    const detail = result.nextAction === "download_pdf" ? "La copia temporal venció o ya no está disponible."
+    const detail = pdfExpired ? "La copia temporal venció o ya no está disponible."
       : result.certificateAvailable === true ? "El portal confirmó la disponibilidad del certificado." : "";
     return `${detail ? `<p>${detail}</p>` : ""}
       ${button("Obtener nueva copia TGR", "conversation-execute", false, step.id)}`;

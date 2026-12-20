@@ -910,10 +910,16 @@ class NavigationTest(unittest.TestCase):
         expect(center.get_by_role("button", name="Descargar certificado TGR")).to_be_visible()
         expect(center.get_by_role("link", name="Abrir TGR para solicitar la copia")).to_have_count(0)
 
-        review.update(expired=True, nextStep="Inicia una nueva consulta desde FojasIA.")
         step.pop("certificateReady")
-        step.update(status="manual_required", review=review, events=[{"stage": "manual_required"}])
         state.update(revision=4)
+        self.page.reload()
+        expect(center.get_by_text("La copia temporal venció o ya no está disponible.")).to_be_visible()
+        expect(center.get_by_role("button", name="Obtener nueva copia TGR")).to_be_visible()
+        expect(center.get_by_role("link", name="Abrir TGR para solicitar la copia")).to_have_count(0)
+
+        review.update(expired=True, nextStep="Inicia una nueva consulta desde FojasIA.")
+        step.update(status="manual_required", review=review, events=[{"stage": "manual_required"}])
+        state.update(revision=5)
         self.page.reload()
         expect(plan.get_by_text("La confirmación anterior venció.")).to_be_visible()
         expect(plan.get_by_role("button", name="Confirmar revisión y volver a consultar")).to_have_count(0)
