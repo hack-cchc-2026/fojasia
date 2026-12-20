@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 from threading import Event, Thread
+from time import sleep
 from typing import Literal
 from uuid import UUID, uuid5
 
@@ -576,6 +577,8 @@ def create_demo_app():
             if not following:
                 break
             scheduled, remaining = following
+            sleep(5)
+            conversation.progress(scope, scheduled[1], "starting", None)
 
     @app.get("/v1/cn-00/conversacion")
     def get_conversation(response: Response, actor: Principal = Depends(principal)):

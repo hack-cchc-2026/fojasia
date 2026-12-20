@@ -126,9 +126,26 @@ docker compose -p fojasia-institutional -f institutional_lookup/compose.fixture.
 
 Para TGR se usa `tgr/contribution-debt` y sus campos de región, comuna y rol.
 La salida habitual contiene modo, estado, versión, fecha y procedencia.
+En SII, si se abre el formulario de descarga, el lector completa la
+institución y el motivo del permiso privado `sii-case-access.json`. Para
+la verificación solicitada, agregar al permiso del expediente:
+
+```json
+"certificate_use": {
+  "institution": "REGISTRO CIVIL E IDENTIFICACION",
+  "reason": "Verificacion"
+}
+```
+
+La consulta de avalúo usa solo comuna y rol. Los campos de uso se envían
+al SII al descargar desde un expediente autorizado.
+
 La ruta privada `/v1/lookups/tgr/contribution-debt/certificate-progress`
 puede devolver el PDF del formulario como parte del evento final. La API
 del expediente comprueba el vínculo antes de permitir la descarga temporal.
+El lector devuelve `manual_required` si TGR pide verificar el acceso o
+deniega la solicitud. El campo `review_reason` distingue esos casos sin
+guardar el texto del portal.
 Para el índice del CBR se usa `cbr-buin/property-index` con foja, número y
 año.
 
@@ -184,11 +201,13 @@ En la demo de **Mis propiedades**, usar el [adaptador simulado de FIA-052](../pr
 y la [escena de FIA-053](../web/property-demo/README.md). Su programación y deduplicación
 siguen operando sobre la misma fuente sintética.
 
-Las consultas esperan hasta 14 segundos por una acción de navegador y hasta
-24 segundos por el resultado. Cada sesión del lector dispone de hasta 65
-segundos. El lector conserva un solo turno simultáneo y el flujo verifica el
-resultado antes de avanzar a la siguiente fuente. Los controles interactivos
-de los portales se derivan a revisión asistida.
+Los flujos de SII, TGR y CBR Buin esperan un segundo antes de cada acción
+visible del formulario. Las consultas esperan hasta 14 segundos por una
+acción de navegador y hasta 24 segundos por el resultado. Cada sesión del
+lector dispone de hasta 65 segundos. El lector conserva un solo turno
+simultáneo y el flujo verifica el resultado antes de avanzar a la siguiente
+fuente. Los controles interactivos de los portales se derivan a revisión
+asistida.
 
 El [PR #245](https://github.com/hack-cchc-2026/fojasia/pull/245) publicó estos
 límites en la API, el frontend y el lector en `4c892d8bb5cc04aaaca9a758d056d981563262dd`.

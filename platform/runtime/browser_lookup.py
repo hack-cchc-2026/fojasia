@@ -42,9 +42,16 @@ class AssessmentGrant(AssessmentParcel):
     actor_id: UUID
 
 
+class AssessmentCertificateUse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    institution: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=160)]
+    reason: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=300)]
+
+
 class CaseAssessmentGrant(AssessmentGrant):
     organization_id: UUID
     case_id: UUID
+    certificate_use: AssessmentCertificateUse | None = None
 
 
 class TgrGrant(CaseAssessmentGrant):
@@ -70,7 +77,9 @@ def find_case_grant(grants, organization_id: UUID, case_id: UUID, actor_id: UUID
 def authorized_case_assessment(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
     grants = TypeAdapter(list[CaseAssessmentGrant]).validate_json(grants_json)
     grant = find_case_grant(grants, organization_id, case_id, actor_id)
-    return grant.model_dump(include={"commune", "block", "lot"}) if grant else None
+    if grant is None:
+        return None
+    return grant.model_dump(include={"commune", "block", "lot", "certificate_use"}, exclude_none=True)
 
 
 def authorized_tgr_parcel(grants_json: str, organization_id: UUID, case_id: UUID, actor_id: UUID):
@@ -189,10 +198,11 @@ def parse_assessment(result, mode):
 
 
 def _read_assessment(token: str, mode: str, fields: dict, connect):
+    parcel = {key: value for key, value in fields.items() if key != "certificate_use"}
     base = assessment_base(mode)
     connection = connect()
     try:
-        request = json.dumps({"mode": mode, "fields": fields})
+        request = json.dumps({"mode": mode, "fields": parcel})
         connection.request("POST", "/v1/lookups/sii/assessment", request, {
             "Authorization": "Bearer " + token,
             "Content-Type": "application/json",
@@ -362,6 +372,8 @@ def cbr_with_progress(token, record, progress, *, mode="live", connect=_connect_
 
 
 def assessment_with_progress(token, parcel, progress, *, mode="live", connect=_connect_live, certificate=False):
+    if not certificate:
+        parcel = {key: value for key, value in parcel.items() if key != "certificate_use"}
     result = _lookup_with_progress("sii/assessment", token, parcel, progress, mode=mode, connect=connect,
                                    parse_result=parse_assessment,
                                    unavailable=assessment_base(mode) | {"status": "source_unavailable"},

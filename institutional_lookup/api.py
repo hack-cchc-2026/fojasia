@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field, ValidationError
 
-from .flows import CATALOG, LOOKUP_TIMEOUT_SECONDS, Form, Mode, Result, lookup
+from .flows import CATALOG, LOOKUP_TIMEOUT_SECONDS, Form, Mode, Result, SiiCertificateForm, lookup
 
 
 class Request(Form):
@@ -59,7 +59,7 @@ def create_app() -> FastAPI:
         async with slot:
             return await lookup(key, form, request.mode, sandbox_fixture=bool(enabled))
 
-    def validate(institution, operation, request):
+    def validate(institution, operation, request, *, model=None):
         key = (institution, operation)
         flow = CATALOG.get(key)
         if flow is None:
@@ -67,7 +67,7 @@ def create_app() -> FastAPI:
         if request.mode == "live" and f"{institution}/{operation}" not in enabled:
             raise HTTPException(403, "live_operation_disabled")
         try:
-            form = flow.model.model_validate(request.fields)
+            form = (model or flow.model).model_validate(request.fields)
         except ValidationError:
             raise HTTPException(422, "invalid_fields") from None
         if slot.locked():
@@ -88,7 +88,7 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/lookups/sii/assessment/certificate-progress", dependencies=[Depends(authenticate)])
     async def read_assessment_certificate(request: Request):
-        key, form = validate("sii", "assessment", request)
+        key, form = validate("sii", "assessment", request, model=SiiCertificateForm)
         return stream_lookup(key, form, request.mode, certificate=True)
 
     def stream_lookup(key, form, mode, *, certificate=False):
