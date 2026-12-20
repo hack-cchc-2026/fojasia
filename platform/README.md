@@ -75,6 +75,15 @@ El [PR #240](https://github.com/hack-cchc-2026/fojasia/pull/240) actualizó el
 contacto de WhatsApp en `477f65ae875608999f9aa74cd59834f8c510c05b`.
 La verificación del enlace publicado se registra en [#176](https://github.com/hack-cchc-2026/fojasia/issues/176).
 
+El [PR #242](https://github.com/hack-cchc-2026/fojasia/pull/242) publicó el
+logo oficial de Data Bien Raíz Chile en el encabezado común. Hetzner sirve
+`logo.webp` como `image/webp` en la [revisión `4e8bf4beb43b353b0f3d490d93d4bb83d55ab34d`](https://github.com/hack-cchc-2026/fojasia/commit/4e8bf4beb43b353b0f3d490d93d4bb83d55ab34d).
+Caddy pasó la validación en Lima y el host. Chromium verificó el archivo
+original y su disposición junto a WhatsApp y el QR a 320, 390 y 1440 px.
+La API conservó su contenedor durante la actualización.
+[Validación en #81](https://github.com/hack-cchc-2026/fojasia/issues/81#issuecomment-7877181834) ·
+[CD de Hetzner](https://github.com/hack-cchc-2026/fojasia/actions/runs/50557324235).
+
 **Área de trabajo** se abre con un enlace personal de un solo uso. Allí se puede operar FJ-0001,
 consultar los avisos de los predios autorizados y abrir el detalle de las ocho
 etapas mediante enlaces directos. CN-00 y CN-01 comparten FJ-0001 al cambiar de
